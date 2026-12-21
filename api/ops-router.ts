@@ -38,7 +38,8 @@ async function computeFlows(quoteIds: number[]) {
     q(`SELECT id, invoice_number, quotation_id, total_amount, currency FROM invoices WHERE invoice_type = 'proforma' AND status <> 'cancelled' AND quotation_id = ANY($1)`, [quoteIds]),
     q(`SELECT id, wo_number, status, order_id, quotation_id FROM work_orders WHERE status <> 'cancelled' AND (quotation_id = ANY($1) OR order_id = ANY($2))`, [quoteIds, orderIds]),
     orderIds.length ? q(`SELECT id, dn_number, order_id FROM delivery_notes WHERE status <> 'cancelled' AND order_id = ANY($1)`, [orderIds]) : Promise.resolve([]),
-    orderIds.length ? q(`SELECT id, invoice_number, order_id, total_amount, currency, status FROM invoices WHERE invoice_type = 'standard' AND status NOT IN ('cancelled') AND order_id = ANY($1)`, [orderIds]) : Promise.resolve([]),
+    q(`SELECT id, invoice_number, order_id, quotation_id, proforma_id, total_amount, currency, status FROM invoices WHERE invoice_type = 'standard' AND status NOT IN ('cancelled')
+      AND (order_id = ANY($1) OR quotation_id = ANY($2) OR proforma_id IN (SELECT id FROM invoices WHERE invoice_type = 'proforma' AND quotation_id = ANY($2)))`, [orderIds, quoteIds]),
     q(`SELECT doc_id, SUM(amount) s FROM payment_allocations WHERE doc_type = 'invoice' GROUP BY doc_id`),
     q(`SELECT invoice_id, SUM(amount) s FROM cash_transactions WHERE invoice_id IS NOT NULL AND direction = 'in' GROUP BY invoice_id`),
     orderIds.length ? q(`SELECT id, order_number, status FROM orders WHERE id = ANY($1)`, [orderIds]) : Promise.resolve([]),
@@ -55,7 +56,10 @@ async function computeFlows(quoteIds: number[]) {
     const pf = proformas.filter(p => Number(p.quotation_id) === Number(qt.id));
     const myWos = wos.filter(w => Number(w.quotation_id) === Number(qt.id) || (order && Number(w.order_id) === Number(order.id)));
     const myDns = order ? dns.filter(d => Number(d.order_id) === Number(order.id)) : [];
-    const myInv = order ? invs.filter(i => Number(i.order_id) === Number(order.id)) : [];
+    // фактури за зделката: од нарачката, од понудата или направени од нејзината про-фактура; нацртот уште не е фактура
+    const allInv = invs.filter(i => (order && Number(i.order_id) === Number(order.id)) || Number(i.quotation_id) === Number(qt.id) || pf.some(p => Number(p.id) === Number(i.proforma_id)));
+    const myInv = allInv.filter(i => i.status !== "draft");
+    const draftInv = allInv.filter(i => i.status === "draft");
     const sched = parseSchedule(qt.payment_schedule);
     const advPct = sched ? advancePercent(sched) : 0;
     const advNeeded = Math.round(total * advPct) / 100;
@@ -81,8 +85,14 @@ async function computeFlows(quoteIds: number[]) {
       href: firstWo ? `/proizvodstvo?open=${firstWo.id}` : undefined, action: myWos.length ? undefined : "workorder", actionLabel: "Отвори работен налог", refId: firstWo?.id });
     st.push({ key: "delivery", label: "Испратница", status: myDns.length ? "done" : "todo", detail: myDns.length ? myDns.map(d => d.dn_number).join(", ") : woDone ? "производството е готово" : "по завршено производство",
       href: myDns.length ? `/smetkovodstvo?q=${encodeURIComponent(myDns[0].dn_number)}` : undefined, action: !myDns.length && woDone ? "delivery" : undefined, actionLabel: "Направи испратница", refId: firstWo?.id });
-    st.push({ key: "invoice", label: "Фактура", status: myInv.length ? "done" : "todo", detail: myInv.length ? myInv.map(i => i.invoice_number).join(", ") : "уште не е фактурирано",
-      href: myInv[0] ? `/smetkovodstvo?open=${myInv[0].id}` : undefined, action: !myInv.length && firstWo && order ? "invoice" : undefined, actionLabel: "Направи фактура", refId: firstWo?.id });
+    const pfOpen = pf.find(p => !allInv.some(i => Number(i.proforma_id) === Number(p.id)));
+    st.push({ key: "invoice", label: "Фактура", status: myInv.length ? "done" : draftInv.length ? "current" : "todo",
+      detail: myInv.length ? myInv.map(i => i.invoice_number).join(", ") : draftInv.length ? `нацрт ${draftInv.map(i => i.invoice_number).join(", ")} — уште не е издадена` : "уште не е фактурирано",
+      href: myInv[0] ? `/smetkovodstvo?open=${myInv[0].id}` : draftInv[0] ? `/smetkovodstvo?open=${draftInv[0].id}` : undefined,
+      // нацрт → отвори го за издавање; има налог → фактура од налогот; инаку → фактура од про-фактурата
+      action: myInv.length ? undefined : draftInv.length ? "open" : firstWo && order ? "invoice" : pfOpen ? "invoice_pf" : undefined,
+      actionLabel: draftInv.length ? "Издади ја фактурата" : "Направи фактура",
+      refId: draftInv.length ? draftInv[0].id : firstWo && order ? firstWo.id : pfOpen?.id });
     const paidDone = myInv.length > 0 && invPaid >= invTotal - 0.01;
     st.push({ key: "payment", label: "Наплата", status: paidDone ? "done" : "todo",
       detail: myInv.length ? `${fmt(invPaid, cur)} од ${fmt(invTotal, cur)}` : "по фактура", action: myInv.length && !paidDone ? "payment" : undefined, actionLabel: "Евидентирај наплата", refId: myInv[0]?.id });

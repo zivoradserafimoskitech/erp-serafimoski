@@ -595,6 +595,9 @@ export function getExtraSql(): string[] {
     `ALTER TABLE "crm_opportunities" ADD COLUMN IF NOT EXISTS "products" text`,
     `ALTER TABLE "quotations" ADD COLUMN IF NOT EXISTS "opportunity_id" integer`,
     `CREATE INDEX IF NOT EXISTS "quotations_opportunity_idx" ON "quotations" ("opportunity_id")`,
+    // Фактура направена од про-фактура: авансот платен по про-фактурата се затвора со неа; една фактура по про-фактура
+    `ALTER TABLE "invoices" ADD COLUMN IF NOT EXISTS "proforma_id" bigint`,
+    `CREATE UNIQUE INDEX IF NOT EXISTS "invoices_from_proforma_once" ON "invoices" ("proforma_id") WHERE "proforma_id" IS NOT NULL AND "invoice_type" = 'standard' AND "status" <> 'cancelled'`,
 
   ];
 }

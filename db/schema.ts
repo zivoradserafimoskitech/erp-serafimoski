@@ -835,6 +835,7 @@ export const invoices = pgTable("invoices", {
   eInvoiceId: varchar("e_invoice_id", { length: 255 }),
   originalInvoiceId: bigint("original_invoice_id", { mode: "number" }), // for credit notes
   quotationId: bigint("quotation_id", { mode: "number" }), // про-фактура креирана од понуда
+  proformaId: bigint("proforma_id", { mode: "number" }), // конечна фактура направена од про-фактура (го затвора нејзиниот аванс)
   language: varchar("language", { length: 5 }).default("mk"), // mk | en — јазик на печатење
   paymentSchedule: text("payment_schedule"), // JSON рати на плаќање (од понудата / про-фактурата)
   createdBy: bigint("created_by", { mode: "number" }),

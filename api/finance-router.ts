@@ -12,7 +12,7 @@ import {
 } from "@contracts/finance";
 import { isDomesticCountry } from "@contracts/country";
 import { loadRates, iso } from "./rates-helper";
-import { refreshPaymentStatus, openDocs, type OpenDoc } from "./payment-status";
+import { refreshPaymentStatus, openDocs, advanceLinks, type OpenDoc } from "./payment-status";
 import { lockedUntil, isLocked, assertOpen, glAudit, fmtMk, setLockedUntil } from "./period-lock";
 import { buildBalanceSheet, buildIncomeStatement, buildVat04, type AccountBalance } from "@contracts/statements";
 
@@ -239,23 +239,21 @@ async function buildDesired(rules: Rules, rate: RateLookup): Promise<{ desired: 
     }
   }
 
-  // 4б) Затворање на аванс: конечна фактура за нарачката од понудата на про-фактурата
+  // 4б) Затворање на аванс: фактурата направена од про-фактурата, или конечната фактура од истата понуда/нарачка (исто правило како статусот на плаќање)
   if (advanceMkd.size) {
-    const links = await q(`SELECT qt.id AS qid, i.id AS inv_id, i.issue_date, i.invoice_number, c.country, i.currency
-      FROM quotations qt JOIN invoices i ON i.order_id = qt.converted_order_id AND i.invoice_type = 'standard' AND i.status NOT IN ('draft','cancelled')
-      LEFT JOIN customers c ON c.id = i.customer_id`);
+    const links = new Map((await advanceLinks()).map((l) => [l.pfId, l]));
     for (const [pfId, a] of advanceMkd) {
       const pf = proformaInfo.get(pfId)!;
-      const inv = links.filter(l => Number(l.qid) === pf.quotationId).sort((x, y) => iso(x.issue_date).localeCompare(iso(y.issue_date)))[0];
+      const inv = links.get(pfId);
       if (!inv || !(a.mkd > 0)) continue;
-      const foreign = String(inv.currency || "MKD").toUpperCase() !== "MKD" || !isDomesticCountry(inv.country);
-      const date = iso(inv.issue_date) > a.lastDate ? iso(inv.issue_date) : a.lastDate;
-      desired.push({ sourceType: "advance_settle", sourceId: pfId, date, description: `Затворање аванс ${pf.number} со фактура ${inv.invoice_number}`,
+      const foreign = inv.invCur !== "MKD" || !isDomesticCountry(inv.country);
+      const date = inv.date > a.lastDate ? inv.date : a.lastDate;
+      desired.push({ sourceType: "advance_settle", sourceId: pfId, date, description: `Затворање аванс ${pf.number} со фактура ${inv.invNumber}`,
         // фактурата го пресметува целиот ДДВ — ДДВ од авансот се враќа (не се плаќа двапати)
         lines: normalizeLines([
           { account: rules.advances_received, debit: round2(a.mkd - a.vat), credit: 0, partnerType: "customer", partnerId: pf.customerId, description: `Аванс ${pf.number}` },
-          { account: rules.vat_output, debit: a.vat, credit: 0, description: `ДДВ на аванс ${pf.number} → ${inv.invoice_number}` },
-          { account: foreign ? rules.customers_foreign : rules.customers_domestic, debit: 0, credit: a.mkd, partnerType: "customer", partnerId: pf.customerId, description: `Аванс ${pf.number} → ${inv.invoice_number}` },
+          { account: rules.vat_output, debit: a.vat, credit: 0, description: `ДДВ на аванс ${pf.number} → ${inv.invNumber}` },
+          { account: foreign ? rules.customers_foreign : rules.customers_domestic, debit: 0, credit: a.mkd, partnerType: "customer", partnerId: pf.customerId, description: `Аванс ${pf.number} → ${inv.invNumber}` },
         ]) });
     }
   }

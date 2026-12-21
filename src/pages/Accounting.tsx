@@ -27,7 +27,7 @@ import InvoiceItemForm from "./accounting/InvoiceItemForm";
 import SalesReturnsTab from "@/pages/accounting/SalesReturnsTab";
 import UJPEFakturaTab from "./accounting/UJPEFakturaTab";
 import EmailInvoicesTab from "./accounting/EmailInvoicesTab";
-import { Search, Plus, Trash2, Eye, FileText, Download, FileUp, Truck, ArrowUpRight, ArrowDownLeft, Calculator, Upload, Building2, ShieldCheck, Undo2, BarChart3, RotateCcw } from "lucide-react";
+import { Search, Plus, Trash2, Eye, FileText, Download, FileUp, Truck, ArrowUpRight, ArrowDownLeft, Calculator, Upload, Building2, ShieldCheck, Undo2, BarChart3, RotateCcw, ReceiptText, Stamp, ArrowRight } from "lucide-react";
 
 // ===== STATUS CONFIGS =====
 const invStatus: Record<string, { label: string; cls: string }> = {
@@ -61,6 +61,8 @@ const dnStatus: Record<string, { label: string; cls: string }> = {
 
 // Брз избор на период за извештајот (локален датум, не UTC)
 const ymdLocal = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+const toYmd = (v: any) => (!v ? "" : v instanceof Date ? ymdLocal(v) : String(v).slice(0, 10));
+const CURRENCIES = ["MKD", "EUR", "USD", "CHF", "GBP"];
 function periodPreset(kind: "month" | "prev" | "year") {
   const now = new Date();
   if (kind === "prev") return { startDate: ymdLocal(new Date(now.getFullYear(), now.getMonth() - 1, 1)), endDate: ymdLocal(new Date(now.getFullYear(), now.getMonth(), 0)) };
@@ -126,6 +128,8 @@ export default function Accounting(props: { embedTab?: string } = {}) {
     const id = Number(params.get("open"));
     const inId = Number(params.get("openIn")); // влезна фактура (од главната книга)
     const qq = params.get("q");
+    const fromPfId = Number(params.get("fromProforma")); // од текот на зделката: фактура од про-фактура
+    if (fromPfId) { void startFromProforma(fromPfId); params.delete("fromProforma"); setParams(params, { replace: true }); }
     if (id) { setSelId(id); setDetailType("out"); setDetailOpen(true); }
     if (inId) { setTab("incoming"); setSelId(inId); setDetailType("inc"); setDetailOpen(true); }
     if (qq) setSearch(qq);
@@ -135,6 +139,24 @@ export default function Accounting(props: { embedTab?: string } = {}) {
   const { data: outDetail } = trpc.accounting.invoiceById.useQuery({ id: selId! }, { enabled: detailType === "out" && !!selId });
   const stornoInv = trpc.accounting.creditNoteCreate.useMutation({
     onSuccess: () => { toast.success("Издадено книжно одобрување"); utils.accounting.invoiceList.invalidate(); setDetailOpen(false); },
+    onError: (e) => toast.error(e.message),
+  });
+  // Издавање на нацрт: дури тогаш фактурата е во книгите, ДДВ и наплатата
+  const [issueFor, setIssueFor] = useState<any>(null);
+  const [issueForm, setIssueForm] = useState({ issueDate: "", dueDate: "" });
+  const openIssue = (inv: any) => {
+    const today = ymdLocal(new Date());
+    const d = toYmd(inv.issueDate);
+    setIssueForm({ issueDate: d && d <= today ? d : today, dueDate: toYmd(inv.dueDate) });
+    setDetailOpen(false);
+    setIssueFor(inv);
+  };
+  const issueInv = trpc.accounting.invoiceIssue.useMutation({
+    onSuccess: (r, v) => {
+      toast.success(`Издадена ${r.invoiceNumber} — во книгите и ДДВ`);
+      utils.accounting.invoiceList.invalidate(); utils.accounting.invoiceById.invalidate(); utils.ops.dealFlow.invalidate();
+      setIssueFor(null); setSelId(v.id); setDetailType("out"); setDetailOpen(true);
+    },
     onError: (e) => toast.error(e.message),
   });
   const { data: incDetail } = trpc.accounting.incomingInvoiceById.useQuery({ id: selId! }, { enabled: detailType === "inc" && !!selId });
@@ -156,6 +178,15 @@ export default function Accounting(props: { embedTab?: string } = {}) {
     discount: string; totalPrice: string; vatRate: string; notes: string;
     productId?: number; serviceId?: number; itemType: "product" | "service" | "manual";
   }>>([]);
+  // Фактура од про-фактура: формата за нова фактура се пополнува од неа
+  const [fromPf, setFromPf] = useState<null | { id: number; number: string; orderId: number | null; quotationId: number | null; language: string | null }>(null);
+  const updOutItem = (idx: number, patch: Partial<{ quantity: string; unitPrice: string }>) =>
+    setOutItems((items) => items.map((it, i) => {
+      if (i !== idx) return it;
+      const n = { ...it, ...patch };
+      const total = (parseFloat(n.quantity) || 0) * (parseFloat(n.unitPrice) || 0) * (1 - (parseFloat(n.discount) || 0) / 100);
+      return { ...n, totalPrice: (Math.round(total * 100) / 100).toFixed(2) };
+    }));
   const [incNeedsKind, setIncNeedsKind] = useState(false);
   const [incForm, setIncForm] = useState({ expenseAccount: "", supplierInvoiceNumber: "", supplierId: "", receivedDate: "", issueDate: "", dueDate: "", vatDate: "", reverseCharge: false, subtotal: "0", vatRate: "18", vatAmount: "0", totalAmount: "0", currency: "MKD", notes: "", pdfBase64: "" });
   const [incItems, setIncItems] = useState<Array<{
@@ -232,10 +263,44 @@ export default function Accounting(props: { embedTab?: string } = {}) {
   const { data: customers } = trpc.customers.customerList.useQuery({});
   const { data: suppliers } = trpc.procurement.supplierList.useQuery({});
 
+  const resetOut = () => { setOutForm({ invoiceNumber: "", customerId: "", issueDate: "", dueDate: "", subtotal: "0", vatRate: "18", vatAmount: "0", totalAmount: "0", currency: "MKD", notes: "", invoiceType: "standard" }); setOutItems([]); setFromPf(null); };
   const createOut = trpc.accounting.invoiceCreate.useMutation({
-    onSuccess: () => { utils.accounting.invoiceList.invalidate(); setOutDialog(false); setOutForm({ invoiceNumber: "", customerId: "", issueDate: "", dueDate: "", subtotal: "0", vatRate: "18", vatAmount: "0", totalAmount: "0", currency: "MKD", notes: "", invoiceType: "standard" }); setOutItems([]); },
-    onError: (e) => alert(e.message),
+    onSuccess: (r) => {
+      utils.accounting.invoiceList.invalidate(); utils.ops.dealFlow.invalidate();
+      setOutDialog(false); resetOut();
+      // нацртот веднаш се отвора: провери ја и издади ја
+      toast.success(`Фактура ${r.invoiceNumber} е зачувана како нацрт — провери ја и издади ја`);
+      setSelId(r.id); setDetailType("out"); setDetailOpen(true);
+    },
+    onError: (e) => toast.error(e.message),
   });
+  /** Нова фактура пополнета од про-фактура (клиент, валута, ставки); авансот платен по неа се одбива сам. */
+  const startFromProforma = async (pfId: number) => {
+    try {
+      const pf: any = await utils.accounting.invoiceById.fetch({ id: pfId });
+      if (!pf || pf.invoiceType !== "proforma") { toast.error("Про-фактурата не постои"); return; }
+      if (pf.madeInvoice) {
+        toast.message(`Про-фактурата ${pf.invoiceNumber} веќе е фактурирана со ${pf.madeInvoice.number}`);
+        setSelId(pf.madeInvoice.id); setDetailType("out"); setDetailOpen(true);
+        return;
+      }
+      const num = await utils.accounting.nextInvoiceNumber.fetch();
+      const today = ymdLocal(new Date());
+      const days = Number(pf.customer?.paymentDays ?? 0);
+      setFromPf({ id: pf.id, number: pf.invoiceNumber, orderId: pf.orderId ?? null, quotationId: pf.quotationId ?? null, language: pf.language ?? null });
+      setOutForm({ invoiceNumber: num, customerId: String(pf.customerId), issueDate: today, dueDate: days > 0 ? ymdLocal(new Date(Date.now() + days * 86400000)) : "",
+        subtotal: "0", vatRate: String(pf.vatRate ?? "18"), vatAmount: "0", totalAmount: "0", currency: pf.currency || "MKD",
+        notes: `По про-фактура ${pf.invoiceNumber}`, invoiceType: "standard" });
+      setOutItems((pf.items ?? []).map((it: any) => ({
+        description: it.description, quantity: String(it.quantity ?? "1"), unit: it.unit || "ком", unitPrice: String(it.unitPrice ?? "0"),
+        discount: String(it.discount ?? "0"), totalPrice: String(it.totalPrice ?? "0"), vatRate: String(it.vatRate ?? pf.vatRate ?? "18"), notes: it.notes ?? "",
+        productId: it.productId ?? undefined, serviceId: it.serviceId ?? undefined, itemType: (["product", "service"].includes(it.itemType) ? it.itemType : "manual") as "product" | "service" | "manual",
+      })));
+      setDetailOpen(false);
+      if (!embedTab) setTab("outgoing");
+      setOutDialog(true);
+    } catch (e: any) { toast.error(e.message); }
+  };
   const createInc = trpc.accounting.incomingInvoiceCreate.useMutation({
     onSuccess: () => { utils.accounting.incomingInvoiceList.invalidate(); setIncDialog(false); setIncForm({ expenseAccount: "", supplierInvoiceNumber: "", supplierId: "", receivedDate: "", issueDate: "", dueDate: "", vatDate: "", reverseCharge: false, subtotal: "0", vatRate: "18", vatAmount: "0", totalAmount: "0", currency: "MKD", notes: "", pdfBase64: "" }); setIncItems([]); },
   });
@@ -364,6 +429,7 @@ export default function Accounting(props: { embedTab?: string } = {}) {
             <Dialog open={outDialog} onOpenChange={(open) => {
               setOutDialog(open);
               if (open) {
+                resetOut();
                 refetchNextNum();
                 setTimeout(() => {
                   if (nextInvoiceNum) {
@@ -371,37 +437,53 @@ export default function Accounting(props: { embedTab?: string } = {}) {
                   }
                 }, 100);
               } else {
-                setOutItems([]);
+                resetOut();
               }
             }}>
               <DialogTrigger asChild><Button><Plus className="h-4 w-4 mr-2" />Нова фактура</Button></DialogTrigger>
-              <DialogContent className="max-w-lg max-h-[90vh] overflow-y-auto">
-                <DialogHeader><DialogTitle>Нова излезна фактура</DialogTitle></DialogHeader>
+              <DialogContent className="sm:max-w-3xl max-h-[90vh] overflow-y-auto">
+                <DialogHeader><DialogTitle>{fromPf ? `Фактура од про-фактура ${fromPf.number}` : "Нова излезна фактура"}</DialogTitle></DialogHeader>
                 <form onSubmit={(e) => {
                 e.preventDefault();
+                if (!outForm.customerId) { toast.error("Избери клиент"); return; }
                 // Calculate totals from items
-                const subtotal = outItems.reduce((s, i) => s + parseFloat(i.totalPrice || "0"), 0);
-                const vatAmount = outItems.reduce((s, i) => s + (parseFloat(i.totalPrice || "0") * parseFloat(i.vatRate) / 100), 0);
+                const subtotal = Math.round(outItems.reduce((s, i) => s + parseFloat(i.totalPrice || "0"), 0) * 100) / 100;
+                const vatAmount = Math.round(outItems.reduce((s, i) => s + (parseFloat(i.totalPrice || "0") * parseFloat(i.vatRate) / 100), 0) * 100) / 100;
                 const totalAmount = subtotal + vatAmount;
+                // стапка во заглавјето: единствената стапка на ставките (или највисоката кога се мешани)
+                const rates = [...new Set(outItems.map(i => parseFloat(i.vatRate) || 0))];
                 createOut.mutate({
                   ...outForm,
                   invoiceNumber: outForm.invoiceNumber || nextInvoiceNum || "",
                   customerId: parseInt(outForm.customerId),
                   issueDate: outForm.issueDate,
                   dueDate: outForm.dueDate || undefined,
+                  vatRate: String(rates.length === 1 ? rates[0] : Math.max(0, ...rates)),
                   subtotal: subtotal.toFixed(2),
                   vatAmount: vatAmount.toFixed(2),
                   totalAmount: totalAmount.toFixed(2),
                   items: outItems,
+                  ...(fromPf ? { proformaId: fromPf.id, orderId: fromPf.orderId ?? undefined, quotationId: fromPf.quotationId ?? undefined, language: fromPf.language === "en" ? "en" : undefined } : {}),
                 } as any);
-              }} className="space-y-3">
+              }} className="space-y-3 min-w-0">
+                  {fromPf && (
+                    <div className="rounded-lg border border-primary/30 bg-primary/10 px-3 py-2 text-xs">
+                      Ставките се од про-фактурата <b>{fromPf.number}</b> — количините и цените може да се сменат (делумна испорака). Авансот платен по про-фактурата се одбива автоматски и се гледа на фактурата.
+                    </div>
+                  )}
                   <div className="grid grid-cols-2 gap-3">
                     <div className="space-y-2"><Label>Број (по ред)</Label><Input value={outForm.invoiceNumber || nextInvoiceNum || ""} readOnly className="bg-gray-50" title="Фактурите се нумерираат по ред, без празнини — бројот го дава програмата" /></div>
                     <div className="space-y-2"><Label>Клиент *</Label><Select value={outForm.customerId} onValueChange={(v) => setOutForm({ ...outForm, customerId: v })}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent>{customers?.map((c: any) => <SelectItem key={c.id} value={c.id.toString()}>{c.name}</SelectItem>)}</SelectContent></Select></div>
                   </div>
-                  <div className="grid grid-cols-2 gap-3">
+                  <div className="grid grid-cols-3 gap-3">
                     <div className="space-y-2"><Label>Датум на издавање *</Label><DateInput value={outForm.issueDate} onChange={(e) => setOutForm({ ...outForm, issueDate: e.target.value })} required /></div>
-                    <div className="space-y-2"><Label>Датум на плаќање</Label><DateInput value={outForm.dueDate} onChange={(e) => setOutForm({ ...outForm, dueDate: e.target.value })} /></div>
+                    <div className="space-y-2"><Label>Рок за плаќање</Label><DateInput value={outForm.dueDate} onChange={(e) => setOutForm({ ...outForm, dueDate: e.target.value })} /></div>
+                    <div className="space-y-2"><Label>Валута</Label>
+                      <Select value={outForm.currency} onValueChange={(v) => setOutForm({ ...outForm, currency: v })} disabled={!!fromPf}>
+                        <SelectTrigger><SelectValue /></SelectTrigger>
+                        <SelectContent>{CURRENCIES.map((c) => <SelectItem key={c} value={c}>{c}</SelectItem>)}</SelectContent>
+                      </Select>
+                    </div>
                   </div>
                   {/* Invoice Items - Products/Services */}
                   <div className="border rounded-lg p-3 space-y-3">
@@ -438,10 +520,10 @@ export default function Accounting(props: { embedTab?: string } = {}) {
                                  item.itemType === "service" ? <Badge className="bg-purple-100 text-purple-700 text-xs">Услуга</Badge> :
                                  <Badge className="bg-gray-100 text-gray-700 text-xs">Рачно</Badge>}
                               </TableCell>
-                              <TableCell className="text-xs">{item.description}</TableCell>
-                              <TableCell className="text-xs">{item.quantity} {item.unit}</TableCell>
-                              <TableCell className="text-xs">{item.unitPrice}</TableCell>
-                              <TableCell className="text-xs font-medium">{item.totalPrice}</TableCell>
+                              <TableCell className="text-xs whitespace-normal min-w-[160px]">{item.description}</TableCell>
+                              <TableCell className="text-xs whitespace-nowrap"><Input className="h-7 w-20 text-xs inline-block" type="number" step="0.001" min="0" value={item.quantity} onChange={(e) => updOutItem(idx, { quantity: e.target.value })} /> {item.unit}</TableCell>
+                              <TableCell className="text-xs"><Input className="h-7 w-24 text-xs" type="number" step="0.01" value={item.unitPrice} onChange={(e) => updOutItem(idx, { unitPrice: e.target.value })} /></TableCell>
+                              <TableCell className="text-xs font-medium tabular-nums">{item.totalPrice}</TableCell>
                               <TableCell>
                                 <Button size="sm" variant="ghost" className="h-6 w-6 p-0 text-red-500" onClick={() => setOutItems(outItems.filter((_, i) => i !== idx))}>
                                   <Trash2 className="h-3 w-3" />
@@ -456,15 +538,18 @@ export default function Accounting(props: { embedTab?: string } = {}) {
                     {/* Totals */}
                     {outItems.length > 0 && (
                       <div className="border-t pt-2 space-y-1 text-sm">
-                        <div className="flex justify-between"><span className="text-gray-500">Износ без ДДВ:</span><span className="font-medium">{outItems.reduce((s, i) => s + parseFloat(i.totalPrice || "0"), 0).toFixed(2)} ден.</span></div>
-                        <div className="flex justify-between"><span className="text-gray-500">ДДВ (18%):</span><span className="font-medium">{outItems.reduce((s, i) => s + (parseFloat(i.totalPrice || "0") * parseFloat(i.vatRate) / 100), 0).toFixed(2)} ден.</span></div>
-                        <div className="flex justify-between text-base font-bold"><span>Вкупно:</span><span>{outItems.reduce((s, i) => s + (parseFloat(i.totalPrice || "0") * (1 + parseFloat(i.vatRate) / 100)), 0).toFixed(2)} ден.</span></div>
+                        {(() => { const cl = outForm.currency === "MKD" ? "ден." : outForm.currency; const rs = [...new Set(outItems.map(i => parseFloat(i.vatRate) || 0))]; return (<>
+                        <div className="flex justify-between"><span className="text-gray-500">Износ без ДДВ:</span><span className="font-medium">{outItems.reduce((s, i) => s + parseFloat(i.totalPrice || "0"), 0).toFixed(2)} {cl}</span></div>
+                        <div className="flex justify-between"><span className="text-gray-500">ДДВ{rs.length === 1 ? ` (${rs[0]}%)` : " (мешани стапки)"}:</span><span className="font-medium">{outItems.reduce((s, i) => s + (parseFloat(i.totalPrice || "0") * parseFloat(i.vatRate) / 100), 0).toFixed(2)} {cl}</span></div>
+                        <div className="flex justify-between text-base font-bold"><span>Вкупно:</span><span>{outItems.reduce((s, i) => s + (parseFloat(i.totalPrice || "0") * (1 + parseFloat(i.vatRate) / 100)), 0).toFixed(2)} {cl}</span></div>
+                        </>); })()}
                       </div>
                     )}
                   </div>
 
                   <div className="space-y-2"><Label>Белешки</Label><Textarea value={outForm.notes} onChange={(e) => setOutForm({ ...outForm, notes: e.target.value })} /></div>
-                  <Button type="submit" className="w-full" disabled={createOut.isPending || outItems.length === 0}>{createOut.isPending ? "Зачувување..." : outItems.length === 0 ? "Додадете ставки" : "Креирај фактура"}</Button>
+                  <Button type="submit" className="w-full" disabled={createOut.isPending || outItems.length === 0}>{createOut.isPending ? "Зачувување..." : outItems.length === 0 ? "Додадете ставки" : "Зачувај како нацрт"}</Button>
+                  <p className="text-[11px] text-gray-500 text-center">Нацртот не е во книгите — по проверка притисни „Издади“.</p>
                 </form>
               </DialogContent>
             </Dialog>
@@ -873,15 +958,21 @@ export default function Accounting(props: { embedTab?: string } = {}) {
                   outgoing.map((inv: any) => (
                     <TableRow key={inv.id}>
                       <TableCell className="font-mono text-sm font-medium">{inv.invoiceNumber}</TableCell>
-                      <TableCell>{inv.customerName} {inv.customerCompany ? `(${inv.customerCompany})` : ""}</TableCell>
+                      <TableCell className="max-w-[260px] truncate" title={[inv.customerName, inv.customerCompany].filter(Boolean).join(" · ")}>{inv.customerCompany || inv.customerName}</TableCell>
                       <TableCell><Badge className={invStatus[inv.status]?.cls}>{invStatus[inv.status]?.label}</Badge></TableCell>
                       <TableCell>{inv.invoiceType === "standard" ? "Фактура" : inv.invoiceType === "proforma" ? "Про-фактура" : "Книжно одобрување"}</TableCell>
                       <TableCell className="font-medium tabular-nums whitespace-nowrap">{Number(inv.totalAmount).toLocaleString("mk-MK", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} {inv.currency === "MKD" ? "ден." : inv.currency}</TableCell>
                       <TableCell className="tabular-nums">{Number(inv.vatAmount).toLocaleString("mk-MK", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</TableCell>
                       <TableCell className="text-gray-500">{formatDate(inv.issueDate)}</TableCell>
-                      <TableCell>
+                      <TableCell className="whitespace-nowrap">
                         <div className="flex gap-1">
                           <Button size="sm" variant="outline" onClick={() => { setSelId(inv.id); setDetailType("out"); setDetailOpen(true); }}><Eye className="h-3.5 w-3.5" /></Button>
+                          {inv.invoiceType === "proforma" && (inv.madeInvoice
+                            ? <Button size="sm" variant="ghost" className="text-emerald-700 px-2" title="Фактурата за оваа про-фактура" onClick={() => { setSelId(inv.madeInvoice.id); setDetailType("out"); setDetailOpen(true); }}><ArrowRight className="h-3.5 w-3.5 mr-1" />{inv.madeInvoice.number}</Button>
+                            : <Button size="sm" variant="outline" className="text-primary border-primary/40" title="Направи фактура од оваа про-фактура" onClick={() => startFromProforma(inv.id)}><ReceiptText className="h-3.5 w-3.5 mr-1" />Фактура</Button>)}
+                          {inv.status === "draft" && inv.invoiceType !== "proforma" && (
+                            <Button size="sm" variant="outline" className="text-blue-700 border-blue-300" title="Издади ја — влегува во главната книга, ДДВ и наплатата" onClick={() => openIssue(inv)}><Stamp className="h-3.5 w-3.5 mr-1" />Издади</Button>
+                          )}
                           <Button size="sm" variant="outline" onClick={() => generateUJPXml(inv)}><FileText className="h-3.5 w-3.5" /></Button>
                           <Button size="sm" variant="ghost" className="text-red-500" onClick={() => { if (confirm("Дали сте сигурни?")) delOut.mutate({ id: inv.id }); }}><Trash2 className="h-3.5 w-3.5" /></Button>
                         </div>
@@ -1088,6 +1179,39 @@ export default function Accounting(props: { embedTab?: string } = {}) {
         </div>
       )}
 
+      {/* Издавање на нацрт */}
+      <Dialog open={!!issueFor} onOpenChange={(o) => { if (!o) setIssueFor(null); }}>
+        <DialogContent className="max-w-md">
+          <DialogHeader><DialogTitle>Издади {issueFor?.invoiceType === "credit_note" ? "книжно одобрување" : issueFor?.invoiceType === "proforma" ? "про-фактура" : "фактура"} {issueFor?.invoiceNumber}</DialogTitle></DialogHeader>
+          {issueFor && (
+            <div className="space-y-3 text-sm">
+              <p className="text-gray-600">{issueFor.customer?.company || issueFor.customer?.name || issueFor.customerCompany || issueFor.customerName} · <b className="text-gray-900">{Number(issueFor.totalAmount).toLocaleString("mk-MK", { minimumFractionDigits: 2 })} {issueFor.currency === "MKD" ? "ден." : issueFor.currency}</b></p>
+              <div className="grid grid-cols-2 gap-3">
+                <div className="space-y-1"><Label>Датум на издавање</Label><DateInput value={issueForm.issueDate} onChange={(e) => setIssueForm({ ...issueForm, issueDate: e.target.value })} /></div>
+                <div className="space-y-1"><Label>Рок за плаќање</Label><DateInput value={issueForm.dueDate} onChange={(e) => setIssueForm({ ...issueForm, dueDate: e.target.value })} /></div>
+              </div>
+              {issueFor.invoiceType !== "proforma" && (!companySettings?.edb || !companySettings?.bankAccount) && (
+                <p className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+                  Во Поставки фали {[!companySettings?.edb && "ЕДБ", !companySettings?.bankAccount && "жиро-сметка"].filter(Boolean).join(" и ")} на фирмата — без тоа фактурата не е исправна. Пополни ги пред да ја пратиш.
+                </p>
+              )}
+              {issueFor.invoiceType !== "proforma" ? (
+                <p className="rounded-lg border border-blue-200 bg-blue-50 px-3 py-2 text-xs text-blue-900">
+                  Со издавањето влегува во главната книга, ДДВ и побарувањата и може да се наплати. Издадена фактура не се менува ниту брише — исправка само со книжно одобрување (сторно).
+                  Датумот мора да оди по ред со бројот (не пред претходната издадена фактура).
+                </p>
+              ) : (
+                <p className="text-xs text-gray-500">Про-фактурата не се книжи — издавањето само означува дека е испратена на клиентот.</p>
+              )}
+              <Button className="w-full" disabled={issueInv.isPending || !issueForm.issueDate}
+                onClick={() => issueInv.mutate({ id: issueFor.id, issueDate: issueForm.issueDate, dueDate: issueForm.dueDate || null })}>
+                <Stamp className="h-4 w-4 mr-1.5" />{issueInv.isPending ? "Се издава..." : "Издади"}
+              </Button>
+            </div>
+          )}
+        </DialogContent>
+      </Dialog>
+
       {/* Detail Dialog */}
       <Dialog open={detailOpen} onOpenChange={setDetailOpen}>
         <DialogContent className="max-w-lg">
@@ -1104,10 +1228,30 @@ export default function Accounting(props: { embedTab?: string } = {}) {
                 <div><span className="text-gray-500">Датум:</span> {formatDate(outDetail.issueDate)}</div>
                 <div><span className="text-gray-500">Рок:</span> {formatDate(outDetail.dueDate)}</div>
               </div>
+              {outDetail.invoiceType === "proforma" && (outDetail as any).madeInvoice && (
+                <div className="rounded-lg border bg-emerald-50 border-emerald-200 px-3 py-2 text-xs">Фактурирана со <button className="font-semibold text-emerald-800 hover:underline" onClick={() => setSelId((outDetail as any).madeInvoice.id)}>{(outDetail as any).madeInvoice.number}</button></div>
+              )}
+              {(outDetail as any).proforma && (
+                <div className="text-xs text-gray-600">Направена од про-фактура <button className="font-semibold text-primary hover:underline" onClick={() => setSelId((outDetail as any).proforma.id)}>{(outDetail as any).proforma.number}</button></div>
+              )}
+              {((outDetail as any).advances ?? []).length > 0 && (
+                <div className="rounded-lg border border-primary/30 bg-primary/10 px-3 py-2 text-xs space-y-0.5">
+                  {(outDetail as any).advances.map((a: any) => <div key={a.proformaId}>Аванс по {a.number}: <b>{Number(a.amount).toLocaleString("mk-MK", { minimumFractionDigits: 2 })} {outDetail.currency}</b> — се одбива од износот за плаќање</div>)}
+                </div>
+              )}
+              {outDetail.status === "draft" && outDetail.invoiceType !== "proforma" && (
+                <div className="rounded-lg border border-blue-200 bg-blue-50 px-3 py-2 text-xs text-blue-900">Нацрт — уште не е во главната книга, ДДВ и наплатата. Провери ја и издади ја.</div>
+              )}
               {(outDetail.currency !== "MKD" || Number(outDetail.vatRate) === 0) && outDetail.invoiceType !== "proforma" && (
                 <EcdFields key={outDetail.id} invoice={outDetail} />
               )}
-              <div className="flex gap-2 pt-2">
+              <div className="flex flex-wrap gap-2 pt-2">
+                {outDetail.status === "draft" && (
+                  <Button size="sm" className="bg-blue-600 hover:bg-blue-700" onClick={() => openIssue(outDetail)}><Stamp className="h-3.5 w-3.5 mr-1" />Издади</Button>
+                )}
+                {outDetail.invoiceType === "proforma" && !(outDetail as any).madeInvoice && outDetail.status !== "cancelled" && (
+                  <Button size="sm" variant="outline" className="text-primary border-primary/40" onClick={() => startFromProforma(outDetail.id)}><ReceiptText className="h-3.5 w-3.5 mr-1" />Направи фактура</Button>
+                )}
                 <Button size="sm" variant="outline" onClick={() => generateUJPXml(outDetail)}><FileText className="h-3.5 w-3.5 mr-1" />УЈП XML</Button>
                 <Button size="sm" variant="outline" onClick={() => printInvoice(outDetail, companySettings, "mk")}><Download className="h-3.5 w-3.5 mr-1" />PDF МК</Button>
                 <Button size="sm" variant="outline" onClick={() => printInvoice(outDetail, companySettings, "en")}><Download className="h-3.5 w-3.5 mr-1" />PDF EN</Button>

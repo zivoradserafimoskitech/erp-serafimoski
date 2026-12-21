@@ -57,6 +57,8 @@ export default function DealFlow({ quotationId, onProforma, compact = false }: {
       }
       case "delivery": if (s.refId) dn.mutate({ workOrderId: s.refId }); break;
       case "invoice": if (s.refId) inv.mutate({ workOrderId: s.refId }); break;
+      case "invoice_pf": if (s.refId) navigate(`/smetkovodstvo?fromProforma=${s.refId}`); break;
+      case "open": if (s.href) navigate(s.href); break;
       case "payment": navigate(`/finansii?tab=cash${s.refId ? `&invoice=${s.refId}` : ""}`); break;
     }
   };

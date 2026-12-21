@@ -56,15 +56,24 @@ export async function paidByDoc(rate?: RateLookup, only?: { docType: DocType; id
   return out;
 }
 
-/** Про-фактура → прва конечна (книжена) фактура за нарачката од истата понуда. */
-async function advanceLinks(f: { invoiceId?: number; proformaId?: number }) {
-  const rows = await q(`SELECT pf.id pf_id, pf.currency pf_cur, fi.id inv_id, fi.issue_date
-    FROM invoices pf JOIN quotations qt ON qt.id = pf.quotation_id
-    JOIN LATERAL (SELECT id, issue_date FROM invoices i WHERE i.order_id = qt.converted_order_id AND i.invoice_type = 'standard'
-      AND i.status NOT IN ('draft','cancelled') ORDER BY i.issue_date, i.id LIMIT 1) fi ON true
+/**
+ * Про-фактура → конечната (книжена) фактура што го затвора нејзиниот аванс:
+ * прво фактурата направена директно од неа, инаку прва по датум од истата понуда или од нарачката на понудата.
+ * Исто правило за статусот на плаќање и за книжењето (затворање на 235).
+ */
+export async function advanceLinks(f: { invoiceId?: number; proformaId?: number } = {}) {
+  const rows = await q(`SELECT pf.id pf_id, pf.currency pf_cur, fi.id inv_id, fi.issue_date, fi.invoice_number, fi.currency inv_cur, c.country
+    FROM invoices pf LEFT JOIN quotations qt ON qt.id = pf.quotation_id
+    JOIN LATERAL (SELECT i.id, i.issue_date, i.invoice_number, i.currency, i.customer_id FROM invoices i
+      WHERE i.invoice_type = 'standard' AND i.status NOT IN ('draft','cancelled')
+        AND (i.proforma_id = pf.id OR (pf.quotation_id IS NOT NULL AND (i.quotation_id = pf.quotation_id
+          OR (qt.converted_order_id IS NOT NULL AND i.order_id = qt.converted_order_id))))
+      ORDER BY (i.proforma_id = pf.id) DESC NULLS LAST, i.issue_date, i.id LIMIT 1) fi ON true
+    LEFT JOIN customers c ON c.id = fi.customer_id
     WHERE pf.invoice_type = 'proforma' AND pf.status <> 'cancelled'
     ${f.invoiceId ? `AND fi.id = ${Number(f.invoiceId)}` : ""} ${f.proformaId ? `AND pf.id = ${Number(f.proformaId)}` : ""}`);
-  return rows.map(r => ({ pfId: Number(r.pf_id), pfCur: String(r.pf_cur || "MKD").toUpperCase(), invId: Number(r.inv_id), date: iso(r.issue_date) }));
+  return rows.map(r => ({ pfId: Number(r.pf_id), pfCur: String(r.pf_cur || "MKD").toUpperCase(), invId: Number(r.inv_id), date: iso(r.issue_date),
+    invNumber: String(r.invoice_number ?? ""), invCur: String(r.inv_cur || "MKD").toUpperCase(), country: (r.country ?? null) as string | null }));
 }
 
 /** Статус по плаќање: платена / делумно / назад на отворена. Нацрт и откажана не се менуваат. */

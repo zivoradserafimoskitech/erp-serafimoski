@@ -955,4 +955,65 @@ describe.skipIf(!url)("целосен тек (интеграциски)", () => 
     expect(bva.rows.find((r: any) => r.key === "x_material").budget).toBe(5000);
     expect((await caller.reports.profitByMachine({ from: "2026-01-01", to: "2026-12-31" })).length).toBeGreaterThan(0);
   });
+
+  it("про-фактура → фактура (без нарачка): аванс се одбива, издавање по ред, книжење", async () => {
+    const { getPool } = await import("./queries/connection");
+    const qt = await caller.quotation.quotationCreate({ quoteNumber: "ПО-090/2026", customerId: ids.cust, subtotal: "10000", vatAmount: "1800", totalAmount: "11800",
+      paymentSchedule: JSON.stringify([{ percent: 50, when: "advance" }, { percent: 50, when: "on_delivery" }]),
+      items: [{ itemType: "material", referenceId: ids.mat, description: "Ограда", quantity: "10", unit: "m", unitPrice: "1000", totalPrice: "10000", unitCost: "600", totalCost: "6000" }] });
+    await caller.quotation.quotationUpdate({ id: qt.id, status: "accepted" });
+    const pf = await caller.quotation.quotationToProforma({ quotationId: qt.id, issueDate: today, vatRate: "18" });
+    await caller.finance.cashCreate({ txDate: today, direction: "in", amount: 5900, invoiceId: pf.id });
+    const pfFull = await caller.accounting.invoiceById({ id: pf.id });
+    const items = pfFull.items.map((i: any) => ({ description: i.description, quantity: String(i.quantity), unit: i.unit, unitPrice: String(i.unitPrice), totalPrice: String(i.totalPrice), vatRate: String(i.vatRate) }));
+    const other = await caller.customers.customerCreate({ name: "Друг Клиент ДОО" });
+    const otherId = other.id ?? (await caller.customers.customerList({})).find((c: any) => c.name === "Друг Клиент ДОО").id;
+    const base = { customerId: ids.cust, issueDate: today, subtotal: "10000", vatRate: "18", vatAmount: "1800", totalAmount: "11800", items, proformaId: pf.id };
+    await expect(caller.accounting.invoiceCreate({ ...base, customerId: otherId, invoiceNumber: await caller.accounting.nextInvoiceNumber() })).rejects.toThrow(/истиот клиент/);
+    const a = await caller.accounting.invoiceCreate({ ...base, invoiceNumber: await caller.accounting.nextInvoiceNumber() });
+    // втора фактура од истата про-фактура не смее
+    await expect(caller.accounting.invoiceCreate({ ...base, invoiceNumber: await caller.accounting.nextInvoiceNumber() })).rejects.toThrow(/веќе е фактурирана/);
+    // втора про-фактура од истата понуда: зделката веќе има фактура (и нацрт) — нова би ја наплатила двапати
+    const pf2 = await caller.quotation.quotationToProforma({ quotationId: qt.id, issueDate: today, vatRate: "18" });
+    expect((await caller.accounting.invoiceById({ id: pf2.id })).madeInvoice?.id).toBe(a.id);
+    await expect(caller.accounting.invoiceCreate({ ...base, proformaId: pf2.id, invoiceNumber: await caller.accounting.nextInvoiceNumber() })).rejects.toThrow(/веќе е фактурирана со фактура .*нацрт/);
+    // нацрт: авансот се гледа (за печатење), но фактурата уште не е во книгите ни во наплатата
+    let full = await caller.accounting.invoiceById({ id: a.id });
+    expect(full.status).toBe("draft");
+    expect(full.proforma?.id).toBe(pf.id);
+    expect(full.advances).toEqual([{ proformaId: pf.id, number: pfFull.invoiceNumber, amount: 5900 }]);
+    expect((await caller.accounting.invoiceById({ id: pf.id })).madeInvoice?.id).toBe(a.id);
+    expect((await caller.accounting.invoiceList({})).find((r: any) => r.id === pf.id).madeInvoice?.number).toBe(a.invoiceNumber);
+    let f = await caller.ops.dealFlow({ quotationId: qt.id });
+    let st = f.stages.find((s: any) => s.key === "invoice");
+    expect(st.detail).toMatch(/нацрт/);
+    expect(st.action).toBe("open");
+    // издавање: не во иднина, по ред со датумите
+    await expect(caller.accounting.invoiceIssue({ id: a.id, issueDate: "2099-01-01" })).rejects.toThrow(/иднина/);
+    await caller.accounting.invoiceIssue({ id: a.id, issueDate: today });
+    await expect(caller.accounting.invoiceIssue({ id: a.id })).rejects.toThrow(/веќе е издадена/);
+    full = await caller.accounting.invoiceById({ id: a.id });
+    expect(full.status).toBe("partial"); // 5.900 аванс од 11.800
+    expect(full.advances[0].amount).toBe(5900);
+    f = await caller.ops.dealFlow({ quotationId: qt.id });
+    st = f.stages.find((s: any) => s.key === "invoice");
+    expect(st.status).toBe("done");
+    await caller.finance.cashCreate({ txDate: today, direction: "in", amount: 5900, invoiceId: a.id });
+    expect((await caller.accounting.invoiceById({ id: a.id })).status).toBe("paid");
+    // следен нацрт со постар датум од издадената пред него не смее да се издаде со тој датум
+    const b = await caller.accounting.invoiceCreate({ invoiceNumber: await caller.accounting.nextInvoiceNumber(), customerId: ids.cust, issueDate: "2026-10-15",
+      subtotal: "100", vatRate: "18", vatAmount: "18", totalAmount: "118", items: [{ description: "Услуга", quantity: "1", unitPrice: "100", totalPrice: "100", vatRate: "18" }] });
+    if (today > "2026-10-15") await expect(caller.accounting.invoiceIssue({ id: b.id })).rejects.toThrow(/пред претходната/);
+    // нацрт без ставки / со погрешен ДДВ не се издава
+    const c = await caller.accounting.invoiceCreate({ invoiceNumber: await caller.accounting.nextInvoiceNumber(), customerId: ids.cust, issueDate: today,
+      subtotal: "100", vatRate: "18", vatAmount: "30", totalAmount: "130", items: [{ description: "Услуга", quantity: "1", unitPrice: "100", totalPrice: "100", vatRate: "18" }] });
+    await caller.accounting.invoiceIssue({ id: b.id, issueDate: today });
+    await expect(caller.accounting.invoiceIssue({ id: c.id })).rejects.toThrow(/ДДВ/);
+    // книжење: авансот (235) се затвора со фактурата направена од про-фактурата, иако нема нарачка
+    const s = await caller.finance.ledgerSync();
+    expect(s.problems.filter((p: any) => [a.id, b.id, pf.id].includes(Number(p.sourceId)))).toEqual([]);
+    const settle = (await getPool().query(`SELECT description FROM gl_entries WHERE source_type = 'advance_settle' AND source_id = $1`, [pf.id])).rows;
+    expect(settle).toHaveLength(1);
+    expect(settle[0].description).toContain(a.invoiceNumber);
+  });
 });

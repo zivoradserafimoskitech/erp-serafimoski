@@ -752,6 +752,10 @@ export const productionRouter = createRouter({
       const existing = await db.select().from(invoices).where(eq(invoices.workOrderId, input.workOrderId));
       const prev = existing.find((i: any) => i.invoiceType === "standard" && i.status !== "cancelled");
       if (prev) throw new Error(`За овој налог веќе постои фактура ${prev.invoiceNumber}`);
+      // и за нарачката (на пр. фактура од про-фактура или од друг налог) — втора фактура би ја наплатила нарачката двапати
+      const { getPool } = await import("./queries/connection");
+      const byOrder = (await getPool().query(`SELECT invoice_number FROM invoices WHERE invoice_type = 'standard' AND status <> 'cancelled' AND order_id = $1 LIMIT 1`, [wo[0].orderId])).rows[0];
+      if (byOrder) throw new Error(`За нарачката веќе постои фактура ${byOrder.invoice_number} — втора фактура би ја наплатила двапати`);
 
       // Цените се од нарачката (договорената цена од понудата); ако нема цени -- трошок + маржа
       const oItems = (await db.select().from(orderItems).where(eq(orderItems.orderId, wo[0].orderId!)))
@@ -782,7 +786,7 @@ export const productionRouter = createRouter({
       const invoiceNumber = await nextSequential("invoice", Number(today.slice(0, 4)));
       const due = new Date(Date.now() + 14 * 86400000).toISOString().slice(0, 10);
       const res = await db.insert(invoices).values({
-        invoiceNumber, customerId, orderId: wo[0].orderId, workOrderId: input.workOrderId,
+        invoiceNumber, customerId, orderId: wo[0].orderId, workOrderId: input.workOrderId, quotationId: quo?.id ?? null,
         invoiceType: "standard",
         issueDate: today, dueDate: due, status: "draft",
         subtotal: subtotal.toFixed(2), vatRate: vatRate.toFixed(2), vatAmount: vat.toFixed(2),
