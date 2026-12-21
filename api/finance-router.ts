@@ -12,7 +12,7 @@ import {
 } from "@contracts/finance";
 import { isDomesticCountry } from "@contracts/country";
 import { loadRates, iso } from "./rates-helper";
-import { refreshPaymentStatus, openDocs, advanceLinks, type OpenDoc } from "./payment-status";
+import { refreshPaymentStatus, openDocs, advanceAllocations, type OpenDoc } from "./payment-status";
 import { lockedUntil, isLocked, assertOpen, glAudit, fmtMk, setLockedUntil } from "./period-lock";
 import { buildBalanceSheet, buildIncomeStatement, buildVat04, type AccountBalance } from "@contracts/statements";
 
@@ -239,22 +239,35 @@ async function buildDesired(rules: Rules, rate: RateLookup): Promise<{ desired: 
     }
   }
 
-  // 4б) Затворање на аванс: фактурата направена од про-фактурата, или конечната фактура од истата понуда/нарачка (исто правило како статусот на плаќање)
+  // 4б) Затворање на аванс со конечните фактури (направена од про-фактурата, од истата понуда или од нарачката) — по ред на издавање,
+  // секоја до својот износ (делумни фактури по испратници); сразмерно и ДДВ од авансот. Исто правило како статусот на плаќање.
   if (advanceMkd.size) {
-    const links = new Map((await advanceLinks()).map((l) => [l.pfId, l]));
+    const { allocs } = await advanceAllocations({ rate });
+    const byPf = new Map<number, typeof allocs>();
+    for (const al of allocs) byPf.set(al.pfId, [...(byPf.get(al.pfId) ?? []), al]);
     for (const [pfId, a] of advanceMkd) {
       const pf = proformaInfo.get(pfId)!;
-      const inv = links.get(pfId);
-      if (!inv || !(a.mkd > 0)) continue;
-      const foreign = inv.invCur !== "MKD" || !isDomesticCountry(inv.country);
-      const date = inv.date > a.lastDate ? inv.date : a.lastDate;
-      desired.push({ sourceType: "advance_settle", sourceId: pfId, date, description: `Затворање аванс ${pf.number} со фактура ${inv.invNumber}`,
-        // фактурата го пресметува целиот ДДВ — ДДВ од авансот се враќа (не се плаќа двапати)
-        lines: normalizeLines([
-          { account: rules.advances_received, debit: round2(a.mkd - a.vat), credit: 0, partnerType: "customer", partnerId: pf.customerId, description: `Аванс ${pf.number}` },
-          { account: rules.vat_output, debit: a.vat, credit: 0, description: `ДДВ на аванс ${pf.number} → ${inv.invNumber}` },
-          { account: foreign ? rules.customers_foreign : rules.customers_domestic, debit: 0, credit: a.mkd, partnerType: "customer", partnerId: pf.customerId, description: `Аванс ${pf.number} → ${inv.invNumber}` },
-        ]) });
+      const parts = byPf.get(pfId) ?? [];
+      if (!parts.length || !(a.mkd > 0)) continue;
+      const whole = parts.reduce((t, p) => t + p.share, 0) > 0.9999;
+      let doneMkd = 0, doneVat = 0;
+      parts.forEach((inv, k) => {
+        const last = whole && k === parts.length - 1;
+        const mkd = last ? round2(a.mkd - doneMkd) : round2(a.mkd * inv.share);
+        const vat = last ? round2(a.vat - doneVat) : round2(a.vat * inv.share);
+        doneMkd = round2(doneMkd + mkd); doneVat = round2(doneVat + vat);
+        if (!(mkd > 0)) return;
+        const foreign = inv.invCur !== "MKD" || !isDomesticCountry(inv.country);
+        const date = inv.date > a.lastDate ? inv.date : a.lastDate;
+        // првото затворање го задржува ид на про-фактурата (како порано); следните: про-фактура × 1.000.000 + фактура
+        desired.push({ sourceType: "advance_settle", sourceId: inv.first ? pfId : pfId * 1_000_000 + inv.invId, date, description: `Затворање аванс ${pf.number} со фактура ${inv.invNumber}`,
+          // фактурата го пресметува целиот ДДВ — ДДВ од авансот се враќа (не се плаќа двапати)
+          lines: normalizeLines([
+            { account: rules.advances_received, debit: round2(mkd - vat), credit: 0, partnerType: "customer", partnerId: pf.customerId, description: `Аванс ${pf.number}` },
+            { account: rules.vat_output, debit: vat, credit: 0, description: `ДДВ на аванс ${pf.number} → ${inv.invNumber}` },
+            { account: foreign ? rules.customers_foreign : rules.customers_domestic, debit: 0, credit: mkd, partnerType: "customer", partnerId: pf.customerId, description: `Аванс ${pf.number} → ${inv.invNumber}` },
+          ]) });
+      });
     }
   }
 
@@ -507,11 +520,33 @@ export async function syncLedger(actor = "автоматски") {
 /** КИФ/КУФ и рекапитулација за ДДВ — единствен извор (ДДВ таб, извештај за сметководител, Excel). */
 export async function vatBooksData(input: { from: string; to: string }) {
       const rate = await loadRates();
-      const out = await q(`SELECT i.id, i.invoice_number, i.invoice_type, i.issue_date, i.subtotal, i.vat_amount, i.vat_rate, i.currency, i.customs_declaration, i.customs_date,
-          c.name, c.company, c.edb, c.tax_number, c.country
+      const out0 = await q(`SELECT i.id, i.invoice_number, i.invoice_type, i.issue_date, i.subtotal, i.vat_amount, i.vat_rate, i.currency, i.customs_declaration, i.customs_date,
+          i.vat_exempt_reason, c.name, c.company, c.edb, c.tax_number, c.country
         FROM invoices i LEFT JOIN customers c ON c.id = i.customer_id
         WHERE i.invoice_type IN ('standard','credit_note') AND i.status NOT IN ('draft','cancelled') AND i.issue_date BETWEEN $1 AND $2
         ORDER BY i.issue_date, i.invoice_number`, [input.from, input.to]);
+      // Фактура со ставки по различни стапки: еден ред по стапка (основица по ставките, ДДВ по стапката; заокружувањето оди на последниот ред).
+      // Само кога ставките одговараат на фактурата — инаку еден ред со стапката од заглавјето (и предупредување ако не се совпаѓа).
+      const byRate = new Map<number, { rate: number; base: number }[]>();
+      if (out0.length) for (const g of await q(`SELECT document_id, vat_rate, SUM(total_price) AS base FROM document_items
+          WHERE document_type = 'invoice' AND document_id = ANY($1::int[]) GROUP BY document_id, vat_rate ORDER BY document_id, vat_rate DESC`, [out0.map((r) => r.id)]))
+        byRate.set(Number(g.document_id), [...(byRate.get(Number(g.document_id)) ?? []), { rate: Number(g.vat_rate) || 0, base: Math.abs(Number(g.base) || 0) }]);
+      const out: any[] = [];
+      for (const r of out0) {
+        const gs = byRate.get(Number(r.id)) ?? [];
+        const sub = Math.abs(Number(r.subtotal) || 0), vatAll = Math.abs(Number(r.vat_amount) || 0);
+        const itemVat = gs.reduce((a, g) => a + g.base * g.rate / 100, 0), itemBase = gs.reduce((a, g) => a + g.base, 0);
+        const tol = 0.5 + 0.01 * gs.length;
+        const fits = gs.length > 0 && Math.abs(itemBase - sub) <= tol && Math.abs(itemVat - vatAll) <= tol;
+        if (!fits || (gs.length === 1 && gs[0].rate === Number(r.vat_rate))) { out.push(r); continue; }
+        let restBase = sub, restVat = vatAll;
+        gs.forEach((g, k) => {
+          const last = k === gs.length - 1;
+          const base = last ? round2(restBase) : round2(g.base), vat = last ? round2(restVat) : round2(g.base * g.rate / 100);
+          restBase -= base; restVat -= vat;
+          out.push({ ...r, subtotal: base, vat_amount: vat, vat_rate: g.rate, split: gs.length > 1 });
+        });
+      }
       const inc = await q(`SELECT ii.id, ii.supplier_invoice_number, ii.issue_date, ii.received_date, ii.vat_date, ii.reverse_charge, ii.subtotal, ii.vat_amount, ii.vat_rate, ii.currency,
           s.name, s.edb, s.country
         FROM incoming_invoices ii LEFT JOIN suppliers s ON s.id = ii.supplier_id
@@ -526,7 +561,7 @@ export async function vatBooksData(input: { from: string; to: string }) {
         const sign = r.invoice_type === "credit_note" ? -1 : 1;
         const base = toMkd(sign * Math.abs(Number(r.subtotal)), cur, rateDate, rate);
         let vat = toMkd(sign * Math.abs(Number(r.vat_amount)), cur, rateDate, rate);
-        const number = kind === "out" ? r.invoice_number : r.supplier_invoice_number;
+        const number = kind === "out" ? (r.split ? `${r.invoice_number} · ${Number(r.vat_rate)}%` : r.invoice_number) : r.supplier_invoice_number;
         if (base === null || vat === null) missing.push(`${number} (${cur} ${rateDate})`);
         const rc = kind === "in" && !!r.reverse_charge;
         if (rc && base !== null) vat = round2(base * (Number(r.vat_rate) || 18) / 100);
@@ -537,10 +572,13 @@ export async function vatBooksData(input: { from: string; to: string }) {
         }
         const foreign = cur !== "MKD" || !isDomesticCountry(r.country);
         // извоз со 0% ДДВ: потребна е царинска декларација (ЕЦД) како доказ
-        if (kind === "out" && foreign && Number(r.vat_rate) === 0 && r.invoice_type !== "credit_note" && !r.customs_declaration)
+        const reason = kind === "out" ? (r.vat_exempt_reason || null) : null;
+        const isExport = reason ? reason === "export" : foreign;
+        if (kind === "out" && isExport && Number(r.vat_rate) === 0 && r.invoice_type !== "credit_note" && !r.customs_declaration)
           warnings.push(`Излезна ${number}: извоз со 0% ДДВ без број на царинска декларација (ЕЦД) — внеси го во фактурата`);
         return { id: r.id, number, date, partner: r.company || r.name, taxId: r.edb || r.tax_number || "", country: r.country || "", customsDeclaration: r.customs_declaration ?? null,
-          currency: cur, vatRate: rc ? (Number(r.vat_rate) || 18) : Number(r.vat_rate), baseMkd: base ?? 0, vatMkd: vat ?? 0, totalMkd: round2((base ?? 0) + (vat ?? 0)), foreign, creditNote: sign < 0, reverseCharge: rc };
+          currency: cur, vatRate: rc ? (Number(r.vat_rate) || 18) : Number(r.vat_rate), baseMkd: base ?? 0, vatMkd: vat ?? 0, totalMkd: round2((base ?? 0) + (vat ?? 0)), foreign, creditNote: sign < 0, reverseCharge: rc,
+          exemptReason: reason };
       };
       const incoming = inc.map(r => row(r, "in"));
       // обратно оданочување: истиот ДДВ е и излезен (КИФ) — пресметан од нас
@@ -564,7 +602,8 @@ export async function vatBooksData(input: { from: string; to: string }) {
       const group = (rows: any[]) => {
         const m = new Map<string, { base: number; vat: number; count: number }>();
         for (const r of rows) {
-          const key = r.vatRate === 0 ? (r.foreign ? "0-export" : "0-exempt") : String(r.vatRate);
+          const z = r.exemptReason === "export" ? "0-export" : r.exemptReason === "exempt" ? "0-exempt" : r.exemptReason === "reverse_charge" ? "0-transfer" : r.foreign ? "0-export" : "0-exempt";
+          const key = r.vatRate === 0 ? z : String(r.vatRate);
           const g = m.get(key) ?? { base: 0, vat: 0, count: 0 };
           g.base = round2(g.base + r.baseMkd); g.vat = round2(g.vat + r.vatMkd); g.count++;
           m.set(key, g);

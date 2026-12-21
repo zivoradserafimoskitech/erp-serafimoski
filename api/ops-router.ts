@@ -8,6 +8,7 @@ import { loadRates, iso } from "./rates-helper";
 import { toMkd, round2 } from "@contracts/finance";
 import { autoSchedule, addDays, spreadHours, pickMachine } from "@contracts/schedule";
 import { logAudit } from "./audit-helper";
+import { isDraftNumber } from "./invoice-numbering";
 
 const q = async (text: string, params: any[] = []) => (await getPool().query(text, params)).rows as any[];
 const dateStr = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
@@ -86,8 +87,9 @@ async function computeFlows(quoteIds: number[]) {
     st.push({ key: "delivery", label: "Испратница", status: myDns.length ? "done" : "todo", detail: myDns.length ? myDns.map(d => d.dn_number).join(", ") : woDone ? "производството е готово" : "по завршено производство",
       href: myDns.length ? `/smetkovodstvo?q=${encodeURIComponent(myDns[0].dn_number)}` : undefined, action: !myDns.length && woDone ? "delivery" : undefined, actionLabel: "Направи испратница", refId: firstWo?.id });
     const pfOpen = pf.find(p => !allInv.some(i => Number(i.proforma_id) === Number(p.id)));
+    const draftNamed = draftInv.filter(i => !isDraftNumber(i.invoice_number)).map(i => i.invoice_number);
     st.push({ key: "invoice", label: "Фактура", status: myInv.length ? "done" : draftInv.length ? "current" : "todo",
-      detail: myInv.length ? myInv.map(i => i.invoice_number).join(", ") : draftInv.length ? `нацрт ${draftInv.map(i => i.invoice_number).join(", ")} — уште не е издадена` : "уште не е фактурирано",
+      detail: myInv.length ? myInv.map(i => i.invoice_number).join(", ") : draftInv.length ? (draftNamed.length ? `нацрт ${draftNamed.join(", ")} — уште не е издадена` : "нацрт — уште не е издадена, бројот се доделува при издавање") : "уште не е фактурирано",
       href: myInv[0] ? `/smetkovodstvo?open=${myInv[0].id}` : draftInv[0] ? `/smetkovodstvo?open=${draftInv[0].id}` : undefined,
       // нацрт → отвори го за издавање; има налог → фактура од налогот; инаку → фактура од про-фактурата
       action: myInv.length ? undefined : draftInv.length ? "open" : firstWo && order ? "invoice" : pfOpen ? "invoice_pf" : undefined,

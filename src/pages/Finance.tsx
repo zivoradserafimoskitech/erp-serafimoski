@@ -444,7 +444,7 @@ function AccountCardTab({ code, setCode }: { code: string; setCode: (c: string) 
 }
 
 // ───────────────────────── ДДВ ─────────────────────────
-const VAT_KEY: Record<string, string> = { "18": "Општа стапка 18%", "10": "Повластена 10%", "5": "Повластена 5%", "0-export": "Извоз / странство (0%)", "0-exempt": "Ослободено (0%)" };
+const VAT_KEY: Record<string, string> = { "18": "Општа стапка 18%", "10": "Повластена 10%", "5": "Повластена 5%", "0-export": "Извоз / странство (0%)", "0-exempt": "Ослободено (0%)", "0-transfer": "Пренесена даночна обврска (0%)" };
 function VatTab() {
   const [from, setFrom] = useState(monthStart());
   const [to, setTo] = useState(today());

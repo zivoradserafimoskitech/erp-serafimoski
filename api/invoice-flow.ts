@@ -5,6 +5,8 @@ import { getPool } from "./queries/connection";
 import { iso } from "./rates-helper";
 import { round2 } from "@contracts/finance";
 
+import { DRAFT_PREFIX } from "./invoice-numbering";
+
 const q = async (sql: string, params: any[] = []) => (await getPool().query(sql, params)).rows as any[];
 const bad = (message: string) => new TRPCError({ code: "BAD_REQUEST", message });
 const dmy = (d: string) => `${d.slice(8, 10)}.${d.slice(5, 7)}.${d.slice(0, 4)}`;
@@ -43,6 +45,21 @@ export async function assertChronology(invoiceType: string, number: string, date
   }
   if (prev && date < prev.date) throw bad(`Датумот ${dmy(date)} е пред претходната ${s.label} ${prev.num} (${dmy(prev.date)}) — броевите и датумите мора да одат по ред. Избери датум од ${dmy(prev.date)} натаму.`);
   if (next && date > next.date) throw bad(`Датумот ${dmy(date)} е по следната ${s.label} ${next.num} (${dmy(next.date)}) — избери датум најдоцна ${dmy(next.date)}.`);
+}
+
+/** Нов нацрт без број: id се зема однапред од секвенцата, бројот е „НАЦРТ-<id>“ (вистинскиот се доделува при издавање). */
+export async function reserveDraftId(): Promise<{ id: number; number: string }> {
+  const id = Number((await q(`SELECT nextval(pg_get_serial_sequence('invoices', 'id')) AS id`))[0].id);
+  return { id, number: `${DRAFT_PREFIX}${id}` };
+}
+
+/** Рок за плаќање според условите на клиентот (денови), инаку 14 дена. */
+export async function dueDateFor(customerId: number | null | undefined, issueDate: string): Promise<string> {
+  const c = customerId ? (await q(`SELECT payment_days FROM customers WHERE id = $1`, [customerId]))[0] : null;
+  const days = Number(c?.payment_days);
+  const d = new Date(`${issueDate}T12:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + (Number.isFinite(days) && days > 0 ? days : 14));
+  return d.toISOString().slice(0, 10);
 }
 
 /** Збирот на ставките мора да е основицата на фактурата, а ДДВ по стапките на ставките. */
@@ -114,4 +131,40 @@ export async function proformaForInvoice(proformaId: number) {
     orderId: pf.order_id ? Number(pf.order_id) : pf.converted_order_id ? Number(pf.converted_order_id) : null,
     quotationId: pf.quotation_id ? Number(pf.quotation_id) : null, currency: String(pf.currency || "MKD"), language: pf.language ?? null,
   };
+}
+
+export type PricedLine = { orderItemId: number; description: string; quantity: number; unit: string; unitPrice: number; totalPrice: number; vatRate: number; productId: number | null };
+
+/**
+ * Ставките на нарачката со цена, единица мера и ДДВ од понудата од која е направена.
+ * ДДВ: стапката на ставката од понудата само ако понудата навистина пресметала така (ДДВ = збир по ставките),
+ * инаку стапката од понудата (на пр. „Без ДДВ“ за извоз ја менува само понудата). Без понуда: денари, 18%.
+ */
+export async function orderPricing(orderId: number): Promise<{ quotationId: number | null; currency: string; vatRate: number; lines: PricedLine[] }> {
+  const quo = (await q(`SELECT id, currency, vat_rate, vat_amount FROM quotations WHERE converted_order_id = $1 ORDER BY id DESC LIMIT 1`, [orderId]))[0];
+  const oItems = await q(`SELECT id, description, quantity, unit_price, total_price, product_id FROM order_items WHERE order_id = $1 ORDER BY id`, [orderId]);
+  const qItems = quo ? await q(`SELECT description, unit, vat_rate, total_price FROM quotation_items WHERE quotation_id = $1 ORDER BY sort_order, id`, [quo.id]) : [];
+  const header = quo ? (Number(quo.vat_rate ?? 18) || 0) : 18;
+  const perItem = qItems.length > 0 && Math.abs(qItems.reduce((a, i) => a + (Number(i.total_price) || 0) * (Number(i.vat_rate) || 0) / 100, 0) - (Number(quo?.vat_amount) || 0)) <= 0.5 + 0.01 * qItems.length;
+  // ставките на нарачката се направени од ставките на понудата по ист редослед
+  const qFor = (k: number, desc: string) => (qItems.length === oItems.length ? qItems[k] : qItems.find((x) => x.description === desc));
+  return {
+    quotationId: quo ? Number(quo.id) : null,
+    currency: String(quo?.currency || "MKD").toUpperCase(),
+    vatRate: header,
+    lines: oItems.map((oi, k) => {
+      const qi = qFor(k, oi.description);
+      return { orderItemId: Number(oi.id), description: String(oi.description), quantity: Number(oi.quantity) || 0, unit: String(qi?.unit || "ком"),
+        unitPrice: Number(oi.unit_price) || 0, totalPrice: Number(oi.total_price) || 0, vatRate: perItem && qi ? Number(qi.vat_rate) || 0 : header,
+        productId: oi.product_id ? Number(oi.product_id) : null };
+    }),
+  };
+}
+
+/** Збирови од ставките: основица, ДДВ по стапките, вкупно и стапка во заглавјето (единствената, или највисоката кога се мешани). */
+export function totalsOf(lines: { totalPrice: number; vatRate: number }[]) {
+  const subtotal = round2(lines.reduce((a, l) => a + l.totalPrice, 0));
+  const vat = round2(lines.reduce((a, l) => a + l.totalPrice * l.vatRate / 100, 0));
+  const rates = [...new Set(lines.map((l) => l.vatRate))];
+  return { subtotal, vat, total: round2(subtotal + vat), vatRate: rates.length === 1 ? rates[0] : Math.max(0, ...rates) };
 }

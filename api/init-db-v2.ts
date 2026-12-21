@@ -598,6 +598,13 @@ export function getExtraSql(): string[] {
     // Фактура направена од про-фактура: авансот платен по про-фактурата се затвора со неа; една фактура по про-фактура
     `ALTER TABLE "invoices" ADD COLUMN IF NOT EXISTS "proforma_id" bigint`,
     `CREATE UNIQUE INDEX IF NOT EXISTS "invoices_from_proforma_once" ON "invoices" ("proforma_id") WHERE "proforma_id" IS NOT NULL AND "invoice_type" = 'standard' AND "status" <> 'cancelled'`,
+    // Фактура по испратница (делумно фактурирање): една фактура по испратница; ставката на испратницата ја памети ставката од нарачката
+    `ALTER TABLE "invoices" ADD COLUMN IF NOT EXISTS "delivery_note_id" bigint`,
+    `CREATE UNIQUE INDEX IF NOT EXISTS "invoices_from_dn_once" ON "invoices" ("delivery_note_id") WHERE "delivery_note_id" IS NOT NULL AND "invoice_type" = 'standard' AND "status" <> 'cancelled'`,
+    `ALTER TABLE "document_items" ADD COLUMN IF NOT EXISTS "order_item_id" bigint`,
+    // Печат: датум на промет (испорака) и основ за 0% ДДВ (извоз / обратно оданочување / ослободено)
+    `ALTER TABLE "invoices" ADD COLUMN IF NOT EXISTS "supply_date" date`,
+    `ALTER TABLE "invoices" ADD COLUMN IF NOT EXISTS "vat_exempt_reason" varchar(30)`,
 
   ];
 }

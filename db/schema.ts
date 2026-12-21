@@ -836,6 +836,9 @@ export const invoices = pgTable("invoices", {
   originalInvoiceId: bigint("original_invoice_id", { mode: "number" }), // for credit notes
   quotationId: bigint("quotation_id", { mode: "number" }), // про-фактура креирана од понуда
   proformaId: bigint("proforma_id", { mode: "number" }), // конечна фактура направена од про-фактура (го затвора нејзиниот аванс)
+  deliveryNoteId: bigint("delivery_note_id", { mode: "number" }), // фактура по испратница (делумно фактурирање на нарачката)
+  supplyDate: date("supply_date"), // датум на промет (испорака), ако е различен од датумот на издавање
+  vatExemptReason: varchar("vat_exempt_reason", { length: 30 }), // основ за 0% ДДВ: export | reverse_charge | exempt
   language: varchar("language", { length: 5 }).default("mk"), // mk | en — јазик на печатење
   paymentSchedule: text("payment_schedule"), // JSON рати на плаќање (од понудата / про-фактурата)
   createdBy: bigint("created_by", { mode: "number" }),
@@ -894,6 +897,7 @@ export const documentItems = pgTable("document_items", {
   productId: bigint("product_id", { mode: "number" }),
   serviceId: bigint("service_id", { mode: "number" }),
   materialId: bigint("material_id", { mode: "number" }),
+  orderItemId: bigint("order_item_id", { mode: "number" }), // испратница: ставката од нарачката (за цената при фактурирање)
   weightKg: decimal("weight_kg", { precision: 12, scale: 3 }).default("0"),
   itemType: varchar("item_type", { length: 50 }).notNull(),
   notes: text("notes"),

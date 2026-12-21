@@ -757,48 +757,36 @@ export const productionRouter = createRouter({
       const byOrder = (await getPool().query(`SELECT invoice_number FROM invoices WHERE invoice_type = 'standard' AND status <> 'cancelled' AND order_id = $1 LIMIT 1`, [wo[0].orderId])).rows[0];
       if (byOrder) throw new Error(`За нарачката веќе постои фактура ${byOrder.invoice_number} — втора фактура би ја наплатила двапати`);
 
-      // Цените се од нарачката (договорената цена од понудата); ако нема цени -- трошок + маржа
-      const oItems = (await db.select().from(orderItems).where(eq(orderItems.orderId, wo[0].orderId!)))
-        .filter((i: any) => Number(i.totalPrice ?? 0) > 0);
-      const lines = oItems.length > 0
-        ? oItems.map((i: any) => ({
-            description: i.description, quantity: String(i.quantity ?? 1), unit: "pcs",
-            unitPrice: String(i.unitPrice), totalPrice: String(i.totalPrice),
-          }))
+      // Цените се од нарачката (договорената цена од понудата), со единица мера и ДДВ по ставка; ако нема цени -- трошок + маржа
+      const { orderPricing, totalsOf, reserveDraftId, mkToday, dueDateFor } = await import("./invoice-flow");
+      const pricing = await orderPricing(wo[0].orderId!);
+      const priced = pricing.lines.filter((l) => l.totalPrice > 0);
+      const lines = priced.length > 0
+        ? priced.map((l) => ({ description: l.description, quantity: String(l.quantity || 1), unit: l.unit, unitPrice: String(l.unitPrice), totalPrice: String(l.totalPrice), vatRate: l.vatRate }))
         : (() => {
             const cost = Number(wo[0].costAmount ?? 0);
             const price = Math.round(cost * (1 + input.marginPercent / 100) * 100) / 100;
-            return [{ description: wo[0].description ?? `Работен налог ${wo[0].woNumber}`, quantity: "1", unit: "pcs", unitPrice: String(price), totalPrice: String(price) }];
+            return [{ description: wo[0].description ?? `Работен налог ${wo[0].woNumber}`, quantity: "1", unit: "ком", unitPrice: String(price), totalPrice: String(price), vatRate: pricing.vatRate }];
           })();
-      const subtotal = Math.round(lines.reduce((a: any, l: any) => a + Number(l.totalPrice), 0) * 100) / 100;
-      if (!(subtotal > 0)) throw new Error("Налогот нема цена (ни во нарачката, ни пресметан трошок) — креирај фактура рачно");
-      // Валута и ДДВ од понудата од која е нарачката (извоз во EUR = 0% ДДВ); без понуда -- денари, 18%
-      const { quotations } = await import("@db/schema");
-      const quo = oItems.length > 0 ? (await db.select().from(quotations).where(eq(quotations.convertedOrderId, wo[0].orderId!)))[0] : undefined;
-      const currency = quo?.currency || "MKD";
-      const vatRate = quo ? Number(quo.vatRate ?? 18) : 18;
-      const vat = Math.round(subtotal * vatRate) / 100;
-
-      const today = new Date().toISOString().slice(0, 10);
-      const { nextSequential } = await import("./invoice-numbering");
+      const t = totalsOf(lines.map((l) => ({ totalPrice: Number(l.totalPrice), vatRate: l.vatRate })));
+      if (!(t.subtotal > 0)) throw new Error("Налогот нема цена (ни во нарачката, ни пресметан трошок) — креирај фактура рачно");
+      // Валута од понудата (извоз во EUR); нацрт без број — бројот се доделува при „Издади“; датум во Скопје, рок по условите на клиентот
+      const today = mkToday();
       const { assertOpen } = await import("./period-lock");
       await assertOpen(today, "Фактура");
-      const invoiceNumber = await nextSequential("invoice", Number(today.slice(0, 4)));
-      const due = new Date(Date.now() + 14 * 86400000).toISOString().slice(0, 10);
+      const draft = await reserveDraftId();
       const res = await db.insert(invoices).values({
-        invoiceNumber, customerId, orderId: wo[0].orderId, workOrderId: input.workOrderId, quotationId: quo?.id ?? null,
+        id: draft.id, invoiceNumber: draft.number, customerId, orderId: wo[0].orderId, workOrderId: input.workOrderId, quotationId: pricing.quotationId,
         invoiceType: "standard",
-        issueDate: today, dueDate: due, status: "draft",
-        subtotal: subtotal.toFixed(2), vatRate: vatRate.toFixed(2), vatAmount: vat.toFixed(2),
-        totalAmount: (subtotal + vat).toFixed(2), currency,
+        issueDate: today, dueDate: await dueDateFor(customerId, today), status: "draft",
+        subtotal: t.subtotal.toFixed(2), vatRate: t.vatRate.toFixed(2), vatAmount: t.vat.toFixed(2),
+        totalAmount: t.total.toFixed(2), currency: priced.length > 0 ? pricing.currency : "MKD",
       } as any);
-      const invId = Number((res as any)[0]?.insertId ?? 0);
-      if (invId) {
-        await db.insert(documentItems).values(lines.map((l: any) => ({
-          documentId: invId, documentType: "invoice", ...l, vatRate: vatRate.toFixed(2), itemType: "manual",
-        })) as any);
-      }
-      return { success: true, invoiceNumber, id: invId };
+      const invId = Number((res as any)[0]?.insertId ?? draft.id);
+      await db.insert(documentItems).values(lines.map((l: any) => ({
+        documentId: invId, documentType: "invoice", ...l, vatRate: Number(l.vatRate).toFixed(2), itemType: "manual",
+      })) as any);
+      return { success: true, invoiceNumber: draft.number, id: invId };
     }),
 
   workOrderUpdateCost: publicQuery

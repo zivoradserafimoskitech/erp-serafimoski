@@ -8,23 +8,28 @@ import { convert, round2, type RateLookup } from "@contracts/finance";
 type DocType = "invoice" | "incoming_invoice";
 const q = async (sql: string, params: any[] = []) => (await getPool().query(sql, params)).rows as any[];
 
+/** Уплата што не е засметана: валутата е различна, а нема курс за тој ден. */
+export type PayWarning = { docKey: string; amount: number; currency: string; docCurrency: string; date: string };
+
 /**
  * Сите уплати по документи: {docType:docId -> износ во валута на документот}.
  * Банка, благајна, книжно одобрување, аванс од про-фактура и компензација. `asOf` — само плаќањата до тој датум (за ИОС).
+ * Уплата во друга валута без курс за тој ден НЕ се засметува (61.500 ден. не се 61.500 EUR) — оди во `warn`.
  */
-export async function paidByDoc(rate?: RateLookup, only?: { docType: DocType; id: number }, asOf?: string): Promise<Map<string, number>> {
+export async function paidByDoc(rate?: RateLookup, only?: { docType: DocType; id: number }, asOf?: string, warn?: (w: PayWarning) => void): Promise<Map<string, number>> {
   const rt = rate ?? await loadRates();
   const docs = new Map<string, string>();
+  let onlyType = "";
   const inv = !only || only.docType === "invoice", inc = !only || only.docType === "incoming_invoice";
   const idF = (col: string) => only ? ` WHERE ${col} = ${Number(only.id)}` : "";
-  if (inv) for (const r of await q(`SELECT id, currency FROM invoices${idF("id")}`)) docs.set(`invoice:${r.id}`, String(r.currency || "MKD").toUpperCase());
+  if (inv) for (const r of await q(`SELECT id, currency, invoice_type FROM invoices${idF("id")}`)) { docs.set(`invoice:${r.id}`, String(r.currency || "MKD").toUpperCase()); onlyType = String(r.invoice_type ?? ""); }
   if (inc) for (const r of await q(`SELECT id, currency FROM incoming_invoices${idF("id")}`)) docs.set(`incoming_invoice:${r.id}`, String(r.currency || "MKD").toUpperCase());
   const out = new Map<string, number>();
   const add = (key: string, amount: number, cur: string, date: string) => {
     const docCur = docs.get(key);
     if (!docCur) return;
-    // Без курс за тој ден: земи го износот како што е (подобро приближно отколку „неплатено“)
-    const v = cur === docCur ? amount : (convert(amount, cur, docCur, date, rt) ?? amount);
+    const v = cur === docCur ? amount : convert(amount, cur, docCur, date, rt);
+    if (v === null) { warn?.({ docKey: key, amount, currency: cur, docCurrency: docCur, date }); return; }
     out.set(key, round2((out.get(key) ?? 0) + v));
   };
   const until = (col: string) => (asOf ? ` AND ${col} <= '${asOf.replace(/[^0-9-]/g, "")}'` : "");
@@ -45,35 +50,103 @@ export async function paidByDoc(rate?: RateLookup, only?: { docType: DocType; id
   const comp = await q(`SELECT ci.doc_type, ci.doc_id, ci.amount, c.comp_date FROM compensation_items ci JOIN compensations c ON c.id = ci.compensation_id
     WHERE c.status = 'active' ${only ? `AND ci.doc_type = '${only.docType}' AND ci.doc_id = ${Number(only.id)}` : ""}${until("c.comp_date")}`).catch(() => [] as any[]);
   for (const c of comp) add(`${c.doc_type}:${c.doc_id}`, Number(c.amount), docs.get(`${c.doc_type}:${c.doc_id}`) ?? "MKD", iso(c.comp_date));
-  // Аванс платен по про-фактура се засметува во конечната фактура на нарачката (како затворањето на 235 во главната книга)
-  if (!only || only.docType === "invoice") {
-    const links = (await advanceLinks(only ? { invoiceId: only.id } : {})).filter((l) => !asOf || l.date <= asOf);
-    for (const l of links) {
-      const pfPaid = only ? ((await paidByDoc(rt, { docType: "invoice", id: l.pfId }, asOf)).get(`invoice:${l.pfId}`) ?? 0) : (out.get(`invoice:${l.pfId}`) ?? 0);
-      if (pfPaid > 0.005) add(`invoice:${l.invId}`, pfPaid, l.pfCur, l.date);
+  // Аванс платен по про-фактура се засметува во конечните фактури (распределен по ред, до износот на секоја) — како затворањето на 235
+  if ((!only || only.docType === "invoice") && onlyType !== "proforma") {
+    const pfPaid = only ? undefined : new Map([...out].filter(([k]) => k.startsWith("invoice:")).map(([k, v]) => [Number(k.slice(8)), v] as [number, number]));
+    const { allocs: adv } = await advanceAllocations({ invoiceId: only?.id, rate: rt, asOf, pfPaid, warn });
+    for (const a of adv) if (!only || a.invId === only.id) {
+      const key = `invoice:${a.invId}`;
+      if (docs.has(key)) out.set(key, round2((out.get(key) ?? 0) + a.amountInv));
     }
   }
   return out;
 }
 
+export type AdvanceAlloc = {
+  pfId: number; pfCur: string; pfNumber: string;
+  invId: number; invNumber: string; invCur: string; date: string; country: string | null; invStatus: string;
+  /** дел од уплатениот аванс во валутата на про-фактурата / истото во валутата на фактурата (курс на датумот на фактурата) */
+  amountPf: number; amountInv: number;
+  /** дел од вкупно уплатеното по про-фактурата (0..1) — за сразмерно затворање на 235 и ДДВ од авансот */
+  share: number;
+  /** прво затворање на про-фактурата (книжењето го носи ид на про-фактурата — исто како порано) */
+  first: boolean;
+};
+
+/** Про-фактура ↔ конечни фактури: направена од неа, од истата понуда или од нарачката на понудата (исто правило насекаде). */
+const LINK_SQL = (where: string) => `SELECT pf.id pf_id, pf.currency pf_cur, pf.invoice_number pf_number, pf.issue_date pf_date,
+    i.id inv_id, i.invoice_number inv_number, i.currency inv_cur, i.issue_date inv_date, i.total_amount inv_total, i.status inv_status, c.country,
+    NULLIF(substring(i.invoice_number from '^0*([0-9]+)/'), '')::int AS seq
+  FROM invoices pf LEFT JOIN quotations qt ON qt.id = pf.quotation_id
+  JOIN invoices i ON i.invoice_type = 'standard'
+    AND (i.proforma_id = pf.id OR (pf.quotation_id IS NOT NULL AND (i.quotation_id = pf.quotation_id
+      OR (qt.converted_order_id IS NOT NULL AND i.order_id = qt.converted_order_id))))
+  LEFT JOIN customers c ON c.id = i.customer_id
+  WHERE pf.invoice_type = 'proforma' AND pf.status <> 'cancelled' ${where}`;
+
 /**
- * Про-фактура → конечната (книжена) фактура што го затвора нејзиниот аванс:
- * прво фактурата направена директно од неа, инаку прва по датум од истата понуда или од нарачката на понудата.
- * Исто правило за статусот на плаќање и за книжењето (затворање на 235).
+ * Распределба на уплатените аванси на конечните (издадени) фактури: по ред на издавање, секоја фактура најмногу до својот износ,
+ * а остатокот останува аванс (за следната делумна фактура). `previewDraftId` — нацртот се додава последен (колку би се одбило ако се издаде).
+ * Опсег: со `invoiceId`/`proformaId` — само клиентите на тие документи (врските се секогаш кон истиот клиент).
  */
+export async function advanceAllocations(opts: { invoiceId?: number; proformaId?: number; previewDraftId?: number; rate?: RateLookup; asOf?: string;
+  pfPaid?: Map<number, number>; warn?: (w: PayWarning) => void } = {}): Promise<{ allocs: AdvanceAlloc[]; remaining: Map<number, number> }> {
+  const rt = opts.rate ?? await loadRates();
+  const ids = [opts.invoiceId, opts.proformaId, opts.previewDraftId].filter((x): x is number => !!x);
+  const scope = ids.length ? `AND (pf.customer_id IN (SELECT customer_id FROM invoices WHERE id = ANY($1::int[])) OR i.customer_id IN (SELECT customer_id FROM invoices WHERE id = ANY($1::int[])))` : "";
+  const draft = opts.previewDraftId ? ` OR i.id = ${Number(opts.previewDraftId)}` : "";
+  const rows = (await q(LINK_SQL(`AND (i.status NOT IN ('draft','cancelled')${draft}) ${scope}`), ids.length ? [ids] : []))
+    .filter((r) => !opts.asOf || iso(r.inv_date) <= opts.asOf || Number(r.inv_id) === opts.previewDraftId);
+  const byPf = new Map<number, any[]>();
+  for (const r of rows) byPf.set(Number(r.pf_id), [...(byPf.get(Number(r.pf_id)) ?? []), r]);
+  const pfs = [...byPf.values()].map((l) => l[0]).sort((a, b) => iso(a.pf_date).localeCompare(iso(b.pf_date)) || Number(a.pf_id) - Number(b.pf_id));
+  const capLeft = new Map<number, number>();
+  const allocs: AdvanceAlloc[] = [];
+  const remaining = new Map<number, number>();
+  for (const pf of pfs) {
+    const pfId = Number(pf.pf_id), pfCur = String(pf.pf_cur || "MKD").toUpperCase();
+    const paid = opts.pfPaid ? (opts.pfPaid.get(pfId) ?? 0) : ((await paidByDoc(rt, { docType: "invoice", id: pfId }, opts.asOf)).get(`invoice:${pfId}`) ?? 0);
+    let left = round2(paid);
+    if (!(left > 0.005)) continue;
+    // издадените по ред (датум, број), нацртот за преглед последен
+    const invs = byPf.get(pfId)!.slice().sort((a, b) => (a.inv_status === "draft" ? 1 : 0) - (b.inv_status === "draft" ? 1 : 0)
+      || iso(a.inv_date).localeCompare(iso(b.inv_date)) || (a.seq ?? 1e9) - (b.seq ?? 1e9) || Number(a.inv_id) - Number(b.inv_id));
+    let first = true;
+    for (const r of invs) {
+      const invId = Number(r.inv_id), invCur = String(r.inv_cur || "MKD").toUpperCase(), date = iso(r.inv_date);
+      const cap = capLeft.get(invId) ?? round2(Math.abs(Number(r.inv_total) || 0));
+      if (!(cap > 0.005)) continue;
+      const leftInv = pfCur === invCur ? left : convert(left, pfCur, invCur, date, rt);
+      if (leftInv === null) { opts.warn?.({ docKey: `invoice:${invId}`, amount: left, currency: pfCur, docCurrency: invCur, date }); continue; }
+      const takeInv = round2(Math.min(leftInv, cap));
+      const takePf = takeInv >= leftInv - 0.005 ? left : round2(left * takeInv / leftInv);
+      if (!(takeInv > 0.005)) continue;
+      allocs.push({ pfId, pfCur, pfNumber: String(pf.pf_number ?? ""), invId, invNumber: String(r.inv_number ?? ""), invCur, date, country: (r.country ?? null) as string | null,
+        invStatus: String(r.inv_status), amountPf: takePf, amountInv: takeInv, share: paid > 0 ? takePf / paid : 0, first: first && r.inv_status !== "draft" });
+      if (r.inv_status !== "draft") first = false;
+      capLeft.set(invId, round2(cap - takeInv));
+      left = round2(left - takePf);
+      if (!(left > 0.005)) break;
+    }
+    remaining.set(pfId, Math.max(0, left));
+  }
+  return { allocs, remaining };
+}
+
+/** Фактури што делат аванс со документот (за про-фактура: сите поврзани фактури; за фактура: другите фактури на истите про-фактури). */
+async function advanceSiblings(id: number): Promise<number[]> {
+  const rows = await q(LINK_SQL(`AND i.status NOT IN ('draft','cancelled') AND (pf.id = $1 OR pf.id IN (
+      SELECT pf2.id FROM invoices pf2 LEFT JOIN quotations qt2 ON qt2.id = pf2.quotation_id JOIN invoices i2 ON i2.id = $1 AND i2.invoice_type = 'standard'
+        AND (i2.proforma_id = pf2.id OR (pf2.quotation_id IS NOT NULL AND (i2.quotation_id = pf2.quotation_id OR (qt2.converted_order_id IS NOT NULL AND i2.order_id = qt2.converted_order_id))))
+      WHERE pf2.invoice_type = 'proforma'))`), [id]);
+  return [...new Set(rows.map((r) => Number(r.inv_id)))].filter((x) => x !== id);
+}
+
+/** Про-фактура → фактурата/ите што го затвораат нејзиниот аванс (за компатибилност: првата по ред). */
 export async function advanceLinks(f: { invoiceId?: number; proformaId?: number } = {}) {
-  const rows = await q(`SELECT pf.id pf_id, pf.currency pf_cur, fi.id inv_id, fi.issue_date, fi.invoice_number, fi.currency inv_cur, c.country
-    FROM invoices pf LEFT JOIN quotations qt ON qt.id = pf.quotation_id
-    JOIN LATERAL (SELECT i.id, i.issue_date, i.invoice_number, i.currency, i.customer_id FROM invoices i
-      WHERE i.invoice_type = 'standard' AND i.status NOT IN ('draft','cancelled')
-        AND (i.proforma_id = pf.id OR (pf.quotation_id IS NOT NULL AND (i.quotation_id = pf.quotation_id
-          OR (qt.converted_order_id IS NOT NULL AND i.order_id = qt.converted_order_id))))
-      ORDER BY (i.proforma_id = pf.id) DESC NULLS LAST, i.issue_date, i.id LIMIT 1) fi ON true
-    LEFT JOIN customers c ON c.id = fi.customer_id
-    WHERE pf.invoice_type = 'proforma' AND pf.status <> 'cancelled'
-    ${f.invoiceId ? `AND fi.id = ${Number(f.invoiceId)}` : ""} ${f.proformaId ? `AND pf.id = ${Number(f.proformaId)}` : ""}`);
-  return rows.map(r => ({ pfId: Number(r.pf_id), pfCur: String(r.pf_cur || "MKD").toUpperCase(), invId: Number(r.inv_id), date: iso(r.issue_date),
-    invNumber: String(r.invoice_number ?? ""), invCur: String(r.inv_cur || "MKD").toUpperCase(), country: (r.country ?? null) as string | null }));
+  const { allocs } = await advanceAllocations(f);
+  return allocs.filter((a) => (!f.invoiceId || a.invId === f.invoiceId) && (!f.proformaId || a.pfId === f.proformaId))
+    .map((a) => ({ pfId: a.pfId, pfCur: a.pfCur, invId: a.invId, date: a.date, invNumber: a.invNumber, invCur: a.invCur, country: a.country }));
 }
 
 /** Статус по плаќање: платена / делумно / назад на отворена. Нацрт и откажана не се менуваат. */
@@ -86,15 +159,15 @@ export function paymentStatus(current: string, paid: number, total: number, docT
   return current;
 }
 
-export async function refreshPaymentStatus(docType: DocType, docId: number) {
+export async function refreshPaymentStatus(docType: DocType, docId: number, siblings = true) {
   const table = docType === "invoice" ? "invoices" : "incoming_invoices";
   const doc = (await q(`SELECT status, total_amount FROM ${table} WHERE id = $1`, [docId]))[0];
   if (!doc) return;
   const paid = (await paidByDoc(undefined, { docType, id: docId })).get(`${docType}:${docId}`) ?? 0;
   const status = paymentStatus(String(doc.status), paid, Number(doc.total_amount), docType);
   if (status !== doc.status) await q(`UPDATE ${table} SET status = $1${docType === "invoice" ? ", updated_at = now()" : ""} WHERE id = $2`, [status, docId]);
-  // уплата по про-фактура ја менува и конечната фактура
-  if (docType === "invoice") for (const l of await advanceLinks({ proformaId: docId })) await refreshPaymentStatus("invoice", l.invId);
+  // уплата по про-фактура (или издавање/откажување на фактура со заеднички аванс) ја менува распределбата и кај другите фактури
+  if (docType === "invoice" && siblings) for (const id of await advanceSiblings(docId)) await refreshPaymentStatus("invoice", id, false);
 }
 
 export type OpenDoc = { docType: DocType; id: number; number: string; partnerId: number | null; partner: string | null; invoiceType?: string;

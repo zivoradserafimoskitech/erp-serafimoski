@@ -23,7 +23,23 @@ export interface SendEmailProps {
   defaultLang?: DocLang;
   /** По успешно праќање (на пр. нарачката станува „Испратена“) */
   onSent?: () => void;
+  /** Предупредување пред праќање (на пр. фактурата е уште нацрт) */
+  warning?: string | null;
+  /** Фактура што не е обична фактура: про-фактура или книжно одобрување (наслов, текст и име на датотеката) */
+  variant?: "proforma" | "credit_note";
 }
+const VARIANT = {
+  proforma: {
+    mk: (n: string, c: string) => ({ subject: `Про-фактура ${n} — ${c}`, body: `Почитувани,\n\nВо прилог ви ја праќаме про-фактурата ${n}.\n\nСо почит,\n${c}` }),
+    en: (n: string, c: string) => ({ subject: `Proforma invoice ${n} — ${c}`, body: `Dear Sir or Madam,\n\nPlease find attached proforma invoice ${n}.\n\nKind regards,\n${c}` }),
+    file: ["Profaktura", "Proforma"],
+  },
+  credit_note: {
+    mk: (n: string, c: string) => ({ subject: `Книжно одобрување ${n} — ${c}`, body: `Почитувани,\n\nВо прилог ви го праќаме книжното одобрување ${n}.\n\nСо почит,\n${c}` }),
+    en: (n: string, c: string) => ({ subject: `Credit note ${n} — ${c}`, body: `Dear Sir or Madam,\n\nPlease find attached credit note ${n}.\n\nKind regards,\n${c}` }),
+    file: ["Knizno-odobruvanje", "CreditNote"],
+  },
+};
 
 const TEXT = {
   mk: {
@@ -43,7 +59,7 @@ const TEXT = {
     compensation: (n: string, c: string) => ({ subject: `Offset agreement ${n} — ${c}`, body: `Dear Sir or Madam,\n\nPlease find attached offset (compensation) agreement ${n}.\nKindly sign it and return a copy.\n\nKind regards,\n${c}` }),
   },
 };
-const latin = (s: string) => s.replace(/КОМП/g, "KOMP").replace(/ИОС/g, "IOS").replace(/ПФ/g, "PF").replace(/ПО/g, "PO").replace(/КН/g, "CN").replace(/НН/g, "PO").replace(/НУ/g, "NC");
+const latin = (s: string) => s.replace(/НАЦРТ/g, "DRAFT").replace(/КОМП/g, "KOMP").replace(/ИОС/g, "IOS").replace(/ПФ/g, "PF").replace(/ПО/g, "PO").replace(/КН/g, "CN").replace(/НН/g, "PO").replace(/НУ/g, "NC");
 
 export default function SendEmailDialog(p: SendEmailProps) {
   const { data: status } = trpc.mail.mailStatus.useQuery(undefined, { enabled: p.open });
@@ -62,19 +78,19 @@ export default function SendEmailDialog(p: SendEmailProps) {
     setTo(p.defaultTo ?? "");
     setCc("");
     const num = l === "en" ? latin(p.docNumber) : p.docNumber;
-    const t = TEXT[l][p.docType](num, p.companyName ?? "");
+    const t = (p.variant && p.docType === "invoice" ? VARIANT[p.variant][l] : TEXT[l][p.docType])(num, p.companyName ?? "");
     setSubject(t.subject); setBody(t.body);
   }, [p.open]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const switchLang = (l: DocLang) => {
     setLang(l);
     const num = l === "en" ? latin(p.docNumber) : p.docNumber;
-    const t = TEXT[l][p.docType](num, p.companyName ?? "");
+    const t = (p.variant && p.docType === "invoice" ? VARIANT[p.variant][l] : TEXT[l][p.docType])(num, p.companyName ?? "");
     setSubject(t.subject); setBody(t.body);
   };
   const emails = (s: string) => s.split(/[,;\s]+/).map(x => x.trim()).filter(Boolean);
   const valid = (s: string) => emails(s).every(e => /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(e));
-  const kind = { quotation: ["Ponuda", "Quotation"], invoice: ["Faktura", "Invoice"], purchase_order: ["Narachka", "PurchaseOrder"], quality: ["Reklamacija", "NonConformance"], ios: ["IOS", "OpenItems"], compensation: ["Kompenzacija", "Offset"] }[p.docType];
+  const kind = p.variant && p.docType === "invoice" ? VARIANT[p.variant].file : { quotation: ["Ponuda", "Quotation"], invoice: ["Faktura", "Invoice"], purchase_order: ["Narachka", "PurchaseOrder"], quality: ["Reklamacija", "NonConformance"], ios: ["IOS", "OpenItems"], compensation: ["Kompenzacija", "Offset"] }[p.docType];
   const filename = `${lang === "en" ? kind[1] : kind[0]}-${latin(p.docNumber).replace(/[^\w-]+/g, "-")}.pdf`;
 
   const onSend = async () => {
@@ -112,6 +128,7 @@ export default function SendEmailDialog(p: SendEmailProps) {
             <div className="space-y-1"><Label className="text-xs">Наслов</Label><Input value={subject} onChange={(e) => setSubject(e.target.value)} /></div>
             <div className="space-y-1"><Label className="text-xs">Порака</Label><Textarea rows={6} value={body} onChange={(e) => setBody(e.target.value)} /></div>
             <p className="text-xs text-gray-500 flex items-center gap-1.5"><Paperclip className="h-3.5 w-3.5" />{filename}{status?.from ? ` · од ${status.from}` : ""}</p>
+            {p.warning && <p className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-900">{p.warning}</p>}
             <Button className="w-full" disabled={busy || !to || !valid(to) || (!!cc && !valid(cc)) || !subject} onClick={onSend}>
               {busy ? <><Loader2 className="h-4 w-4 mr-2 animate-spin" />Се праќа...</> : "Прати"}
             </Button>
