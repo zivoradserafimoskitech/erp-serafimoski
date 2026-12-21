@@ -27,7 +27,7 @@ import InvoiceItemForm from "./accounting/InvoiceItemForm";
 import SalesReturnsTab from "@/pages/accounting/SalesReturnsTab";
 import UJPEFakturaTab from "./accounting/UJPEFakturaTab";
 import EmailInvoicesTab from "./accounting/EmailInvoicesTab";
-import { Search, Plus, Trash2, Eye, FileText, Download, FileUp, Truck, ArrowUpRight, ArrowDownLeft, Calculator, Upload, Building2, ShieldCheck, Undo2, BarChart3, RotateCcw, ReceiptText, Stamp, ArrowRight } from "lucide-react";
+import { Search, Plus, Trash2, Eye, FileText, Download, FileUp, Truck, ArrowUpRight, ArrowDownLeft, Calculator, Upload, Building2, ShieldCheck, Undo2, BarChart3, RotateCcw, ReceiptText, Stamp, ArrowRight, Ban } from "lucide-react";
 
 // ===== STATUS CONFIGS =====
 const invStatus: Record<string, { label: string; cls: string }> = {
@@ -158,6 +158,10 @@ export default function Accounting(props: { embedTab?: string } = {}) {
       setIssueFor(null); setSelId(v.id); setDetailType("out"); setDetailOpen(true);
     },
     onError: (e) => toast.error(e.message),
+  });
+  // Нацрт што не е последен број не се брише (би останала празнина во низата) — се откажува, бројот останува како откажан
+  const cancelDraft = trpc.accounting.invoiceUpdate.useMutation({
+    onSuccess: () => { toast.success("Нацртот е откажан — бројот останува во низата како откажан"); utils.accounting.invoiceList.invalidate(); utils.accounting.invoiceById.invalidate(); setDetailOpen(false); },
   });
   const { data: incDetail } = trpc.accounting.incomingInvoiceById.useQuery({ id: selId! }, { enabled: detailType === "inc" && !!selId });
   const updIncAccount = trpc.accounting.incomingInvoiceUpdate.useMutation({ onSuccess: () => { utils.accounting.incomingInvoiceById.invalidate(); utils.accounting.incomingInvoiceList.invalidate(); toast.success("Контото е сменето — книжењето ќе се ажурира само"); } });
@@ -1248,6 +1252,12 @@ export default function Accounting(props: { embedTab?: string } = {}) {
               <div className="flex flex-wrap gap-2 pt-2">
                 {outDetail.status === "draft" && (
                   <Button size="sm" className="bg-blue-600 hover:bg-blue-700" onClick={() => openIssue(outDetail)}><Stamp className="h-3.5 w-3.5 mr-1" />Издади</Button>
+                )}
+                {outDetail.status === "draft" && outDetail.invoiceType !== "proforma" && (
+                  <Button size="sm" variant="outline" className="text-gray-600" disabled={cancelDraft.isPending}
+                    title="Нацрт што не треба: бројот останува во низата како откажан, без празнина"
+                    onClick={() => { if (confirm(`Да се откаже нацртот ${outDetail.invoiceNumber}? Бројот останува во низата како откажан.`)) cancelDraft.mutate({ id: outDetail.id, status: "cancelled" }); }}>
+                    <Ban className="h-3.5 w-3.5 mr-1" />Откажи нацрт</Button>
                 )}
                 {outDetail.invoiceType === "proforma" && !(outDetail as any).madeInvoice && outDetail.status !== "cancelled" && (
                   <Button size="sm" variant="outline" className="text-primary border-primary/40" onClick={() => startFromProforma(outDetail.id)}><ReceiptText className="h-3.5 w-3.5 mr-1" />Направи фактура</Button>

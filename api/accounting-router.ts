@@ -350,7 +350,7 @@ export const accountingRouter = createRouter({
         // Издадена фактура не се брише: се откажува или сторнира со книжно одобрување (бројот останува)
         if (cur.status !== "draft") throw new TRPCError({ code: "BAD_REQUEST", message: `${cur.invoiceType === "credit_note" ? "Книжното одобрување" : "Фактурата"} ${cur.invoiceNumber} е издадена и не се брише — откажи ја или издади книжно одобрување (сторно)` });
         if (!(await isLastInSequence(cur.invoiceType === "credit_note" ? "creditNote" : "invoice", cur.invoiceNumber)))
-          throw new TRPCError({ code: "BAD_REQUEST", message: `Нацртот ${cur.invoiceNumber} не е последен број — бришењето би оставило празнина. Откажи го наместо да го бришеш.` });
+          throw new TRPCError({ code: "BAD_REQUEST", message: `Нацртот ${cur.invoiceNumber} не е последен број — бришењето би оставило празнина. Откажи го наместо да го бришеш (копче „Откажи нацрт“ во деталите).` });
         await assertOpen(cur.issueDate, `Фактура ${cur.invoiceNumber}`);
       }
       await db.delete(documentItems).where(and(eq(documentItems.documentId, input.id), eq(documentItems.documentType, "invoice")));
