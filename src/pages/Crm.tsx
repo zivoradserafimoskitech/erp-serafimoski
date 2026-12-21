@@ -14,7 +14,7 @@ import PageHeader from "@/components/layout/PageHeader";
 import EmptyState from "@/components/layout/EmptyState";
 import { toast } from "sonner";
 import { openBase64 } from "@/lib/stored-file";
-import { formatDateTime } from "@/lib/utils";
+import { formatDateTime, todayIso } from "@/lib/utils";
 import {
   Target, Plus, Phone, Users, Mail, MapPin, StickyNote, ListTodo, Paperclip,
   TrendingUp, XCircle, X, ArrowRight, FileText, Truck, Calculator, Info,
@@ -23,7 +23,7 @@ import {
 const HELP_KEY = "crm-potential-help-dismissed";
 const fmt = (n: number) => n.toLocaleString("mk-MK", { maximumFractionDigits: 0 });
 const fmtD = (d?: string | null) => (d ? `${d.slice(8, 10)}.${d.slice(5, 7)}.${d.slice(0, 4)}` : "");
-const today = () => new Date().toISOString().slice(0, 10);
+const today = () => todayIso();
 
 export const STAGE: Record<string, { label: string; cls: string }> = {
   new: { label: "Ново барање", cls: "bg-sky-50 border-sky-200" },

@@ -75,6 +75,19 @@ describe.skipIf(!url)("целосен тек (интеграциски)", () => 
     d = await caller.procurement.poById({ id: po.id });
     expect(d.status).toBe("received");
     expect(Number(d.items[0].receivedQuantity)).toBe(100);
+    // по примена роба: не се враќа во нацрт/откажана, ставките не се менуваат
+    await expect(caller.procurement.poUpdate({ id: po.id, status: "draft" })).rejects.toThrow(/примена роба/);
+    await expect(caller.procurement.poItemCreate({ purchaseOrderId: po.id, materialId: ids.mat, description: "Лим", quantity: "1", unitPrice: "60", totalPrice: "60" })).rejects.toThrow(/не се менуваат/);
+    // нова нарачка: „Примена“ рачно без приемница не оди; ставка → износот се пресметува одново
+    const po2 = await caller.procurement.poCreate({ poNumber: "НН-002/2026", supplierId: ids.sup, items: [{ materialId: ids.mat, description: "Лим", quantity: "10", unitPrice: "60", totalPrice: "600" }] });
+    await expect(caller.procurement.poUpdate({ id: po2.id, status: "received" })).rejects.toThrow(/нема примена роба/);
+    await expect(caller.procurement.poCreate({ poNumber: "НН-002/2026", supplierId: ids.sup })).rejects.toThrow(/веќе постои/);
+    await caller.procurement.poItemCreate({ purchaseOrderId: po2.id, materialId: ids.mat, description: "Лим 2", quantity: "5", unitPrice: "60", totalPrice: "300" });
+    expect(Number((await caller.procurement.poById({ id: po2.id })).totalAmount)).toBe(900);
+    const it2 = (await caller.procurement.poById({ id: po2.id })).items.find((i: any) => i.description === "Лим 2");
+    await caller.procurement.poItemDelete({ id: it2.id });
+    expect(Number((await caller.procurement.poById({ id: po2.id })).totalAmount)).toBe(600);
+    await caller.procurement.poUpdate({ id: po2.id, status: "cancelled" });
     // залихата назад на 1000 за следните тестови
     await caller.storage.transactionCreate({ materialId: ids.mat, warehouseId: ids.wh, type: "adjustment", quantity: "1000" });
   });
@@ -113,6 +126,13 @@ describe.skipIf(!url)("целосен тек (интеграциски)", () => 
     await caller.production.workOrderUpdate({ id: ids.wo, status: "completed", producedQty: "1", producedUnit: "ком" });
     const dn = await caller.production.workOrderToDeliveryNote({ workOrderId: ids.wo });
     expect(dn.dnNumber).toMatch(/^ИС-\d{3}\/\d{4}$/);
+    // налог за цела нарачка: на испратницата се ставките од нарачката (опис, количина, единица, цена), нарачката е испорачана
+    const dnFull: any = await caller.accounting.deliveryNoteById({ id: dn.id });
+    expect(dnFull.items).toHaveLength(1);
+    expect(dnFull.items[0]).toMatchObject({ description: "Лим", unit: "kg" });
+    expect(Number(dnFull.items[0].quantity)).toBe(100);
+    expect(Number(dnFull.items[0].unitPrice)).toBe(100);
+    expect(dnFull.items[0].orderItemId).toBeTruthy();
     const next = await caller.settings.nextDocNumber({ kind: "deliveryNote" });
     expect(next).not.toBe(dn.dnNumber);
     const inv = await caller.production.workOrderToInvoice({ workOrderId: ids.wo });
@@ -875,7 +895,10 @@ describe.skipIf(!url)("целосен тек (интеграциски)", () => 
     expect((await caller.crm.oppList({})).find((o: any) => o.id === opp.id).stage).toBe("contacted");
     await caller.crm.activitySave({ customerId: ids.cust, kind: "task", subject: "Прати понуда", dueDate: "2026-10-20" });
     expect((await caller.crm.activityList({ openTasks: true })).some((a: any) => a.subject === "Прати понуда")).toBe(true);
-    const qt = (await pool.query(`SELECT id FROM quotations ORDER BY id LIMIT 1`)).rows[0].id;
+    // претворена понуда не може да се означи како изгубена (се откажува нарачката)
+    const convQt = (await pool.query(`SELECT id FROM quotations WHERE status = 'converted' ORDER BY id LIMIT 1`)).rows[0].id;
+    await expect(caller.crm.quotationLost({ quotationId: convQt, reason: "price" })).rejects.toThrow(/откажете ја нарачката/);
+    const qt = (await caller.quotation.quotationCreate({ quoteNumber: "ПО-077/2026", customerId: ids.cust, subtotal: "1000", vatAmount: "180", totalAmount: "1180", items: [] } as any)).id;
     await caller.crm.oppLinkQuotation({ id: opp.id, quotationId: qt });
     await caller.crm.quotationLost({ quotationId: qt, reason: "price", note: "конкурентот 10% поевтино" });
     expect((await caller.crm.oppList({ includeClosed: true })).find((o: any) => o.id === opp.id).stage).toBe("lost");
@@ -1153,5 +1176,185 @@ describe.skipIf(!url)("целосен тек (интеграциски)", () => 
     expect(full.paymentWarnings).toEqual([]);
     await caller.finance.cashCreate({ txDate: today, direction: "in", amount: 0.01, invoiceId: d.id });
     expect((await caller.accounting.invoiceById({ id: d.id })).status).toBe("paid"); // 7.000 ден. / 70 = 100 GBP
+  });
+
+  it("продажба: понуда → нарачка (број по ред, еднаш), испратница/фактура ја менуваат залихата и нарачката, откажувањето ја враќа", async () => {
+    const pool = (await import("./queries/connection")).getPool();
+    const fgh = await import("./fg-stock-helper");
+    const one = async (sql: string, p: any[]) => (await pool.query(sql, p)).rows[0];
+    await caller.customers.customerCreate({ name: "Продажба ДОО" });
+    const custId = (await caller.customers.customerList({})).find((c: any) => c.name === "Продажба ДОО").id;
+    await caller.quotation.productCreate({ name: "Конзола К1", code: "K1-SALE", category: "other", unit: "pcs", basis: "pcs" });
+    const prodId = Number((await one(`SELECT id FROM products WHERE code = 'K1-SALE'`, [])).id);
+    await fgh.restockFg(prodId, 10, { notes: "тест" });
+    const matId = (await caller.storage.materialCreate({ name: "Профил 40", code: "P40-SALE", type: "steel_sheet", unit: "m" })).id;
+    await caller.storage.transactionCreate({ materialId: matId, warehouseId: ids.wh, type: "adjustment", quantity: "100" });
+    const fg = () => fgh.physicalFgQty(prodId);
+    const matQty = async () => Number((await one(`SELECT COALESCE(SUM(quantity),0) AS q FROM material_stock WHERE material_id = $1`, [matId])).q);
+    const delivered = async (orderId: number) => Number((await one(`SELECT COALESCE(SUM(delivered_qty),0) AS d FROM order_items WHERE order_id = $1`, [orderId])).d);
+    const orderStatus = async (orderId: number) => (await one(`SELECT status FROM orders WHERE id = $1`, [orderId])).status;
+
+    // понуда поврзана со потенцијална продажба: прифатена → продажбата е добиена
+    const qt = await caller.quotation.quotationCreate({ quoteNumber: "ПО-200/2026", customerId: custId, subtotal: "6000", vatAmount: "1080", totalAmount: "7080",
+      items: [{ itemType: "product", referenceId: prodId, description: "Конзола К1", quantity: "6", unit: "ком", unitPrice: "1000", totalPrice: "6000" }] });
+    const opp = await caller.crm.oppSave({ customerId: custId, title: "Конзоли", value: 6000, stage: "new" });
+    await caller.crm.oppLinkQuotation({ id: opp.id, quotationId: qt.id });
+    await caller.quotation.quotationUpdate({ id: qt.id, status: "accepted" });
+    expect((await one(`SELECT stage FROM crm_opportunities WHERE id = $1`, [opp.id])).stage).toBe("won");
+    await expect(caller.quotation.quotationCreate({ quoteNumber: "ПО-201/2026", customerId: custId, status: "converted" } as any)).rejects.toThrow();
+
+    // претворање: без внесен број → следниот по ред; двоен клик прави само една нарачка; износот е без ДДВ
+    const both = await Promise.allSettled([caller.quotation.quotationConvert({ quotationId: qt.id }), caller.quotation.quotationConvert({ quotationId: qt.id })]);
+    expect(both.filter((r) => r.status === "fulfilled")).toHaveLength(1);
+    const conv: any = (both.find((r) => r.status === "fulfilled") as any).value;
+    expect(conv.orderNumber).toMatch(/^НАР-/);
+    expect(Number((await one(`SELECT COUNT(*)::int AS n FROM orders WHERE quote_id = $1`, [qt.id])).n)).toBe(1);
+    expect(Number((await one(`SELECT total_amount FROM orders WHERE id = $1`, [conv.orderId])).total_amount)).toBe(6000);
+    // претворената понуда е само за читање
+    await expect(caller.quotation.quotationUpdate({ id: qt.id, subtotal: "1" } as any)).rejects.toThrow();
+    await expect(caller.quotation.quotationDelete({ id: qt.id })).rejects.toThrow(/поврзани документи/);
+
+    // испратница: производот без врска се поврзува со ставката од нарачката; материјалот излегува од магацин
+    const dnNo1 = await caller.settings.nextDocNumber({ kind: "deliveryNote" });
+    const dn1 = await caller.accounting.deliveryNoteCreate({ dnNumber: dnNo1, customerId: custId, orderId: conv.orderId, issueDate: today,
+      items: [{ description: "Конзола К1", quantity: "4", itemType: "product", productId: prodId }, { description: "Профил 40", quantity: "20", unit: "m", itemType: "material", materialId: matId }] });
+    expect((await one(`SELECT status FROM delivery_notes WHERE id = $1`, [dn1.id])).status).toBe("issued"); // не „нацрт“: робата веќе излегла
+    expect(dn1.backorders).toEqual([expect.objectContaining({ remaining: 2 })]);
+    expect(await fg()).toBe(6);
+    expect(await matQty()).toBe(80);
+    expect(await delivered(conv.orderId)).toBe(4);
+    const mv = await one(`SELECT quantity, type FROM inventory_transactions WHERE source_doc_type = 'delivery_note' AND source_doc_id = $1`, [dn1.id]);
+    expect(Number(mv.quantity)).toBe(20);
+    expect(mv.type).toBe("issue");
+    // повеќе од остатокот и ист број не се дозволени
+    const dnNo2 = await caller.settings.nextDocNumber({ kind: "deliveryNote" });
+    await expect(caller.accounting.deliveryNoteCreate({ dnNumber: dnNo2, customerId: custId, orderId: conv.orderId, issueDate: today,
+      items: [{ description: "Конзола К1", quantity: "3", itemType: "product", productId: prodId }] })).rejects.toThrow(/останува уште 2/);
+    await expect(caller.accounting.deliveryNoteCreate({ dnNumber: dnNo1, customerId: custId, issueDate: today, items: [] })).rejects.toThrow(/веќе постои/);
+    await expect(caller.accounting.deliveryNoteCreate({ dnNumber: "ИС-999/2026", customerId: custId, issueDate: today, items: [] })).rejects.toThrow(/нема ставки/);
+    // откажување: сè се враќа, бројот останува
+    await caller.accounting.deliveryNoteCancel({ id: dn1.id });
+    expect(await fg()).toBe(10);
+    expect(await matQty()).toBe(100);
+    expect(await delivered(conv.orderId)).toBe(0);
+    expect(await one(`SELECT 1 AS x FROM inventory_transactions WHERE source_doc_type = 'delivery_note' AND source_doc_id = $1`, [dn1.id])).toBeUndefined();
+    await expect(caller.accounting.deliveryNoteCancel({ id: dn1.id })).rejects.toThrow(/веќе откажана/);
+
+    // целосна испорака → нарачката „Испорачана“; фактурирана испратница не се откажува; по бришење на нацртот се брише и се враќа
+    const dn2 = await caller.accounting.deliveryNoteCreate({ dnNumber: dnNo2, customerId: custId, orderId: conv.orderId, issueDate: today,
+      items: [{ description: "Конзола К1", quantity: "6", itemType: "product", productId: prodId }] });
+    expect(await orderStatus(conv.orderId)).toBe("delivered");
+    await expect(caller.customers.orderUpdate({ id: conv.orderId, status: "cancelled" })).rejects.toThrow(/испратници/);
+    const dInv = await caller.accounting.deliveryNoteToInvoice({ deliveryNoteId: dn2.id });
+    await expect(caller.accounting.deliveryNoteCancel({ id: dn2.id })).rejects.toThrow(/фактурирана/);
+    await caller.accounting.invoiceDelete({ id: dInv.id });
+    await caller.accounting.deliveryNoteDelete({ id: dn2.id });
+    expect(await fg()).toBe(10);
+    expect(await delivered(conv.orderId)).toBe(0);
+    expect(await orderStatus(conv.orderId)).toBe("confirmed"); // назад, нема налози
+
+    // фактура без испратница: издавањето ги изнесува производите и ја пишува испораката; откажувањето ги враќа
+    const inv = await caller.accounting.invoiceCreate({ customerId: custId, orderId: conv.orderId, issueDate: today, subtotal: "5000", vatRate: "18", vatAmount: "900", totalAmount: "5900",
+      items: [{ description: "Конзола К1", quantity: "5", unitPrice: "1000", totalPrice: "5000", vatRate: "18", productId: prodId, itemType: "product" }] });
+    await caller.accounting.invoiceIssue({ id: inv.id, issueDate: today });
+    expect(await fg()).toBe(5);
+    expect(await delivered(conv.orderId)).toBe(5);
+    expect((await one(`SELECT stock_moved FROM invoices WHERE id = $1`, [inv.id])).stock_moved).toBe(true);
+    const dnNo3 = await caller.settings.nextDocNumber({ kind: "deliveryNote" });
+    await expect(caller.accounting.deliveryNoteCreate({ dnNumber: dnNo3, customerId: custId, orderId: conv.orderId, issueDate: today,
+      items: [{ description: "Конзола К1", quantity: "5", itemType: "product", productId: prodId }] })).rejects.toThrow(/останува уште 1/);
+    await expect(caller.customers.orderUpdate({ id: conv.orderId, status: "cancelled" })).rejects.toThrow(/фактури/);
+    await caller.accounting.invoiceUpdate({ id: inv.id, status: "cancelled" });
+    expect(await fg()).toBe(10);
+    expect(await delivered(conv.orderId)).toBe(0);
+    expect((await one(`SELECT stock_moved FROM invoices WHERE id = $1`, [inv.id])).stock_moved).toBe(false);
+
+    // нарачка без активни документи може да се откаже; бришење со историја не оди
+    await caller.customers.orderUpdate({ id: conv.orderId, status: "cancelled" });
+    expect(await orderStatus(conv.orderId)).toBe("cancelled");
+    await expect(caller.customers.orderDelete({ id: conv.orderId })).rejects.toThrow(/Откажете ја нарачката/);
+    // шифрарник со историја се деактивира наместо да се брише
+    const cd = await caller.customers.customerDelete({ id: custId });
+    expect(cd.deactivated).toBe(true);
+    expect((await one(`SELECT is_active FROM customers WHERE id = $1`, [custId])).is_active).toBe("inactive");
+    const pd = await caller.quotation.productDelete({ id: prodId });
+    expect(pd.deactivated).toBe(true);
+    await caller.customers.customerCreate({ name: "Без историја" });
+    const freshId = (await caller.customers.customerList({})).find((c: any) => c.name === "Без историја").id;
+    expect((await caller.customers.customerDelete({ id: freshId })).deactivated).toBe(false);
+    expect(await one(`SELECT 1 AS x FROM customers WHERE id = $1`, [freshId])).toBeUndefined();
+  });
+
+  it("испратница од налог: откажувањето го враќа производот од налогот и испорачаното; втората е само за остатокот", async () => {
+    const pool = (await import("./queries/connection")).getPool();
+    const one = async (sql: string, p: any[]) => (await pool.query(sql, p)).rows[0];
+    await caller.customers.customerCreate({ name: "Налог ДОО" });
+    const custId = (await caller.customers.customerList({})).find((c: any) => c.name === "Налог ДОО").id;
+    const qt = await caller.quotation.quotationCreate({ quoteNumber: "ПО-300/2026", customerId: custId, subtotal: "8000", vatAmount: "1440", totalAmount: "9440",
+      items: [{ itemType: "service", description: "Ограда Ц", quantity: "20", unit: "m", unitPrice: "400", totalPrice: "8000" }] });
+    await caller.quotation.quotationUpdate({ id: qt.id, status: "accepted" });
+    const conv = await caller.quotation.quotationConvert({ quotationId: qt.id });
+    await caller.production.orderFromChain({ orderId: conv.orderId });
+    const woId = Number((await one(`SELECT id FROM work_orders WHERE order_id = $1`, [conv.orderId])).id);
+    await caller.production.workOrderUpdate({ id: woId, status: "completed", producedQty: "1", producedUnit: "ком" });
+    expect((await one(`SELECT status FROM orders WHERE id = $1`, [conv.orderId])).status).toBe("ready");
+    const fgQty = async () => Number((await one(`SELECT COALESCE(SUM(quantity),0) AS q FROM finished_goods_stock WHERE work_order_id = $1`, [woId])).q);
+    expect(await fgQty()).toBe(1);
+    const dn = await caller.production.workOrderToDeliveryNote({ workOrderId: woId });
+    const full: any = await caller.accounting.deliveryNoteById({ id: dn.id });
+    expect(full.items.map((i: any) => [i.description, Number(i.quantity), i.unit, Number(i.unitPrice)])).toEqual([["Ограда Ц", 20, "m", 400]]);
+    expect(await fgQty()).toBe(0);
+    expect((await one(`SELECT status FROM orders WHERE id = $1`, [conv.orderId])).status).toBe("delivered");
+    // фактурата по испратницата ја зема цената од нарачката: 20 × 400
+    const d = await caller.accounting.deliveryNoteToInvoice({ deliveryNoteId: dn.id });
+    expect(Number((await caller.accounting.invoiceById({ id: d.id })).subtotal)).toBe(8000);
+    await caller.accounting.invoiceDelete({ id: d.id });
+    await expect(caller.production.workOrderToDeliveryNote({ workOrderId: woId })).rejects.toThrow(/Нема залиха|целосно испорачана/);
+    // откажување: производот од налогот се враќа, нарачката е повторно „Готова“ и испратницата може одново
+    await caller.accounting.deliveryNoteCancel({ id: dn.id });
+    expect(await fgQty()).toBe(1);
+    expect(Number((await one(`SELECT COALESCE(SUM(delivered_qty),0) AS d FROM order_items WHERE order_id = $1`, [conv.orderId])).d)).toBe(0);
+    expect((await one(`SELECT status FROM orders WHERE id = $1`, [conv.orderId])).status).toBe("ready");
+    const dn2 = await caller.production.workOrderToDeliveryNote({ workOrderId: woId });
+    expect(dn2.dnNumber).not.toBe(dn.dnNumber);
+    expect((await one(`SELECT status FROM orders WHERE id = $1`, [conv.orderId])).status).toBe("delivered");
+  });
+
+  it("попис: залихата се израмнува на пребројаното и кога нешто влегло по отворањето; завршен не се менува", async () => {
+    const pool = (await import("./queries/connection")).getPool();
+    const matId = (await caller.storage.materialCreate({ name: "Цевка 30", code: "C30-CNT", type: "steel_sheet", unit: "m" })).id;
+    await caller.storage.transactionCreate({ materialId: matId, warehouseId: ids.wh, type: "adjustment", quantity: "50" });
+    const cnt = await caller.warehouse.countCreate({ countNumber: "ПП-900/2026", warehouseId: ids.wh, countDate: today });
+    const item = (await pool.query(`SELECT id FROM inventory_count_items WHERE count_id = $1 AND material_id = $2`, [cnt.id, matId])).rows[0];
+    await caller.warehouse.countUpdateItem({ id: item.id, countedQty: "47" }); // пребројани 47
+    await caller.storage.transactionCreate({ materialId: matId, warehouseId: ids.wh, type: "adjustment", quantity: "10" }); // влегло по отворањето
+    const both = await Promise.allSettled([caller.warehouse.countComplete({ id: cnt.id }), caller.warehouse.countComplete({ id: cnt.id })]);
+    expect(both.filter((r) => r.status === "fulfilled")).toHaveLength(1);
+    const qty = Number((await pool.query(`SELECT quantity FROM material_stock WHERE material_id = $1 AND warehouse_id = $2`, [matId, ids.wh])).rows[0].quantity);
+    expect(qty).toBe(47);
+    await expect(caller.warehouse.countUpdateItem({ id: item.id, countedQty: "40" })).rejects.toThrow(/завршен/);
+  });
+
+  it("тек на продажба: нарачка без понуда се гледа; уплатите се во валутата на фактурата", async () => {
+    await caller.customers.customerCreate({ name: "Директна нарачка ДОО" });
+    const custId = (await caller.customers.customerList({})).find((c: any) => c.name === "Директна нарачка ДОО").id;
+    const ord = await caller.customers.orderCreate({ orderNumber: "НАР-900/2026", customerId: custId, status: "confirmed",
+      items: [{ description: "Решетка", quantity: 2, unitPrice: "500", totalPrice: "1000" }] });
+    const orderId = Number(ord.id);
+    const list: any[] = await caller.ops.dealList({});
+    const deal = list.find((d: any) => d.orderId === orderId);
+    expect(deal).toBeTruthy();
+    expect(deal.quotationId ?? null).toBeNull();
+    const flow: any = await caller.ops.dealFlow({ orderId });
+    expect(flow.stages.find((s: any) => s.key === "quote").status).toBe("skipped");
+    // фактура во евра, платена во денари по курс: платено се прикажува во евра
+    await caller.finance.rateSet({ date: today, currency: "EUR", rate: 61.5 });
+    const inv = await caller.accounting.invoiceCreate({ customerId: custId, orderId, issueDate: today, currency: "EUR", subtotal: "100", vatRate: "0", vatAmount: "0", totalAmount: "100",
+      vatExemptReason: "export", items: [{ description: "Решетка", quantity: "2", unitPrice: "50", totalPrice: "100", vatRate: "0" }] });
+    await caller.accounting.invoiceIssue({ id: inv.id, issueDate: today });
+    await caller.finance.cashCreate({ txDate: today, direction: "in", amount: 3075, invoiceId: inv.id });
+    const flow2: any = await caller.ops.dealFlow({ orderId });
+    // 3.075 ден. / 61,5 = 50 EUR — не се собираат денари со евра
+    expect(flow2.stages.find((s: any) => s.key === "payment").detail).toBe("50 EUR од 100 EUR");
   });
 });

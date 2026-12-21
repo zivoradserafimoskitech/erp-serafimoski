@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { DateInput } from "@/components/ui/date-input";
-import { formatDate } from "@/lib/utils";
+import { formatDate, todayIso } from "@/lib/utils";
 import { trpc } from "@/providers/trpc";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -29,7 +29,7 @@ export default function InventoryCountTab() {
   const utils = trpc.useUtils();
   const [selected, setSelected] = useState<number | null>(null);
   const [createOpen, setCreateOpen] = useState(false);
-  const [form, setForm] = useState({ countNumber: "", warehouseId: "", countDate: new Date().toISOString().slice(0, 10), notes: "" });
+  const [form, setForm] = useState({ countNumber: "", warehouseId: "", countDate: todayIso(), notes: "" });
   const [qtyDraft, setQtyDraft] = useState<Record<number, string>>({});
 
   const { data: counts, isLoading } = trpc.warehouse.countList.useQuery();
@@ -42,7 +42,7 @@ export default function InventoryCountTab() {
       utils.warehouse.countList.invalidate();
       toast.success("Пописот е креиран, пополнет со тековна залиха");
       setCreateOpen(false);
-      setForm({ countNumber: "", warehouseId: "", countDate: new Date().toISOString().slice(0, 10), notes: "" });
+      setForm({ countNumber: "", warehouseId: "", countDate: todayIso(), notes: "" });
       setSelected(d.id);
     },
     onError: (e) => toast.error(e.message),
@@ -150,6 +150,7 @@ export default function InventoryCountTab() {
         {items.length > 0 && (
           <div className="text-right text-sm text-gray-600">
             Вкупна вредност на разликата: <b className={totalDiff > 0 ? "text-emerald-600" : totalDiff < 0 ? "text-red-600" : ""}>{totalDiff.toLocaleString("mk-MK")} ден.</b>
+            <div className="text-xs text-gray-500 mt-1">При завршување залихата се израмнува на пребројаното — ако во меѓувреме нешто влегло или излегло, разликата се пресметува одново.</div>
           </div>
         )}
       </div>

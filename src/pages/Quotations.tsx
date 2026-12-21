@@ -126,10 +126,23 @@ export default function Quotations() {
   const createProd = trpc.quotation.productCreate.useMutation({
     onSuccess: () => { utils.quotation.productList.invalidate(); setProdDialog(false); setProdForm({ name: "", code: "", category: "laser_fence", unit: "m2", description: "", defaultPrice: "0", materialCost: "0", laborCost: "0" }); },
   });
-  const delQ = trpc.quotation.quotationDelete.useMutation({ onSuccess: () => utils.quotation.quotationList.invalidate() });
-  const delSvc = trpc.quotation.serviceDelete.useMutation({ onSuccess: () => utils.quotation.serviceList.invalidate() });
-  const delProd = trpc.quotation.productDelete.useMutation({ onSuccess: () => utils.quotation.productList.invalidate() });
-  const updateQ = trpc.quotation.quotationUpdate.useMutation({ onSuccess: () => { utils.quotation.quotationList.invalidate(); utils.quotation.quotationById.invalidate(); } });
+  const delQ = trpc.quotation.quotationDelete.useMutation({
+    onSuccess: () => { utils.quotation.quotationList.invalidate(); toast.success("Понудата е избришана"); },
+    onError: (e) => toast.error(e.message),
+  });
+  // услуга/производ што веќе е во документи се деактивира наместо да се избрише
+  const delSvc = trpc.quotation.serviceDelete.useMutation({
+    onSuccess: (r: any) => { utils.quotation.serviceList.invalidate(); if (r?.deactivated) toast.info(r.message); else toast.success("Услугата е избришана"); },
+    onError: (e) => toast.error(e.message),
+  });
+  const delProd = trpc.quotation.productDelete.useMutation({
+    onSuccess: (r: any) => { utils.quotation.productList.invalidate(); if (r?.deactivated) toast.info(r.message); else toast.success("Производот е избришан"); },
+    onError: (e) => toast.error(e.message),
+  });
+  const updateQ = trpc.quotation.quotationUpdate.useMutation({
+    onSuccess: () => { utils.quotation.quotationList.invalidate(); utils.quotation.quotationById.invalidate(); },
+    onError: (e) => toast.error(e.message),
+  });
   const updateQFull = trpc.quotation.quotationUpdate.useMutation({
     onSuccess: () => {
       utils.quotation.quotationList.invalidate();
@@ -212,8 +225,16 @@ export default function Quotations() {
   })();
 
   const convertQ = trpc.quotation.quotationConvert.useMutation({
-    onSuccess: () => { utils.quotation.quotationList.invalidate(); setConvertDialog(false); setConvOrderNum(""); },
+    onSuccess: (r: any) => {
+      utils.quotation.quotationList.invalidate(); utils.quotation.quotationById.invalidate(); utils.customers.orderList.invalidate();
+      setConvertDialog(false); setConvOrderNum("");
+      toast.success(`Направена е нарачка ${r.orderNumber}`);
+      if (r.warnings?.length) toast.message(`Чека производство: ${r.warnings.join("; ")}`);
+    },
+    onError: (e) => toast.error(e.message),
   });
+  // следниот број на нарачка по ред (само предлог — празно поле значи истото)
+  const { data: nextOrderNum } = trpc.settings.nextDocNumber.useQuery({ kind: "order" }, { enabled: convertDialog });
 
   useEffect(() => {
     if (qDialog && nextQNum && !qForm.quoteNumber) {
@@ -776,7 +797,7 @@ export default function Quotations() {
                       </div>
                     </div>
                     <div className="flex gap-2 shrink-0">
-                      <Button variant="outline" onClick={openEditQ}><Pencil className="h-4 w-4 mr-1.5" />Уреди</Button>
+                      {qDetail.status !== "converted" && <Button variant="outline" onClick={openEditQ}><Pencil className="h-4 w-4 mr-1.5" />Уреди</Button>}
                       <Button variant="outline" onClick={() => quoToWO.mutate({ quotationId: qDetail.id })} disabled={quoToWO.isPending}>
                         <ArrowRight className="h-4 w-4 mr-1.5" />Налог
                       </Button>
@@ -799,7 +820,7 @@ export default function Quotations() {
 
               <div className="px-8 py-6 space-y-6">
                 <DealFlow quotationId={qDetail.id} onProforma={() => openProforma()} />
-                {Number(qDetail.vatRate) > 0 && isForeign(qDetail.customerId, qDetail.currency ?? "MKD") && (
+                {qDetail.status !== "converted" && Number(qDetail.vatRate) > 0 && isForeign(qDetail.customerId, qDetail.currency ?? "MKD") && (
                   <div className="flex items-center justify-between gap-4 rounded-lg border border-primary/40 bg-primary/10 px-4 py-3 text-sm">
                     <span className="text-foreground/80">
                       Понудата е за странство ({qDetail.currency !== "MKD" ? qDetail.currency : "клиент од друга држава"}), а има ДДВ {Number(qDetail.vatRate)}%.
@@ -904,9 +925,10 @@ export default function Quotations() {
               {/* Footer: status + convert */}
               <div className="px-8 py-4 border-t bg-gray-50 flex items-center gap-3">
                 <span className="text-sm text-gray-500">Статус:</span>
-                <Select value={qDetail.status} onValueChange={v => { if (v === "rejected") setLostFor(qDetail.id); else updateQ.mutate({ id: qDetail.id, status: v as any }); }}>
+                {/* „Претворена“ се добива само со претворање во нарачка; претворената понуда е заклучена */}
+                <Select value={qDetail.status} disabled={qDetail.status === "converted"} onValueChange={v => { if (v === "rejected") setLostFor(qDetail.id); else updateQ.mutate({ id: qDetail.id, status: v as any }); }}>
                   <SelectTrigger className="w-44 bg-white"><SelectValue /></SelectTrigger>
-                  <SelectContent>{Object.entries(qStatus).map(([k, v]) => <SelectItem key={k} value={k}>{v.label}</SelectItem>)}</SelectContent>
+                  <SelectContent>{Object.entries(qStatus).filter(([k]) => k !== "converted" || qDetail.status === "converted").map(([k, v]) => <SelectItem key={k} value={k}>{v.label}</SelectItem>)}</SelectContent>
                 </Select>
                 {qDetail.status === "accepted" && (
                   <Button className="bg-purple-500 hover:bg-purple-600 text-white ml-auto" onClick={() => { setSelQ(qDetail.id); setConvertDialog(true); }}>
@@ -1033,10 +1055,11 @@ export default function Quotations() {
           <div className="space-y-4">
             <p className="text-sm text-gray-600">Понудата ќе се конвертира во потврдена нарачка. Потоа може да се креира работен налог.</p>
             <div className="space-y-2">
-              <Label>Број на нарачка *</Label>
-              <Input value={convOrderNum} onChange={e => setConvOrderNum(e.target.value)} placeholder="на пр. ORD-2026-001" required />
+              <Label>Број на нарачка</Label>
+              <Input value={convOrderNum} onChange={e => setConvOrderNum(e.target.value)} placeholder={nextOrderNum ? `следниот по ред: ${nextOrderNum}` : "следниот по ред"} />
+              <p className="text-xs text-gray-500">Оставете празно за следниот број по ред.</p>
             </div>
-            <Button className="w-full bg-purple-500 hover:bg-purple-600" disabled={convertQ.isPending || !convOrderNum} onClick={() => convertQ.mutate({ quotationId: selQ!, orderNumber: convOrderNum })}>
+            <Button className="w-full bg-purple-500 hover:bg-purple-600" disabled={convertQ.isPending} onClick={() => convertQ.mutate({ quotationId: selQ!, orderNumber: convOrderNum.trim() || undefined })}>
               {convertQ.isPending ? "Конвертирање..." : "Конвертирај во нарачка"}
             </Button>
           </div>

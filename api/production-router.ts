@@ -7,6 +7,7 @@ import { getDb } from "./queries/connection";
 import { workOrders, workOrderOperations, workOrderMaterials, orders, orderItems, deliveryNotes, documentItems, materials, warehouses, products, finishedGoodsStock , operationTimeLogs } from "@db/schema";
 import { recalcWorkOrderCost } from "./wo-cost-helper";
 import { logAudit } from "./audit-helper";
+import { mkToday } from "./today";
 
 export const productionRouter = createRouter({
   // === WORK ORDERS ===
@@ -277,7 +278,8 @@ export const productionRouter = createRouter({
           }
           // Нарачката е спремна за испорака
           if (wo.orderId) {
-            await db.update(orders).set({ status: "ready" }).where(eq(orders.id, wo.orderId));
+            const { getPool } = await import("./queries/connection");
+            await getPool().query(`UPDATE orders SET status = 'ready', updated_at = now() WHERE id = $1 AND status IN ('pending', 'confirmed', 'in_production')`, [wo.orderId]);
           }
         }
       }
@@ -290,6 +292,15 @@ export const productionRouter = createRouter({
     .input(z.object({ id: z.number() }))
     .mutation(async ({ input }) => {
       const db = getDb();
+      const { assertNoLinks } = await import("./delete-guard");
+      await assertNoLinks("Работниот налог", input.id, [
+        { label: "заведени готови производи", sql: `SELECT 1 FROM finished_goods_stock WHERE work_order_id = $1` },
+        { label: "издаден материјал од магацин", sql: `SELECT 1 FROM inventory_transactions WHERE source_doc_type = 'work_order' AND source_doc_id = $1` },
+        { label: "фактури", sql: `SELECT 1 FROM invoices WHERE work_order_id = $1 AND status <> 'cancelled'` },
+        { label: "евидентирано работно време", sql: `SELECT 1 FROM operation_time_logs WHERE work_order_id = $1` },
+        { label: "контроли на квалитет", sql: `SELECT 1 FROM inspection_records WHERE work_order_id = $1` },
+        { label: "остатоци од лим", sql: `SELECT 1 FROM material_remnants WHERE work_order_id = $1` },
+      ], "Откажете го налогот (статус „Откажан“) наместо да го бришете.");
       await db.delete(workOrderMaterials).where(eq(workOrderMaterials.workOrderId, input.id));
       await db.delete(workOrderOperations).where(eq(workOrderOperations.workOrderId, input.id));
       await db.delete(workOrders).where(eq(workOrders.id, input.id));
@@ -319,6 +330,8 @@ export const productionRouter = createRouter({
     .mutation(async ({ input }) => {
       const db = getDb();
       const wm = await db.select().from(workOrderMaterials).where(eq(workOrderMaterials.id, input.id));
+      // издаден материјал е веќе одземен од магацинот и книжен — бришењето на редот би го изгубило тој трошок
+      if (wm[0]?.isActual === "actual") throw new Error("Материјалот е веќе издаден од магацин и е дел од трошокот на налогот — не се брише од налогот.");
       await db.delete(workOrderMaterials).where(eq(workOrderMaterials.id, input.id));
       if (wm[0]) await recalcWorkOrderCost(wm[0].workOrderId).catch(() => {});
       return { success: true };
@@ -475,7 +488,7 @@ export const productionRouter = createRouter({
       if (wo && (wo.status === "pending" || !wo.actualStart)) {
         await db.update(workOrders).set({
           status: wo.status === "pending" ? "in_progress" : wo.status,
-          actualStart: wo.actualStart ?? new Date().toISOString().slice(0, 10),
+          actualStart: wo.actualStart ?? mkToday(),
           updatedAt: new Date(),
         } as any).where(eq(workOrders.id, op.workOrderId));
       }
@@ -620,6 +633,11 @@ export const productionRouter = createRouter({
     .mutation(async ({ input }) => {
       const db = getDb();
       const op = await db.select().from(workOrderOperations).where(eq(workOrderOperations.id, input.id));
+      // операција со евидентирано време е дел од трошокот и платите — не се брише
+      const { assertNoLinks } = await import("./delete-guard");
+      await assertNoLinks("Операцијата", input.id, [
+        { label: "евидентирано работно време", sql: `SELECT 1 FROM operation_time_logs WHERE operation_id = $1` },
+      ], "Означете ја како прескокната или завршена наместо да ја бришете.");
       await db.delete(workOrderOperations).where(eq(workOrderOperations.id, input.id));
       if (op[0]) await recalcWorkOrderCost(op[0].workOrderId).catch(() => {});
       return { success: true };
@@ -698,40 +716,102 @@ export const productionRouter = createRouter({
       // Тежина по едно парче готов производ
       const kgPerPiece = totalProducedQty > 0 ? totalMaterialKg / totalProducedQty : 0;
 
+      // Која ставка од нарачката ја испорачува налогот:
+      //  • производ што е во нарачката → таа ставка, најмногу колку што останува (вишокот останува на залиха);
+      //  • производот „од налогот“ (налог за цела нарачка, 1 ком) → ставките од нарачката без производ, со нивниот опис,
+      //    количина, единица и цена — производот од налогот само излегува од залиха (и се враќа ако испратницата се откаже).
+      const { getPool } = await import("./queries/connection");
+      const { remainingToDeliver, applyDeliveryToOrderItem } = await import("./fg-stock-helper");
+      const { refreshOrderDeliveryStatus } = await import("./sales-stock");
+      const { orderPricing } = await import("./invoice-flow");
+      const pricing = await orderPricing(Number(wo.orderId));
+      const oItems = (await getPool().query(`SELECT id, description, product_id, quantity, COALESCE(delivered_qty,0) AS delivered_qty, unit_price
+        FROM order_items WHERE order_id = $1 ORDER BY id`, [wo.orderId])).rows
+        .map((r: any) => ({ id: Number(r.id), description: String(r.description), productId: r.product_id ? Number(r.product_id) : null,
+          unitPrice: Number(r.unit_price) || 0, rem: remainingToDeliver(Number(r.quantity), Number(r.delivered_qty)),
+          unit: pricing.lines.find((l) => l.orderItemId === Number(r.id))?.unit ?? "ком" }));
+      type Line = { description: string; qty: number; unit: string; price: number; productId: number | null; oi: (typeof oItems)[number] | null; kg: number };
+      const lines: Line[] = [];
+      const fgTake: { id: number; productId: number; qty: number }[] = [];
+      const jobFg: any[] = [];
+      for (const fg of fgRows) {
+        const have = parseFloat(String(fg.quantity)) || 0;
+        const onOrder = oItems.filter((o) => o.productId === Number(fg.productId));
+        if (!onOrder.length) { jobFg.push(fg); continue; }
+        const oi = onOrder.find((o) => o.rem > 0.0005);
+        if (!oi) continue; // производот од нарачката е веќе целосно испорачан
+        const qty = Math.min(have, oi.rem);
+        oi.rem -= qty;
+        const prod = (await db.select().from(products).where(eq(products.id, fg.productId)))[0];
+        lines.push({ description: prod?.name ?? oi.description, qty, unit: prod?.unit ?? "ком", price: oi.unitPrice, productId: Number(fg.productId), oi, kg: kgPerPiece * qty });
+        fgTake.push({ id: Number(fg.id), productId: Number(fg.productId), qty });
+      }
+      let jobAsOrder = false;
+      if (jobFg.length) {
+        const plain = oItems.filter((o) => !o.productId && o.rem > 0.0005);
+        const otherOpenWo = (await getPool().query(`SELECT 1 FROM work_orders WHERE order_id = $1 AND id <> $2 AND status NOT IN ('completed','cancelled') LIMIT 1`,
+          [wo.orderId, wo.id])).rows.length > 0;
+        const jobKg = jobFg.reduce((a: number, f: any) => a + kgPerPiece * (parseFloat(String(f.quantity)) || 0), 0);
+        let shipJob = true;
+        if (plain.length && !otherOpenWo) {
+          jobAsOrder = true;
+          for (const oi of plain) {
+            // тежината е од целиот налог: точна е само кога има една ставка (инаку стои во забелешката)
+            lines.push({ description: oi.description, qty: oi.rem, unit: oi.unit, price: oi.unitPrice, productId: null, oi, kg: plain.length === 1 ? jobKg : 0 });
+            oi.rem = 0;
+          }
+        } else if (!oItems.length || oItems.some((o) => o.rem > 0.0005)) {
+          // повеќе отворени налози за нарачката (не се знае кој дел го прави овој) или ставки со други производи:
+          // производот од налогот како ставка, без цена — фактурата се прави од налогот
+          for (const fg of jobFg) {
+            const prod = (await db.select().from(products).where(eq(products.id, fg.productId)))[0];
+            const have = parseFloat(String(fg.quantity)) || 0;
+            lines.push({ description: prod?.name ?? `Производ #${fg.productId}`, qty: have, unit: prod?.unit ?? "ком", price: 0, productId: Number(fg.productId), oi: null, kg: kgPerPiece * have });
+          }
+        } else shipJob = false; // нарачката е веќе испорачана — производот останува на залиха
+        if (shipJob) for (const fg of jobFg) fgTake.push({ id: Number(fg.id), productId: Number(fg.productId), qty: parseFloat(String(fg.quantity)) || 0 });
+      }
+      if (!lines.length) throw new Error("Нарачката е веќе целосно испорачана — нема што да се испрати од овој налог");
+
       const { getNextDocNumber, bumpDocCounter } = await import("./counters-helper");
       const dnNumber = await getNextDocNumber("deliveryNote");
       await bumpDocCounter("deliveryNote", dnNumber).catch(() => {});
 
-      const today = new Date();
       const dnRes = await db.insert(deliveryNotes).values({
         dnNumber, customerId, orderId: wo.orderId,
-        status: "issued", issueDate: today,
-        totalItems: fgRows.length,
+        status: "issued", issueDate: new Date(mkToday()),
+        totalItems: lines.length,
         notes: totalMaterialKg > 0
           ? `Од работен налог ${wo.woNumber} · вкупна тежина ${totalMaterialKg.toFixed(1)} кг`
           : `Од работен налог ${wo.woNumber}`,
       } as any);
       const dnId = Number(dnRes[0].insertId);
 
-      // Ставки + одземање на залихата од ГЛ-ПРОД
-      for (const fg of fgRows) {
-        const prod = (await db.select().from(products).where(eq(products.id, fg.productId)))[0];
-        const qty = parseFloat(String(fg.quantity)) || 0;
+      // Ставки (со цената и ставката од нарачката, за фактурата) + испорачано по нарачка
+      for (const l of lines) {
         await db.insert(documentItems).values({
           documentId: dnId, documentType: "delivery_note",
-          description: prod?.name ?? `Производ #${fg.productId}`,
-          quantity: qty.toFixed(3), unit: prod?.unit ?? "ком",
-          unitPrice: "0", totalPrice: "0", vatRate: "0",
-          productId: fg.productId, itemType: "product",
-          weightKg: (kgPerPiece * qty).toFixed(3),
+          description: l.description, quantity: l.qty.toFixed(3), unit: l.unit,
+          unitPrice: l.price.toFixed(2), totalPrice: (l.price * l.qty).toFixed(2), vatRate: "0",
+          productId: l.productId, itemType: l.productId ? "product" : "manual", orderItemId: l.oi?.id ?? null,
+          weightKg: l.kg.toFixed(3),
         } as any);
-        await db.update(finishedGoodsStock)
-          .set({ quantity: "0.000", updatedAt: new Date() } as any)
-          .where(eq(finishedGoodsStock.id, fg.id));
+        if (l.oi) await applyDeliveryToOrderItem(l.oi.id, l.qty);
       }
-
-      // Нарачката е испорачана
-      await db.update(orders).set({ status: "delivered" }).where(eq(orders.id, wo.orderId));
+      // излез од залихата на налогот; производот од налогот што не е ставка на испратницата се памети за враќање
+      const hidden: { fgId: number; productId: number; qty: number }[] = [];
+      for (const t of fgTake) {
+        if (!(t.qty > 0.0005)) continue;
+        await getPool().query(`UPDATE finished_goods_stock SET quantity = GREATEST(0, quantity - $2), updated_at = now() WHERE id = $1`, [t.id, t.qty.toFixed(3)]);
+        if (jobAsOrder && !lines.some((l) => l.productId === t.productId)) hidden.push({ fgId: t.id, productId: t.productId, qty: t.qty });
+      }
+      if (hidden.length) await getPool().query(`UPDATE delivery_notes SET fg_moves = $2::jsonb WHERE id = $1`, [dnId, JSON.stringify(hidden)]);
+      await refreshOrderDeliveryStatus(wo.orderId);
+      // налог за цела нарачка без поврзани ставки (повеќе ставки, еден производ од налогот): кога нема отворени налози → испорачана
+      if (lines.every((x) => !x.oi)) {
+        const openWo = (await getPool().query(`SELECT 1 FROM work_orders WHERE order_id = $1 AND status NOT IN ('completed','cancelled') LIMIT 1`, [wo.orderId])).rows.length;
+        if (!openWo) await getPool().query(`UPDATE orders SET status = 'delivered', updated_at = now() WHERE id = $1 AND status <> 'cancelled'`, [wo.orderId]);
+      }
       await logAudit({ action: "CREATE", entityType: "delivery_note", entityId: dnId, description: `Креирана испратница ${dnNumber} од налог ${wo.woNumber}` }).catch(() => {});
       return { success: true, id: dnId, dnNumber };
     }),

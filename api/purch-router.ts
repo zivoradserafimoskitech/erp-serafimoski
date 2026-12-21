@@ -8,6 +8,7 @@ import { TRPCError } from "@trpc/server";
 import { createRouter, publicQuery } from "./middleware";
 import { getPool } from "./queries/connection";
 import { iso } from "./rates-helper";
+import { mkYear } from "./today";
 
 const q = async (text: string, params: any[] = []) => (await getPool().query(text, params)).rows as any[];
 const bad = (message: string) => new TRPCError({ code: "BAD_REQUEST", message });
@@ -38,7 +39,7 @@ async function upsertPrice(supplierId: number, materialId: number, price: number
 }
 
 async function nextRfqNumber() {
-  const y = new Date().getFullYear();
+  const y = mkYear();
   const rows = await q(`SELECT number FROM rfqs WHERE number LIKE $1`, [`БП-%/${y}`]);
   const max = rows.reduce((m, r) => Math.max(m, Number(String(r.number).match(/^БП-0*(\d+)\//)?.[1] ?? 0)), 0);
   return `БП-${String(max + 1).padStart(3, "0")}/${y}`;

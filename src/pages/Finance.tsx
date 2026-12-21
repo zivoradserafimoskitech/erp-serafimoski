@@ -22,8 +22,9 @@ import Vat04Card from "@/components/Vat04Card";
 import SettleTab from "@/components/SettleTab";
 import SearchPick from "@/components/SearchPick";
 import { BookOpen, Scale, FileSpreadsheet, Receipt, Wallet, Landmark, Coins, ListTree, RefreshCw, Plus, Trash2, AlertTriangle, Download, TrendingUp, ListChecks, Lock, Undo2, CalendarCheck, FileBarChart, Handshake } from "lucide-react";
+import { todayIso } from "@/lib/utils";
 
-const today = () => new Date().toISOString().slice(0, 10);
+const today = () => todayIso();
 const yearStart = () => `${new Date().getFullYear()}-01-01`;
 const monthStart = () => today().slice(0, 8) + "01";
 const fmt = (n: number | null | undefined) =>
@@ -38,7 +39,7 @@ const SOURCE_LBL: Record<string, string> = {
 // Каде е документот од кој е направен налогот
 const SOURCE_HREF: Record<string, ((id: number, src?: any) => string) | undefined> = {
   invoice: (id) => `/smetkovodstvo?open=${id}`,
-  incoming_invoice: (id) => `/smetkovodstvo?openIn=${id}`,
+  incoming_invoice: (id) => `/vlezni-fakturi?openIn=${id}`,
   bank_alloc: () => `/finansii?tab=bank`,
   bank_other: () => `/finansii?tab=bank`,
   bank_fee: () => `/finansii?tab=bank`,

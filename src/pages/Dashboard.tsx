@@ -43,7 +43,7 @@ export default function Dashboard() {
       hint: `без ДДВ, од ${k?.invoicedYearCount ?? 0} издадени фактури (минус книжни одобренија)${k?.invoicedNoRate ? ` · ${k.invoicedNoRate} без курс не се бројат` : ""}` },
     { title: "Ненаплатено од купувачи", value: den(k?.receivables), icon: FileText, color: "text-emerald-600", bg: "bg-emerald-50", href: "/smetkovodstvo",
       hint: `${k?.receivablesCount ?? 0} отворени излезни фактури, по уплатите (банка + благајна)${(k as any)?.manualReceivables ? ` · вклучени ${den((k as any).manualReceivables)} од рачни налози` : ""}` },
-    { title: "Неплатено кон добавувачи", value: den(k?.payables), icon: ShoppingCart, color: "text-red-600", bg: "bg-red-50", href: "/smetkovodstvo",
+    { title: "Неплатено кон добавувачи", value: den(k?.payables), icon: ShoppingCart, color: "text-red-600", bg: "bg-red-50", href: "/vlezni-fakturi",
       hint: `${k?.payablesCount ?? 0} отворени влезни фактури, по плаќањата${(k as any)?.manualPayables ? ` · вклучени ${den((k as any).manualPayables)} од рачни налози` : ""}` },
     { title: "Ниски залихи", value: stats?.storage.lowStock ?? 0, icon: AlertTriangle, color: "text-red-600", bg: "bg-red-50", href: "/sklad",
       hint: (stats?.storage.noMinStock ?? 0) > 0 ? `материјали под поставениот минимум · ${stats?.storage.noMinStock} немаат поставен минимум` : "материјали под поставениот минимум" },

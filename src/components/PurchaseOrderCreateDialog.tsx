@@ -11,11 +11,11 @@ import { MaterialPicker } from "@/components/MaterialPicker";
 import { isLowStock } from "@contracts/stock";
 import { toast } from "sonner";
 import { ShoppingCart, Truck, CalendarDays, Hash, Check, AlertTriangle, Plus, Trash2, Loader2, UserPlus, StickyNote, X, PackageSearch } from "lucide-react";
+import { todayIso } from "@/lib/utils";
 
 const UNIT_MK: Record<string, string> = { kg: "кг", m: "м", m2: "м²", pcs: "ком", l: "л", sheet: "табла", hour: "ч", m_cut: "м", bend: "свив." };
 const VAT = 0.18;
 type Row = { key: number; materialId: string; description: string; quantity: string; unitPrice: string };
-const todayIso = () => new Date().toISOString().slice(0, 10);
 const addDays = (n: number) => { const d = new Date(); d.setDate(d.getDate() + n); return d.toISOString().slice(0, 10); };
 const money = (n: number) => n.toLocaleString("mk-MK", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 let rowKey = 1;

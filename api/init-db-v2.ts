@@ -605,6 +605,19 @@ export function getExtraSql(): string[] {
     // Печат: датум на промет (испорака) и основ за 0% ДДВ (извоз / обратно оданочување / ослободено)
     `ALTER TABLE "invoices" ADD COLUMN IF NOT EXISTS "supply_date" date`,
     `ALTER TABLE "invoices" ADD COLUMN IF NOT EXISTS "vat_exempt_reason" varchar(30)`,
+    // Фактура без испратница што ги изнела готовите производи од залиха (за откажувањето да ги врати)
+    `ALTER TABLE "invoices" ADD COLUMN IF NOT EXISTS "stock_moved" boolean DEFAULT false NOT NULL`,
+    // Износот на нарачка е без ДДВ (како ставките и рачно внесената нарачка); старите нарачки од понуда го носеле износот со ДДВ
+    `UPDATE "orders" o SET "total_amount" = qt."subtotal" FROM "quotations" qt
+      WHERE qt."converted_order_id" = o."id" AND o."total_amount" = qt."total_amount" AND qt."total_amount" <> qt."subtotal"`,
+    // Испратницата ја изнесува робата при креирање: старите „нацрт“/без статус всушност се издадени
+    `ALTER TABLE "delivery_notes" ALTER COLUMN "status" SET DEFAULT 'issued'`,
+    `UPDATE "delivery_notes" SET "status" = 'issued' WHERE "status" IS NULL OR "status" IN ('draft', 'pending')`,
+    // Испратница од налог за цела нарачка: производот од налогот што излегол без да е ставка (за враќање при откажување)
+    `ALTER TABLE "delivery_notes" ADD COLUMN IF NOT EXISTS "fg_moves" jsonb`,
+    // бројот на ставки на рачно внесените испратници бил 0
+    `UPDATE "delivery_notes" d SET "total_items" = x.n FROM (SELECT document_id, COUNT(*)::int AS n FROM document_items WHERE document_type = 'delivery_note' GROUP BY document_id) x
+      WHERE x.document_id = d.id AND d.total_items = 0`,
 
   ];
 }

@@ -42,7 +42,7 @@ function Instruments() {
   const [form, setForm] = useState<InsForm | null>(null);
   const [calFor, setCalFor] = useState<any | null>(null);
   const save = trpc.mfg.instrumentSave.useMutation({ onSuccess: () => { toast.success("Зачувано"); setForm(null); utils.mfg.instrumentList.invalidate(); }, onError: (e) => toast.error(e.message) });
-  const del = trpc.mfg.instrumentDelete.useMutation({ onSuccess: () => utils.mfg.instrumentList.invalidate(), onError: (e) => toast.error(e.message) });
+  const del = trpc.mfg.instrumentDelete.useMutation({ onSuccess: (r: any) => { utils.mfg.instrumentList.invalidate(); if (r?.deactivated) toast.info(r.message); else toast.success("Инструментот е избришан"); }, onError: (e) => toast.error(e.message) });
   const overdue = (data ?? []).filter((i) => i.overdue), soon = (data ?? []).filter((i) => i.dueSoon);
   return (
     <div className="space-y-3">

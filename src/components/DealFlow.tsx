@@ -5,7 +5,7 @@ import { toast } from "sonner";
 import { Check, ChevronRight, Loader2, ExternalLink, Minus } from "lucide-react";
 
 export type DealStage = { key: string; label: string; status: "done" | "current" | "todo" | "skipped"; detail: string; href?: string; action?: string; actionLabel?: string; refId?: number };
-export type Deal = { quotationId: number; quoteNumber: string; customer: string | null; total: number; currency: string; orderId: number | null; closed: boolean; currentStage: string | null; stages: DealStage[] };
+export type Deal = { dealKey: string; quotationId: number | null; quoteNumber: string; customer: string | null; total: number; currency: string; orderId: number | null; closed: boolean; currentStage: string | null; stages: DealStage[] };
 
 /** Мала лента (за листа): точки со боја по статус. */
 export function DealFlowMini({ stages }: { stages: DealStage[] }) {
@@ -25,10 +25,11 @@ export function DealFlowMini({ stages }: { stages: DealStage[] }) {
  * Цела картичка: лента со чекори + копче за следниот чекор.
  * onProforma: кога е вградена во Понуди, про-фактурата се отвора таму; инаку се оди на понудата.
  */
-export default function DealFlow({ quotationId, onProforma, compact = false }: { quotationId: number; onProforma?: () => void; compact?: boolean }) {
+export default function DealFlow({ quotationId, orderId, onProforma, compact = false }: { quotationId?: number; orderId?: number; onProforma?: () => void; compact?: boolean }) {
   const navigate = useNavigate();
   const utils = trpc.useUtils();
-  const { data: deal, isLoading } = trpc.ops.dealFlow.useQuery({ quotationId });
+  // зделка по понуда, или нарачка внесена без понуда
+  const { data: deal, isLoading } = trpc.ops.dealFlow.useQuery({ quotationId, orderId });
   const refresh = () => { utils.ops.dealFlow.invalidate(); utils.ops.dealList.invalidate(); utils.quotation.invalidate(); utils.production.workOrderList.invalidate(); utils.accounting.invoiceList.invalidate(); };
   const onErr = (e: any) => toast.error(e.message);
   const accept = trpc.quotation.quotationUpdate.useMutation({ onSuccess: () => { toast.success("Понудата е прифатена"); refresh(); }, onError: onErr });
@@ -42,14 +43,12 @@ export default function DealFlow({ quotationId, onProforma, compact = false }: {
   const run = async (s: DealStage) => {
     if (!deal) return;
     switch (s.action) {
-      case "accept": accept.mutate({ id: deal.quotationId, status: "accepted" }); break;
+      case "accept": if (deal.quotationId) accept.mutate({ id: deal.quotationId, status: "accepted" }); break;
       case "proforma": onProforma ? onProforma() : navigate(`/ponudi?open=${deal.quotationId}&action=proforma`); break;
-      case "convert": {
-        const num = await utils.settings.nextDocNumber.fetch({ kind: "order" });
-        convert.mutate({ quotationId: deal.quotationId, orderNumber: num });
-        break;
-      }
+      // бројот на нарачката го доделува серверот (следниот по ред)
+      case "convert": if (deal.quotationId) convert.mutate({ quotationId: deal.quotationId }); break;
       case "workorder": {
+        if (!deal.quotationId) { if (deal.orderId) chainWo.mutate({ orderId: deal.orderId }); break; }
         const r = await linkWo.mutateAsync({ quotationId: deal.quotationId });
         if (r.linked) { toast.success(`Налогот ${r.woNumber} е поврзан со нарачката`); refresh(); }
         else chainWo.mutate({ orderId: r.orderId });

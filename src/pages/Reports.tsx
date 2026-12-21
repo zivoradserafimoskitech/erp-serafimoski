@@ -315,6 +315,7 @@ function SalesSummary({ from, to }: { from: string; to: string }) {
         <div><p className="text-[11px] uppercase text-gray-400 font-semibold">Фактури</p><p className="text-xl font-bold">{data?.totals.invoices ?? "—"}</p></div>
         <div><p className="text-[11px] uppercase text-gray-400 font-semibold">Приход (без ДДВ)</p><p className="text-xl font-bold">{fmt(data?.totals.revenue)}</p></div>
         <div><p className="text-[11px] uppercase text-gray-400 font-semibold">ДДВ</p><p className="text-xl font-bold">{fmt(data?.totals.vat)}</p></div>
+        <p className="w-full -mt-3 text-xs text-gray-500">Сè е во денари; фактурите во странска валута по курсот на денот на фактурата{data?.noRate ? ` · ${data.noRate} износи без внесен курс не се бројат` : ""}.</p>
         <div className="flex-1" />
         <Button size="sm" variant="outline" onClick={xlsx} disabled={!byC.length}><Download className="h-3.5 w-3.5 mr-1.5" />Excel купувачи</Button>
         <Button size="sm" variant="outline" onClick={xlsxSp} disabled={!byS.length}><Download className="h-3.5 w-3.5 mr-1.5" />Excel продавачи</Button>

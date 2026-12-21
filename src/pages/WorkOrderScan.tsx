@@ -7,6 +7,7 @@ import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import { Play, Pause, Check, ArrowLeft, AlertCircle, User, Clock, PackageCheck, Package, TriangleAlert, Plus } from "lucide-react";
 import { MaterialPicker } from "@/components/MaterialPicker";
+import { todayIso } from "@/lib/utils";
 
 const OPERATION_MK: Record<string, string> = {
   cutting_laser: "Ласерско сечење", cutting_plasma: "Плазма сечење", bending: "Виткање",
@@ -105,7 +106,7 @@ export default function WorkOrderScan() {
     onSuccess: () => { setProblem(null); setMsg("Дефектот на машината е пријавен"); },
     onError: (e) => setMsg(`Грешка: ${e.message}`),
   });
-  const today = new Date().toISOString().slice(0, 10);
+  const today = todayIso();
 
   const closeSessions = trpc.production.closeOpenSessions.useMutation();
   const finishMut = trpc.production.workOrderUpdate.useMutation({

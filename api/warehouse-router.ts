@@ -97,7 +97,8 @@ export const warehouseRouter = createRouter({
       transferNumber: z.string().min(1),
       fromWarehouseId: z.number(),
       toWarehouseId: z.number(),
-      status: z.enum(["draft", "confirmed", "cancelled"]).default("draft"),
+      // преносот се внесува како нацрт; „Потврден“ станува само со потврдувањето (тогаш се мести залихата)
+      status: z.enum(["draft"]).default("draft"),
       transferDate: z.string(),
       notes: z.string().optional(),
       items: z.array(z.object({
@@ -110,6 +111,7 @@ export const warehouseRouter = createRouter({
     .mutation(async ({ input }) => {
       const db = getDb();
       const { items, ...data } = input;
+      if (data.fromWarehouseId === data.toWarehouseId) throw new Error("Изворниот и целниот магацин мора да се различни");
       const result = await db.insert(stockTransfers).values({
         ...data,
         transferDate: new Date(data.transferDate),
@@ -129,6 +131,11 @@ export const warehouseRouter = createRouter({
       const transfer = await db.select().from(stockTransfers).where(eq(stockTransfers.id, input.id));
       if (!transfer[0]) throw new Error("Преносот не постои");
       if (transfer[0].status !== "draft") throw new Error("Само нацрт може да се потврди");
+      // двоен клик / двајца корисници: само едниот го „зема“ преносот
+      const { getPool } = await import("./queries/connection");
+      const claim = await getPool().query(`UPDATE stock_transfers SET status = 'confirmed' WHERE id = $1 AND status = 'draft'`, [input.id]);
+      if (!claim.rowCount) throw new Error("Преносот е веќе потврден");
+      try {
 
       const items = await db.select().from(stockTransferItems).where(eq(stockTransferItems.transferId, input.id));
 
@@ -172,7 +179,10 @@ export const warehouseRouter = createRouter({
         } as any);
       }
 
-      await db.update(stockTransfers).set({ status: "confirmed" }).where(eq(stockTransfers.id, input.id));
+      } catch (e) {
+        await getPool().query(`UPDATE stock_transfers SET status = 'draft' WHERE id = $1`, [input.id]);
+        throw e;
+      }
       await logAudit({ action: "CONFIRM", entityType: "stock_transfer", entityId: input.id, description: `Потврден пренос ${transfer[0].transferNumber}` });
       return { success: true };
     }),
@@ -254,6 +264,8 @@ export const warehouseRouter = createRouter({
       const { id, countedQty, notes } = input;
       const item = await db.select().from(inventoryCountItems).where(eq(inventoryCountItems.id, id));
       if (!item[0]) throw new Error("Ставката не постои");
+      const cnt = (await db.select().from(inventoryCounts).where(eq(inventoryCounts.id, item[0].countId)))[0];
+      if (cnt?.status === "completed") throw new Error(`Пописот ${cnt.countNumber} е завршен — пребројаното не се менува`);
 
       const diff = parseFloat(countedQty) - parseFloat(item[0].systemQty ?? "0");
       const totalDiff = diff * parseFloat(item[0].unitCost ?? "0");
@@ -276,11 +288,21 @@ export const warehouseRouter = createRouter({
       if (!count[0]) throw new Error("Пописот не постои");
 
       if (count[0].status === "completed") throw new Error("Пописот е веќе завршен");
+      const { getPool } = await import("./queries/connection");
+      const claim = await getPool().query(`UPDATE inventory_counts SET status = 'completed' WHERE id = $1 AND status <> 'completed'`, [input.id]);
+      if (!claim.rowCount) throw new Error("Пописот е веќе завршен");
       const items = await db.select().from(inventoryCountItems).where(eq(inventoryCountItems.countId, input.id));
-
+      // при грешка пописот се враќа отворен; повторното завршување е безбедно (разликата е од залихата тогаш)
+      try {
       for (const item of items) {
-        const diff = parseFloat(item.difference ?? "0");
-        if (diff === 0) continue;
+        // залихата се израмнува на пребројаното: разликата е од залихата СЕГА (ако нешто влегло/излегло по отворањето на пописот)
+        const counted = parseFloat(item.countedQty ?? "0") || 0;
+        const now = await warehouseQty(item.materialId, count[0].warehouseId);
+        const diff = Math.round((counted - now) * 1000) / 1000;
+        if (Math.abs(diff - parseFloat(item.difference ?? "0")) > 0.0005 || Math.abs(now - parseFloat(item.systemQty ?? "0")) > 0.0005)
+          await db.update(inventoryCountItems).set({ systemQty: now.toFixed(3), difference: diff.toFixed(3),
+            totalDifference: (diff * (parseFloat(item.unitCost ?? "0") || 0)).toFixed(2) } as any).where(eq(inventoryCountItems.id, item.id));
+        if (Math.abs(diff) < 0.0005) continue;
 
         // Магацин + партии + вкупна залиха на материјалот
         await adjustStock(item.materialId, count[0].warehouseId, diff, { unitCost: parseFloat(item.unitCost ?? "0") || 0 });
@@ -292,15 +314,18 @@ export const warehouseRouter = createRouter({
           type: "adjustment",
           quantity: Math.abs(diff).toFixed(3),
           unitCost: item.unitCost,
-          totalCost: item.totalDifference,
+          totalCost: (diff * (parseFloat(item.unitCost ?? "0") || 0)).toFixed(2),
           sourceDocType: "inventory_count",
           sourceDocId: input.id,
           reference: count[0].countNumber,
           notes: diff > 0 ? "Вишок при попис" : "Кусок при попис",
         } as any);
       }
+      } catch (e) {
+        await getPool().query(`UPDATE inventory_counts SET status = $2 WHERE id = $1`, [input.id, count[0].status]);
+        throw e;
+      }
 
-      await db.update(inventoryCounts).set({ status: "completed" }).where(eq(inventoryCounts.id, input.id));
       await logAudit({ action: "CONFIRM", entityType: "inventory_count", entityId: input.id, description: `Завршен попис ${count[0].countNumber}` });
       return { success: true };
     }),

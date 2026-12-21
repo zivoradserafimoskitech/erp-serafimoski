@@ -10,6 +10,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from 
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { toast } from "sonner";
 import { Plus, RotateCcw, Trash2 } from "lucide-react";
+import { todayIso } from "@/lib/utils";
 
 type Line = {
   key: string;
@@ -33,7 +34,7 @@ const emptyLine = (): Line => ({
   restock: true,
 });
 
-/** Поврат → книжно одобрување + враќање на FG залиха (повеќе ставки). */
+/** Поврат → книжно одобрување + враќање на залихата на готови производи (повеќе ставки). */
 export default function SalesReturnsTab() {
   const utils = trpc.useUtils();
   const { data: rows } = trpc.accounting.salesReturnList.useQuery();
@@ -43,7 +44,7 @@ export default function SalesReturnsTab() {
   const [open, setOpen] = useState(false);
   const [form, setForm] = useState({
     customerId: "", invoiceId: "", orderId: "",
-    issueDate: new Date().toISOString().slice(0, 10),
+    issueDate: todayIso(),
     reason: "defect", notes: "", createCreditNote: true,
   });
   const [lines, setLines] = useState<Line[]>([emptyLine()]);
@@ -146,7 +147,7 @@ export default function SalesReturnsTab() {
     <div className="space-y-4">
       <div className="flex justify-between items-center gap-3 flex-wrap">
         <p className="text-sm text-muted-foreground">
-          Поврат на стока: повеќе ставки, валидација според испорачано − веќе вратено, книжно + FG restock.
+          Поврат на стока: може и повеќе ставки, најмногу колку што е испорачано (минус веќе вратеното). Се прави книжно одобрување, а готовите производи се враќаат на залиха.
         </p>
         <Dialog open={open} onOpenChange={(v) => { setOpen(v); if (!v) setLines([emptyLine()]); }}>
           <DialogTrigger asChild><Button><Plus className="h-4 w-4 mr-1" />Нов поврат</Button></DialogTrigger>
@@ -221,7 +222,7 @@ export default function SalesReturnsTab() {
                       )}
                       <label className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
                         <input type="checkbox" checked={l.restock} disabled={!l.productId} onChange={(e) => updateLine(l.key, { restock: e.target.checked })} />
-                        Врати на FG залиха
+                        Врати на залиха на готови производи
                       </label>
                     </div>
                     <Input className="h-8 text-xs" type="number" step="0.001" title="Кол." value={l.quantity} onChange={(e) => updateLine(l.key, { quantity: e.target.value })} />

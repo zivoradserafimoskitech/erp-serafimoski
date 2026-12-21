@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useParams } from "react-router";
 import { FileText, Package, Award, Send, Paperclip, Loader2, CheckCircle2 } from "lucide-react";
+import { todayIso } from "@/lib/utils";
 
 const fmt = (n: number, cur = "MKD") => `${n.toLocaleString("mk-MK", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${cur === "MKD" ? "ден" : cur}`;
 const fmtD = (d?: string | null) => (d ? `${d.slice(8, 10)}.${d.slice(5, 7)}.${d.slice(0, 4)}` : "—");
@@ -80,7 +81,7 @@ export default function Portal() {
                 <button className="font-mono font-semibold w-36 text-left text-primary hover:underline" onClick={() => openInvoice(i.id)}>{i.number}</button>
                 <span className="text-slate-500 w-24">{fmtD(i.date)}</span>
                 <span className="text-xs text-slate-500 w-28">{i.type === "proforma" ? "про-фактура" : i.type === "credit_note" ? "книжно одобрување" : `рок ${fmtD(i.dueDate)}`}</span>
-                <span className={`rounded-full px-2 py-0.5 text-xs ${i.status === "paid" ? "bg-emerald-100 text-emerald-700" : i.dueDate && i.dueDate < new Date().toISOString().slice(0, 10) && i.open > 0 ? "bg-red-100 text-red-700" : "bg-slate-100 text-slate-700"}`}>{INV[i.status] ?? i.status}</span>
+                <span className={`rounded-full px-2 py-0.5 text-xs ${i.status === "paid" ? "bg-emerald-100 text-emerald-700" : i.dueDate && i.dueDate < todayIso() && i.open > 0 ? "bg-red-100 text-red-700" : "bg-slate-100 text-slate-700"}`}>{INV[i.status] ?? i.status}</span>
                 <span className="flex-1" />
                 <span className="tabular-nums">{fmt(i.total, i.currency)}</span>
                 {i.open > 0.005 && i.type === "standard" && <span className="tabular-nums text-xs text-red-600 w-32 text-right">отворено {fmt(i.open, i.currency)}</span>}

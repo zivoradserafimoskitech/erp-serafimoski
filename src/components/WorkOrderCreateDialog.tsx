@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { DateInput } from "@/components/ui/date-input";
 import { trpc } from "@/providers/trpc";
-import { formatDate } from "@/lib/utils";
+import { formatDate, todayIso } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -18,7 +18,6 @@ const PRIORITIES = [
   { key: "urgent", label: "Итен", dot: "bg-red-500", on: "border-red-400 bg-red-50 text-red-800" },
 ];
 const NO_ORDER = "none";
-const todayIso = () => new Date().toISOString().slice(0, 10);
 const addDays = (iso: string, d: number) => { const x = new Date(iso + "T00:00:00"); x.setDate(x.getDate() + d); return x.toISOString().slice(0, 10); };
 const empty = { woNumber: "", orderId: NO_ORDER, description: "", priority: "normal", plannedStart: "", plannedEnd: "", assignedTo: "", notes: "" };
 

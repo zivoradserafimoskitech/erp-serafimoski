@@ -30,7 +30,7 @@ export default function CatalogPage() {
   // Machine form
   const [machForm, setMachForm] = useState({ name: "", code: "", type: "laser" as string, costPerHour: "0", costPerMeter: "0", annualAmortization: "0", annualElectricity: "0", annualGas: "0", annualService: "0", annualHours: "2000" });
   const machCreate = trpc.catalog.machineCreate.useMutation({ onSuccess: () => { utils.catalog.machineList.invalidate(); setMachForm({ name: "", code: "", type: "laser", costPerHour: "0", costPerMeter: "0", annualAmortization: "0", annualElectricity: "0", annualGas: "0", annualService: "0", annualHours: "2000" }); } });
-  const machDelete = trpc.catalog.machineDelete.useMutation({ onSuccess: () => utils.catalog.machineList.invalidate() });
+  const machDelete = trpc.catalog.machineDelete.useMutation({ onSuccess: (r: any) => { utils.catalog.machineList.invalidate(); if (r?.deactivated) toast.info(r.message); else toast.success("Машината е избришана"); } });
 
   // Machine hour calculator
   const [calcMachineId, setCalcMachineId] = useState<string>("");

@@ -20,7 +20,7 @@ import { EXPENSE_CHOICES } from "@contracts/finance";
 import IncomingAccountPicker from "@/components/IncomingAccountPicker";
 import IncomingAccountReview from "@/components/IncomingAccountReview";
 import { useSearchParams, useNavigate } from "react-router";
-import { formatDate } from "@/lib/utils";
+import { formatDate, todayIso } from "@/lib/utils";
 import AccountantPackActions from "@/components/AccountantPackActions";
 import { DnCertificates } from "@/components/DnCertificates";
 import InvoiceItemForm from "./accounting/InvoiceItemForm";
@@ -73,11 +73,14 @@ const recStatus: Record<string, { label: string; cls: string }> = {
   confirmed: { label: "Потврден", cls: "bg-emerald-100 text-emerald-700" },
   cancelled: { label: "Откажан", cls: "bg-gray-100 text-gray-500" },
 };
+const ORDER_STATUS_MK: Record<string, string> = {
+  pending: "На чекање", confirmed: "Потврдена", in_production: "Во производство", ready: "Готова", delivered: "Испорачана", cancelled: "Откажана",
+};
 const dnStatus: Record<string, { label: string; cls: string }> = {
   draft: { label: "Нацрт", cls: "bg-gray-100 text-gray-700" },
-  issued: { label: "Издаден", cls: "bg-blue-100 text-blue-700" },
-  delivered: { label: "Испорачан", cls: "bg-emerald-100 text-emerald-700" },
-  cancelled: { label: "Откажан", cls: "bg-gray-100 text-gray-500" },
+  issued: { label: "Издадена", cls: "bg-blue-100 text-blue-700" },
+  delivered: { label: "Испорачана", cls: "bg-emerald-100 text-emerald-700" },
+  cancelled: { label: "Откажана", cls: "bg-gray-100 text-gray-500" },
 };
 
 // Брз избор на период за извештајот (локален датум, не UTC)
@@ -113,12 +116,30 @@ function EcdFields({ invoice }: { invoice: any }) {
   );
 }
 
-export default function Accounting(props: { embedTab?: string } = {}) {
+/** Табовите на набавката (влезни фактури) — посебна страница „Влезни фактури“ под Набавка. */
+const PURCHASE_TABS = ["incoming", "parsed", "email", "receipts"];
+
+/**
+ * Фактури (продажба: излезни, испратници, поврати, е-фактури) и Влезни фактури (набавка) — иста логика, два дела во менито.
+ * Стари врски (?tab=incoming, ?openIn=…) се пренасочуваат на вистинската страница.
+ */
+export default function Accounting(props: { embedTab?: string; section?: "sales" | "purchase" } = {}) {
   const { embedTab } = props;
+  const section = embedTab ? null : (props.section ?? "sales");
   const navigate = useNavigate();
   const utils = trpc.useUtils();
   const [params, setParams] = useSearchParams();
-  const [tab, setTab] = useState(() => embedTab || params.get("tab") || "outgoing");
+  const redirect = (() => {
+    if (!section) return null;
+    const t0 = params.get("tab");
+    const purchase = (!!t0 && PURCHASE_TABS.includes(t0)) || !!params.get("openIn");
+    const sales = (!!t0 && !PURCHASE_TABS.includes(t0)) || !!params.get("open") || !!params.get("fromProforma");
+    if (section === "sales" && purchase) return `/vlezni-fakturi?${params.toString()}`;
+    if (section === "purchase" && sales && !purchase) return `/smetkovodstvo?${params.toString()}`;
+    return null;
+  })();
+  useEffect(() => { if (redirect) navigate(redirect, { replace: true }); }, [redirect]); // eslint-disable-line react-hooks/exhaustive-deps
+  const [tab, setTab] = useState(() => embedTab || params.get("tab") || (section === "purchase" ? "incoming" : "outgoing"));
   useEffect(() => {
     const t0 = embedTab || params.get("tab");
     if (t0 && t0 !== tab) setTab(t0);
@@ -135,10 +156,17 @@ export default function Accounting(props: { embedTab?: string } = {}) {
   const { data: parsedData } = trpc.accounting.parsedInvoiceList.useQuery({});
 
   // Mutations
-  const delOut = trpc.accounting.invoiceDelete.useMutation({ onSuccess: () => utils.accounting.invoiceList.invalidate() });
-  const delInc = trpc.accounting.incomingInvoiceDelete.useMutation({ onSuccess: () => utils.accounting.incomingInvoiceList.invalidate() });
-  const delRec = trpc.accounting.receiptDelete.useMutation({ onSuccess: () => utils.accounting.receiptList.invalidate() });
-  const delDN = trpc.accounting.deliveryNoteDelete.useMutation({ onSuccess: () => { utils.accounting.deliveryNoteList.invalidate(); utils.accounting.finishedGoodsList.invalidate(); } });
+  const onErr = (e: any) => toast.error(e.message);
+  const delOut = trpc.accounting.invoiceDelete.useMutation({ onSuccess: () => utils.accounting.invoiceList.invalidate(), onError: onErr });
+  const delInc = trpc.accounting.incomingInvoiceDelete.useMutation({ onSuccess: () => utils.accounting.incomingInvoiceList.invalidate(), onError: onErr });
+  const delRec = trpc.accounting.receiptDelete.useMutation({ onSuccess: () => utils.accounting.receiptList.invalidate(), onError: onErr });
+  const dnChanged = () => {
+    utils.accounting.deliveryNoteList.invalidate(); utils.accounting.finishedGoodsList.invalidate();
+    utils.customers.orderList.invalidate(); utils.ops.dealFlow.invalidate(); utils.ops.dealList.invalidate(); utils.storage.materialList.invalidate();
+  };
+  const delDN = trpc.accounting.deliveryNoteDelete.useMutation({ onSuccess: () => { dnChanged(); toast.success("Испратницата е избришана"); }, onError: onErr });
+  // откажана испратница: бројот останува, робата се враќа на залиха, испорачаното се враќа на нарачката
+  const cancelDN = trpc.accounting.deliveryNoteCancel.useMutation({ onSuccess: () => { dnChanged(); toast.success("Испратницата е откажана — робата е вратена на залиха"); }, onError: onErr });
   const createParsed = trpc.accounting.parsedInvoiceCreate.useMutation({ onSuccess: () => utils.accounting.parsedInvoiceList.invalidate() });
 
   // Detail dialog
@@ -146,6 +174,7 @@ export default function Accounting(props: { embedTab?: string } = {}) {
   const [detailType, setDetailType] = useState<"" | "out" | "inc">("");
   const [selId, setSelId] = useState<number | null>(null);
   useEffect(() => {
+    if (redirect) return; // врската е за другата страница — таму се отвора
     const id = Number(params.get("open"));
     const inId = Number(params.get("openIn")); // влезна фактура (од главната книга)
     const qq = params.get("q");
@@ -407,7 +436,7 @@ export default function Accounting(props: { embedTab?: string } = {}) {
       setDnForm({ dnNumber: "", customerId: "", orderId: "", issueDate: "", deliveryDate: "", totalItems: 0, notes: "" });
       setDnItems([]);
       if (r?.backorders?.length) {
-        toast.message(`Backorder: ${r.backorders.map((b: any) => `${b.description} (${b.remaining})`).join(", ")}`);
+        toast.message(`Останува за испорака: ${r.backorders.map((b: any) => `${b.description} (${b.remaining})`).join(", ")}`);
       }
     },
   });
@@ -452,6 +481,8 @@ export default function Accounting(props: { embedTab?: string } = {}) {
     if (dnDialog && nextDeliveryNoteNum && !dnForm.dnNumber) {
       setDnForm(prev => ({ ...prev, dnNumber: nextDeliveryNoteNum }));
     }
+    // датумот на издавање е денес, освен ако корисникот го смени
+    if (dnDialog && !dnForm.issueDate) setDnForm(prev => ({ ...prev, issueDate: prev.issueDate || todayIso() }));
   }, [dnDialog, nextDeliveryNoteNum]);
 
   // Делумна испорака: пополнни ставки од остатокот на нарачката
@@ -473,12 +504,16 @@ export default function Accounting(props: { embedTab?: string } = {}) {
   return (
     <div className="space-y-6">
       {/* Header */}
-      {!embedTab && (
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+      {/* вградено (на пр. „Испратници“): само копчето за нов документ, без наслов и извештаи */}
+      <div className={embedTab ? "flex justify-end" : "flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4"}>
+        {!embedTab && (
         <div>
-          <h2 className="text-2xl font-bold text-gray-800">Фактури и документи</h2>
-          <p className="text-gray-500 mt-1">Излезни и влезни фактури, испратници и е-фактури · банка, благајна, ДДВ и главна книга се во <button className="text-primary hover:underline" onClick={() => navigate("/finansii")}>Финансии</button></p>
+          <h2 className="text-2xl font-bold text-gray-800">{section === "purchase" ? "Влезни фактури" : "Фактури"}</h2>
+          {section === "purchase"
+            ? <p className="text-gray-500 mt-1">Фактури од добавувачи — рачно, од PDF или од е-пошта · плаќањата, ДДВ и главна книга се во <button className="text-primary hover:underline" onClick={() => navigate("/finansii")}>Финансии</button></p>
+            : <p className="text-gray-500 mt-1">Фактури, про-фактури, книжни одобренија, испратници, поврати и е-фактури · банка, благајна, ДДВ и главна книга се во <button className="text-primary hover:underline" onClick={() => navigate("/finansii")}>Финансии</button></p>}
         </div>
+        )}
         <div className="flex gap-2 flex-wrap">
           {tab === "outgoing" && (
             <Dialog open={outDialog} onOpenChange={(open) => {
@@ -828,43 +863,43 @@ export default function Accounting(props: { embedTab?: string } = {}) {
           )}
           {tab === "receipts" && (
             <Dialog open={recDialog} onOpenChange={setRecDialog}>
-              <DialogTrigger asChild><Button><Plus className="h-4 w-4 mr-2" />Нов приемник</Button></DialogTrigger>
+              <DialogTrigger asChild><Button><Plus className="h-4 w-4 mr-2" />Нова приемница</Button></DialogTrigger>
               <DialogContent className="max-w-lg max-h-[90vh] overflow-y-auto">
-                <DialogHeader><DialogTitle>Нов приемник</DialogTitle></DialogHeader>
+                <DialogHeader><DialogTitle>Нова приемница</DialogTitle></DialogHeader>
                 <form onSubmit={(e) => { e.preventDefault(); createRec.mutate({ ...recForm, supplierId: recForm.supplierId ? parseInt(recForm.supplierId) : undefined, receiptDate: recForm.receiptDate } as any); }} className="space-y-3">
                   <div className="grid grid-cols-2 gap-3">
                     <div className="space-y-2"><Label>Број *</Label><Input value={recForm.receiptNumber} onChange={(e) => setRecForm({ ...recForm, receiptNumber: e.target.value })} required /></div>
                     <div className="space-y-2"><Label>Добавувач</Label><Select value={recForm.supplierId} onValueChange={(v) => setRecForm({ ...recForm, supplierId: v })}><SelectTrigger><SelectValue placeholder="Избери" /></SelectTrigger><SelectContent>{suppliers?.map((s: any) => <SelectItem key={s.id} value={s.id.toString()}>{s.name}</SelectItem>)}</SelectContent></Select></div>
                   </div>
                   <div className="space-y-2"><Label>Датум *</Label><DateInput value={recForm.receiptDate} onChange={(e) => setRecForm({ ...recForm, receiptDate: e.target.value })} required /></div>
-                  <Button type="submit" className="w-full" disabled={createRec.isPending}>{createRec.isPending ? "Зачувување..." : "Креирај приемник"}</Button>
+                  <Button type="submit" className="w-full" disabled={createRec.isPending}>{createRec.isPending ? "Зачувување..." : "Креирај приемница"}</Button>
                 </form>
               </DialogContent>
             </Dialog>
           )}
           {tab === "delivery" && (
             <Dialog open={dnDialog} onOpenChange={setDnDialog}>
-              <DialogTrigger asChild><Button><Plus className="h-4 w-4 mr-2" />Нов испратник</Button></DialogTrigger>
+              <DialogTrigger asChild><Button><Plus className="h-4 w-4 mr-2" />Нова испратница</Button></DialogTrigger>
               <DialogContent className="max-w-lg max-h-[90vh] overflow-y-auto">
-                <DialogHeader><DialogTitle>Нов испратник</DialogTitle></DialogHeader>
+                <DialogHeader><DialogTitle>Нова испратница</DialogTitle></DialogHeader>
                 <form onSubmit={(e) => { e.preventDefault(); createDN.mutate({ ...dnForm, customerId: parseInt(dnForm.customerId), orderId: dnForm.orderId ? parseInt(dnForm.orderId) : undefined, issueDate: dnForm.issueDate, deliveryDate: dnForm.deliveryDate || undefined, items: dnItems.map(it => ({ description: it.description, quantity: it.quantity, unit: it.unit, productId: it.productId, materialId: it.materialId, orderItemId: (it as any).orderItemId, itemType: it.itemType, weightKg: ((it.weightPerUnit ?? 0) * (Number(it.quantity) || 0)).toFixed(3) })) } as any); }} className="space-y-3">
                   <div className="grid grid-cols-2 gap-3">
                     <div className="space-y-2"><Label>Број *</Label><Input value={dnForm.dnNumber} onChange={(e) => setDnForm({ ...dnForm, dnNumber: e.target.value })} required /></div>
                     <div className="space-y-2"><Label>Клиент *</Label><Select value={dnForm.customerId} onValueChange={(v) => setDnForm({ ...dnForm, customerId: v })}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent>{customers?.map((c: any) => <SelectItem key={c.id} value={c.id.toString()}>{c.name}</SelectItem>)}</SelectContent></Select></div>
                   </div>
                   <div className="space-y-2">
-                    <Label>Нарачка (делумна испорака / backorder)</Label>
+                    <Label>Нарачка (може и делумна испорака)</Label>
                     <Select value={dnForm.orderId || "__none"} onValueChange={(v) => setDnForm({ ...dnForm, orderId: v === "__none" ? "" : v })}>
                       <SelectTrigger><SelectValue placeholder="Опционално — пополни остаток" /></SelectTrigger>
                       <SelectContent>
                         <SelectItem value="__none">— без нарачка —</SelectItem>
                         {(openOrders ?? []).filter((o: any) => o.status !== "cancelled" && o.status !== "delivered").map((o: any) => (
-                          <SelectItem key={o.id} value={String(o.id)}>{o.orderNumber} · {o.status}</SelectItem>
+                          <SelectItem key={o.id} value={String(o.id)}>{o.orderNumber} · {ORDER_STATUS_MK[o.status] ?? o.status}</SelectItem>
                         ))}
                       </SelectContent>
                     </Select>
                     {openOrderDetail?.backorderItems?.length ? (
-                      <p className="text-xs text-muted-foreground">Остаток за испорака: {openOrderDetail.backorderItems.length} ставки. Намали количина за делумна DN; непреченото останува backorder.</p>
+                      <p className="text-xs text-muted-foreground">Остаток за испорака: {openOrderDetail.backorderItems.length} ставки. За делумна испорака намалете ја количината — неиспорачаното останува за следна испратница.</p>
                     ) : null}
                   </div>
                   <div className="grid grid-cols-2 gap-3">
@@ -904,11 +939,12 @@ export default function Accounting(props: { embedTab?: string } = {}) {
                       </div>
                     )}
                   </div>
-                  <Button type="submit" className="w-full" disabled={createDN.isPending}>{createDN.isPending ? "Зачувување..." : "Креирај испратник"}</Button>
+                  <Button type="submit" className="w-full" disabled={createDN.isPending}>{createDN.isPending ? "Зачувување..." : "Креирај испратница"}</Button>
                 </form>
               </DialogContent>
             </Dialog>
           )}
+          {!embedTab && (
           <Dialog open={reportDialog} onOpenChange={setReportDialog}>
             <Button variant="outline" asChild><a href="/izvestai"><BarChart3 className="h-4 w-4 mr-2" />Сите извештаи</a></Button>
             <DialogTrigger asChild><Button variant="outline"><Calculator className="h-4 w-4 mr-2" />Извештај за сметководител</Button></DialogTrigger>
@@ -1034,10 +1070,10 @@ export default function Accounting(props: { embedTab?: string } = {}) {
               </div>
             </DialogContent>
           </Dialog>
+          )}
         </div>
       </div>
 
-      )}
       {/* Search */}
       <div className="relative">
         <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-gray-400" />
@@ -1047,15 +1083,16 @@ export default function Accounting(props: { embedTab?: string } = {}) {
       {/* Tabs */}
       {!embedTab && (<>
       <div className="flex flex-wrap gap-1 border-b border-gray-200">
-        {[
-          { key: "outgoing", label: "Излезни фактури", icon: ArrowUpRight },
+        {(section === "purchase" ? [
           { key: "incoming", label: "Влезни фактури", icon: ArrowDownLeft },
+          { key: "parsed", label: "Од PDF", icon: FileUp },
+          { key: "email", label: "Од е-пошта", icon: Upload },
+        ] : [
+          { key: "outgoing", label: "Излезни фактури", icon: ArrowUpRight },
           { key: "delivery", label: "Испратници", icon: Truck },
           { key: "returns", label: "Поврати", icon: RotateCcw },
           { key: "einvoice", label: "УЈП е-фактури", icon: FileText },
-          { key: "parsed", label: "Влезни од PDF", icon: FileUp },
-          { key: "email", label: "Влезни од е-пошта", icon: Upload },
-        ].map(t => {
+        ]).map(t => {
           const Icon = t.icon;
           return (
             <button key={t.key} onClick={() => setTab(t.key)} className={`flex items-center gap-1 px-4 py-2 text-sm font-medium border-b-2 transition-colors ${tab === t.key ? "border-primary text-primary" : "border-transparent text-gray-500 hover:text-gray-700"}`}>
@@ -1203,7 +1240,9 @@ export default function Accounting(props: { embedTab?: string } = {}) {
                               <ArrowRight className="h-3.5 w-3.5 mr-1" />{isDraftNo(dn.invoice.number) ? "нацрт фактура" : dn.invoice.number}</Button>
                           : dn.status !== "cancelled" && <Button size="sm" variant="outline" className="text-primary border-primary/40" disabled={dnToInvoice.isPending} title="Фактура за испорачаното со оваа испратница (делумно фактурирање)"
                               onClick={() => dnToInvoice.mutate({ deliveryNoteId: dn.id })}><ReceiptText className="h-3.5 w-3.5 mr-1" />Фактура</Button>}
-                        <Button size="sm" variant="outline" onClick={async () => { const full = await utils.accounting.deliveryNoteById.fetch({ id: dn.id }); printDeliveryNote(full, companySettings); }}><Download className="h-3.5 w-3.5 mr-1" />Печати</Button><Button size="sm" variant="outline" title="Вградени материјали / атести" onClick={async () => { const full = await utils.accounting.deliveryNoteById.fetch({ id: dn.id }); setCertDn(full); }}><ShieldCheck className="h-3.5 w-3.5" /></Button><Button size="sm" variant="ghost" className="text-red-500" onClick={() => { if (confirm("Дали сте сигурни?")) delDN.mutate({ id: dn.id }); }}><Trash2 className="h-3.5 w-3.5" /></Button></div></TableCell>
+                        <Button size="sm" variant="outline" onClick={async () => { const full = await utils.accounting.deliveryNoteById.fetch({ id: dn.id }); printDeliveryNote(full, companySettings); }}><Download className="h-3.5 w-3.5 mr-1" />Печати</Button><Button size="sm" variant="outline" title="Вградени материјали / атести" onClick={async () => { const full = await utils.accounting.deliveryNoteById.fetch({ id: dn.id }); setCertDn(full); }}><ShieldCheck className="h-3.5 w-3.5" /></Button>{dn.status !== "cancelled" && !dn.invoice && <Button size="sm" variant="ghost" className="text-gray-600 px-2" title="Откажи: робата се враќа на залиха, испорачаното се враќа на нарачката (бројот останува)" disabled={cancelDN.isPending}
+                          onClick={() => { if (confirm(`Да се откаже испратницата ${dn.dnNumber}?\nГотовите производи и материјалот се враќаат на залиха, а испорачаното се враќа на нарачката. Бројот останува.`)) cancelDN.mutate({ id: dn.id }); }}>Откажи</Button>}
+                        <Button size="sm" variant="ghost" className="text-red-500" title="Избриши (само администратор)" onClick={() => { if (confirm(`Да се избрише испратницата ${dn.dnNumber}?${dn.status !== "cancelled" ? "\nРобата се враќа на залиха, а испорачаното на нарачката." : ""}`)) delDN.mutate({ id: dn.id }); }}><Trash2 className="h-3.5 w-3.5" /></Button></div></TableCell>
                     </TableRow>
                   ))}
               </TableBody>

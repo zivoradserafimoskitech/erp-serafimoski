@@ -16,8 +16,9 @@ import { toast } from "sonner";
 import { ShieldAlert, Wrench, Plus, CheckCircle2, Trash2, History, Gauge, ClipboardCheck } from "lucide-react";
 import OeeTab from "@/components/mfg/OeeTab";
 import QualitySystemTab from "@/components/mfg/QualitySystemTab";
+import { todayIso } from "@/lib/utils";
 
-const today = () => new Date().toISOString().slice(0, 10);
+const today = () => todayIso();
 const fmtDate = (d?: string | null) => (d ? `${d.slice(8, 10)}.${d.slice(5, 7)}.${d.slice(0, 4)}` : "—");
 const fmt = (n: number) => n.toLocaleString("mk-MK", { maximumFractionDigits: 2 });
 
@@ -221,7 +222,7 @@ export default function Quality() {
         <TabsList className="bg-primary/10">
           <TabsTrigger value="quality"><ShieldAlert className="h-4 w-4 mr-1.5" />Квалитет</TabsTrigger>
           <TabsTrigger value="maintenance"><Wrench className="h-4 w-4 mr-1.5" />Одржување{due?.dueSoon ? <Badge className="ml-1.5 bg-red-500 text-white text-[10px] px-1.5">{due.dueSoon}</Badge> : null}</TabsTrigger>
-          <TabsTrigger value="oee"><Gauge className="h-4 w-4 mr-1.5" />Застои и OEE</TabsTrigger>
+          <TabsTrigger value="oee"><Gauge className="h-4 w-4 mr-1.5" />Застои и ефикасност</TabsTrigger>
           <TabsTrigger value="iso"><ClipboardCheck className="h-4 w-4 mr-1.5" />ISO: мерења, инструменти, добавувачи{calDue ? <Badge className="ml-1.5 bg-red-500 text-white text-[10px] px-1.5">{calDue}</Badge> : null}</TabsTrigger>
         </TabsList>
         <TabsContent value="quality" className="mt-4"><QualityTab /></TabsContent>

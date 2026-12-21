@@ -61,7 +61,9 @@ const queryClient: QueryClient = new QueryClient({
   mutationCache: new MutationCache({
     // секое зачувување (налог, уплата, фактура...) ги освежува сите модули -- добивка, тек, табла, главна книга
     onSuccess: () => { queryClient.invalidateQueries(); },
-    onError: (error) => {
+    onError: (error, _vars, _ctx, mutation) => {
+      // мутација со своја порака за грешка (toast или порака во формата) — без втора, иста порака
+      if (mutation?.options?.onError) { console.error("[mutation error]", error); return; }
       toast.error("Зачувувањето не успеа", { description: humanizeError(error) });
       console.error("[mutation error]", error);
     },

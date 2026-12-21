@@ -23,7 +23,7 @@ export default function DeliveryNotes() {
     <div className="space-y-4">
       <PageHeader
         title="Испратници"
-        description="Испорака кон клиенти — создавање, печат и атести. Фактурите се во"
+        description="Испорака кон клиенти — создавање, печат, атести и откажување (робата се враќа на залиха)."
         icon={<Truck className="h-6 w-6 text-primary" />}
         actions={
           <Link to="/smetkovodstvo" className="text-sm text-primary hover:underline">

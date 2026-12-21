@@ -20,7 +20,7 @@ import {
 } from "@db/schema";
 import { sendInvoice, checkInvoiceStatus, lookupCompany, generateUJPXml, getActiveCertificates, storeCertificate, type UJPInvoicePayload } from "./ujp-service";
 import { logAudit } from "./audit-helper";
-import { mkToday, assertChronology, assertTotals, deductFinishedGoods, orderHasDeliveryNote, proformaForInvoice, invoicesForProformas, reserveDraftId } from "./invoice-flow";
+import { mkToday, assertChronology, assertTotals, orderHasDeliveryNote, proformaForInvoice, invoicesForProformas, reserveDraftId } from "./invoice-flow";
 
 /** ДДВ на влезна фактура мора да одговара на стапката; при обратно оданочување добавувачот не пресметува ДДВ. */
 function checkIncomingVat(inv: { subtotal?: string; vatRate?: string; vatAmount?: string; reverseCharge?: boolean }, items?: { totalPrice: string; vatRate?: string }[]) {
@@ -68,6 +68,51 @@ async function assertOrderOfCustomer(orderId: number | null | undefined, custome
   const o = (await getPool().query(`SELECT order_number, customer_id FROM orders WHERE id = $1`, [orderId])).rows[0];
   if (!o) throw new TRPCError({ code: "BAD_REQUEST", message: "Нарачката не постои" });
   if (Number(o.customer_id) !== Number(customerId)) throw new TRPCError({ code: "BAD_REQUEST", message: `Нарачката ${o.order_number} е на друг клиент` });
+}
+
+/** Откажана фактура без испратница: производите што излегле со неа се враќаат на залиха, испорачаното по нарачка се враќа. */
+async function undoInvoiceStock(invoiceId: number) {
+  const inv = (await getPool().query(`SELECT id, invoice_number, order_id, stock_moved FROM invoices WHERE id = $1`, [invoiceId])).rows[0];
+  if (!inv?.stock_moved) return;
+  const { reverseSaleStock } = await import("./sales-stock");
+  const items = (await getPool().query(`SELECT description, quantity, product_id, order_item_id FROM document_items
+    WHERE document_id = $1 AND document_type = 'invoice' AND item_type = 'product' AND product_id IS NOT NULL ORDER BY id`, [invoiceId])).rows;
+  await reverseSaleStock(items.map((i: any) => ({
+    description: i.description, quantity: Number(i.quantity) || 0, itemType: "product", productId: Number(i.product_id),
+    orderItemId: i.order_item_id ? Number(i.order_item_id) : null,
+  })), { docType: "invoice", docId: invoiceId, number: String(inv.invoice_number) }, inv.order_id ? Number(inv.order_id) : null);
+  await getPool().query(`UPDATE invoices SET stock_moved = false WHERE id = $1`, [invoiceId]);
+}
+
+/** Фактурирана испратница не се откажува ниту брише додека фактурата не е откажана (фактурата би останала без основа). */
+async function assertDnNotInvoiced(dn: any) {
+  const inv = (await getPool().query(`SELECT invoice_number, status FROM invoices WHERE delivery_note_id = $1 AND status <> 'cancelled' ORDER BY id LIMIT 1`, [dn.id])).rows[0];
+  if (inv) throw new TRPCError({ code: "BAD_REQUEST", message: `Испратницата ${dn.dn_number} е фактурирана (${inv.status === "draft" ? "нацрт" : "фактура"} ${inv.invoice_number}). Прво откажете ја фактурата.` });
+}
+
+/** Враќање на испратница: готовите производи и материјалот на залиха, испорачаното по нарачка и статусот на нарачката. */
+async function undoDeliveryNote(dn: any) {
+  await assertDnNotInvoiced(dn);
+  const { reverseSaleStock, materialMovesOf } = await import("./sales-stock");
+  const doc = { docType: "delivery_note" as const, docId: Number(dn.id), number: String(dn.dn_number) };
+  // излезот на материјал е книжен во главната книга — во заклучен период не се менува
+  for (const m of await materialMovesOf(doc)) await assertOpen(m.created_at, `Испратница ${dn.dn_number}`);
+  const items = (await getPool().query(`SELECT description, quantity, item_type, product_id, material_id, order_item_id FROM document_items
+    WHERE document_id = $1 AND document_type = 'delivery_note' ORDER BY id`, [dn.id])).rows;
+  // испратница од налог за цела нарачка: производот од налогот излегол без да е ставка — се враќа во истиот ред
+  for (const m of (Array.isArray(dn.fg_moves) ? dn.fg_moves : []) as { fgId: number; productId: number; qty: number }[]) {
+    const upd = await getPool().query(`UPDATE finished_goods_stock SET quantity = quantity + $2, updated_at = now() WHERE id = $1`, [m.fgId, Number(m.qty).toFixed(3)]);
+    if (!upd.rowCount) {
+      const { restockFg } = await import("./fg-stock-helper");
+      await restockFg(Number(m.productId), Number(m.qty), { notes: `Вратено: ${dn.dn_number}` });
+    }
+  }
+  if (dn.fg_moves) await getPool().query(`UPDATE delivery_notes SET fg_moves = NULL WHERE id = $1`, [dn.id]);
+  await reverseSaleStock(items.map((i: any) => ({
+    description: i.description, quantity: Number(i.quantity) || 0, itemType: i.item_type,
+    productId: i.product_id ? Number(i.product_id) : null, materialId: i.material_id ? Number(i.material_id) : null,
+    orderItemId: i.order_item_id ? Number(i.order_item_id) : null,
+  })), doc, dn.order_id ? Number(dn.order_id) : null, { matchByProduct: true });
 }
 
 export const accountingRouter = createRouter({
@@ -321,6 +366,8 @@ export const accountingRouter = createRouter({
       const updateData: any = { ...data };
       if (data.dueDate) updateData.dueDate = new Date(data.dueDate);
       await db.update(invoices).set(updateData).where(eq(invoices.id, id));
+      // откажана фактура што ги изнела производите од залиха (без испратница) → назад на залиха и на нарачката
+      if (data.status === "cancelled") await undoInvoiceStock(id);
       // Платено/делумно се изведува од уплатите; рачно „Платена“ останува (на пр. компензација)
       if (data.status && data.status !== "paid") await refreshPaymentStatus("invoice", id);
       const cur: any = (await db.select().from(invoices).where(eq(invoices.id, id)))[0];
@@ -418,9 +465,18 @@ export const accountingRouter = createRouter({
         if (!(Math.abs(Number(inv.totalAmount)) > 0)) throw new TRPCError({ code: "BAD_REQUEST", message: `${label} ${inv.invoiceNumber} е на нула` });
         assertTotals(inv, items);
       }
-      // готовите производи излегуваат од залиха со издавањето, освен ако нарачката веќе има испратница
+      // готовите производи излегуваат од залиха со издавањето, освен ако нарачката веќе има испратница;
+      // испорачаното се запишува и на нарачката, за подоцнежна испратница да не ги одземе уште еднаш
       const movesStock = inv.invoiceType === "standard" && !inv.deliveryNoteId && !(await orderHasDeliveryNote(inv.orderId));
-      if (movesStock) await deductFinishedGoods(items as any, false);
+      const { linkOrderItems, checkSaleStock, applySaleStock, refreshOrderDeliveryStatus } = await import("./sales-stock");
+      const saleLines = movesStock ? items.filter((i: any) => i.itemType === "product" && i.productId).map((i: any) => ({
+        itemId: Number(i.id), description: String(i.description), quantity: Number(i.quantity) || 0, itemType: "product",
+        productId: Number(i.productId), orderItemId: null as number | null,
+      })) : [];
+      if (saleLines.length) {
+        await linkOrderItems(saleLines, inv.orderId);
+        await checkSaleStock(saleLines, inv.orderId);
+      }
       // Нацрт без број: го добива следниот број по ред за годината на датумот на издавање.
       // Ако двајца издаваат истовремено, вториот добива дупликат (UNIQUE) → нов обид со следниот број.
       const assign = !!kind && isDraftNumber(inv.invoiceNumber);
@@ -437,7 +493,12 @@ export const accountingRouter = createRouter({
           throw e;
         }
       }
-      if (movesStock) await deductFinishedGoods(items as any, true);
+      if (saleLines.length) {
+        await applySaleStock(saleLines, { docType: "invoice", docId: inv.id, number });
+        for (const l of saleLines) if (l.orderItemId) await getPool().query(`UPDATE document_items SET order_item_id = $1 WHERE id = $2`, [l.orderItemId, l.itemId]);
+        await getPool().query(`UPDATE invoices SET stock_moved = true WHERE id = $1`, [inv.id]);
+        await refreshOrderDeliveryStatus(inv.orderId);
+      }
       await refreshPaymentStatus("invoice", inv.id);
       await logAudit({ action: "CONFIRM", entityType: "invoice", entityId: inv.id, description: `Издадена ${inv.invoiceType === "proforma" ? "про-фактура" : inv.invoiceType === "credit_note" ? "книжно одобрување" : "фактура"} ${number} (${dmy(date)})${assign ? ` — нацрт ${inv.invoiceNumber}` : ""}` });
       return { success: true, invoiceNumber: number };
@@ -809,6 +870,15 @@ export const accountingRouter = createRouter({
     .mutation(async ({ input }) => {
       const db = getDb();
       const { id, ...data } = input;
+      const rc: any = (await db.select().from(receipts).where(eq(receipts.id, id)))[0];
+      if (!rc) throw new TRPCError({ code: "NOT_FOUND", message: "Приемницата не постои" });
+      // статусот го менува потврдувањето (тогаш влегува залихата); потврдена не се враќа и не се откажува
+      if (data.status && data.status !== rc.status) {
+        if (data.status === "confirmed") throw new TRPCError({ code: "BAD_REQUEST", message: `Приемницата ${rc.receiptNumber} се потврдува со „Потврди“ — тогаш влегува залихата` });
+        if (rc.status === "confirmed") throw new TRPCError({ code: "BAD_REQUEST", message: `Приемницата ${rc.receiptNumber} е потврдена — залихата е веќе зголемена. За грешка направете корекција на залихата.` });
+      }
+      if (rc.status === "confirmed" && (data.transportCost !== undefined || data.customsCost !== undefined || data.otherCost !== undefined))
+        throw new TRPCError({ code: "BAD_REQUEST", message: `Приемницата ${rc.receiptNumber} е потврдена — трошоците (превоз, царина) не се менуваат` });
       await db.update(receipts).set(data).where(eq(receipts.id, id));
       return { success: true };
     }),
@@ -934,7 +1004,8 @@ export const accountingRouter = createRouter({
       dnNumber: z.string().min(1),
       customerId: z.number(),
       orderId: z.number().optional(),
-      status: z.enum(["draft", "issued", "delivered", "cancelled"]).default("draft"),
+      // робата излегува од магацин при креирање, па испратницата е веднаш „Издадена“ (нема нацрт)
+      status: z.enum(["issued", "delivered"]).default("issued"),
       issueDate: z.string(),
       deliveryDate: z.string().optional(),
       totalItems: z.number().default(0),
@@ -954,41 +1025,33 @@ export const accountingRouter = createRouter({
       })).optional(),
     }))
     .mutation(async ({ input }) => {
+      const db = getDb();
+      const { items, ...data } = input;
+      const { linkOrderItems, checkSaleStock, applySaleStock, refreshOrderDeliveryStatus } = await import("./sales-stock");
+      const { remainingToDeliver } = await import("./fg-stock-helper");
+      const bad = (message: string) => new TRPCError({ code: "BAD_REQUEST", message });
+      if (data.orderId) {
+        const o = (await getPool().query(`SELECT customer_id, status, order_number FROM orders WHERE id = $1`, [data.orderId])).rows[0];
+        if (!o) throw bad("Нарачката не постои");
+        if (o.status === "cancelled") throw bad(`Нарачката ${o.order_number} е откажана`);
+        if (Number(o.customer_id) !== Number(data.customerId)) throw bad(`Нарачката ${o.order_number} е на друг клиент`);
+      }
+      if ((await getPool().query(`SELECT 1 FROM delivery_notes WHERE dn_number = $1`, [data.dnNumber])).rows.length)
+        throw bad(`Бројот ${data.dnNumber} веќе постои — земете го следниот предложен број`);
+      if (!(items ?? []).some((i) => (parseFloat(i.quantity) || 0) > 0)) throw bad("Испратницата нема ставки — додадете барем една со количина");
+
+      // Проверка пред да се запише било што: остаток по нарачка, готови производи и материјал на залиха
+      const lines = (items ?? []).map((i) => ({ ...i, quantity: parseFloat(i.quantity) || 0, orderItemId: i.orderItemId ?? null }));
+      await linkOrderItems(lines, data.orderId);
+      await checkSaleStock(lines, data.orderId);
       {
         const { bumpDocCounter } = await import("./counters-helper");
         await bumpDocCounter("deliveryNote", input.dnNumber).catch(() => {});
       }
-      const db = getDb();
-      const { items, ...data } = input;
-      const { deductFg, applyDeliveryToOrderItem, remainingToDeliver } = await import("./fg-stock-helper");
-
-      // Валидација: FG залиха + остаток на нарачка
-      if (items) {
-        for (const item of items) {
-          const qty = parseFloat(item.quantity) || 0;
-          if (qty <= 0) continue;
-          if (item.orderItemId) {
-            const row = (await getPool().query(
-              `SELECT quantity, COALESCE(delivered_qty,0) AS delivered_qty FROM order_items WHERE id = $1 AND ($2::int IS NULL OR order_id = $2)`,
-              [item.orderItemId, data.orderId ?? null],
-            )).rows[0];
-            if (!row) throw new Error(`Ставка од нарачка #${item.orderItemId} не постои`);
-            const rem = remainingToDeliver(Number(row.quantity), Number(row.delivered_qty));
-            if (qty - rem > 0.0005) throw new Error(`„${item.description}“: бараш ${qty}, остануваат ${rem} (backorder)`);
-          }
-          if (item.itemType === "product" && item.productId) {
-            const { physicalFgQty, ensureFgStockRow } = await import("./fg-stock-helper");
-            await ensureFgStockRow(item.productId);
-            const totalStock = await physicalFgQty(item.productId);
-            if (totalStock < qty) {
-              throw new Error(`Нема доволно FG залиха за „${item.description}“ (на залиха: ${totalStock.toFixed(3)}, потребно: ${qty.toFixed(3)}). Заведи производство во ГЛ-ПРОД или намали ја количината.`);
-            }
-          }
-        }
-      }
 
       const result = await db.insert(deliveryNotes).values({
         ...data,
+        totalItems: (items ?? []).length, // бројот на ставки се брои, не се внесува
         issueDate: new Date(data.issueDate),
         deliveryDate: data.deliveryDate ? new Date(data.deliveryDate) : null,
         orderId: data.orderId ?? null,
@@ -996,83 +1059,55 @@ export const accountingRouter = createRouter({
       const insertId = Number(result[0].insertId);
       const backorders: { orderItemId?: number; description: string; remaining: number }[] = [];
       if (items && items.length > 0) {
-        await db.insert(documentItems).values(items.map(i => ({
+        await db.insert(documentItems).values(items.map((i, k) => ({
           description: i.description, quantity: i.quantity, unit: i.unit, unitPrice: i.unitPrice,
-          totalPrice: i.totalPrice, notes: i.notes, productId: i.productId, materialId: i.materialId, orderItemId: i.orderItemId,
+          totalPrice: i.totalPrice, notes: i.notes, productId: i.productId, materialId: i.materialId, orderItemId: lines[k].orderItemId ?? undefined,
           weightKg: i.weightKg, itemType: i.itemType, documentId: insertId, documentType: "delivery_note" as const,
         })));
-
-        for (const item of items) {
-          const qty = parseFloat(item.quantity) || 0;
-          if (qty <= 0) continue;
-          if (item.itemType === "product" && item.productId) {
-            await deductFg(item.productId, qty);
-          }
-          if (item.orderItemId) {
-            const { backorder } = await applyDeliveryToOrderItem(item.orderItemId, qty);
-            if (backorder > 0.0005) backorders.push({ orderItemId: item.orderItemId, description: item.description, remaining: backorder });
-          } else if (data.orderId && item.productId) {
-            // legacy match by product_id
-            const oi = (await getPool().query(
-              `SELECT id FROM order_items WHERE order_id = $1 AND product_id = $2
-               AND (quantity::numeric - COALESCE(delivered_qty,0)) > 0.0005 ORDER BY id LIMIT 1`,
-              [data.orderId, item.productId],
-            )).rows[0];
-            if (oi) {
-              const { backorder } = await applyDeliveryToOrderItem(oi.id, qty);
-              if (backorder > 0.0005) backorders.push({ orderItemId: oi.id, description: item.description, remaining: backorder });
-            }
-          }
+        // готови производи и материјал излегуваат од залиха, испорачаното се запишува на нарачката
+        await applySaleStock(lines, { docType: "delivery_note", docId: insertId, number: data.dnNumber });
+        for (const l of lines) {
+          if (!l.orderItemId) continue;
+          const r = (await getPool().query(`SELECT quantity, COALESCE(delivered_qty,0) AS d FROM order_items WHERE id = $1`, [l.orderItemId])).rows[0];
+          const rem = r ? remainingToDeliver(Number(r.quantity), Number(r.d)) : 0;
+          if (rem > 0.0005 && !backorders.some((b) => b.orderItemId === l.orderItemId)) backorders.push({ orderItemId: l.orderItemId, description: l.description, remaining: rem });
         }
       }
-
-      // Ако нарачката е целосно испорачана — статусот delivered
-      if (data.orderId) {
-        const open = (await getPool().query(
-          `SELECT COUNT(*)::int AS n FROM order_items WHERE order_id = $1
-           AND (quantity::numeric - COALESCE(delivered_qty,0)) > 0.0005`, [data.orderId])).rows[0]?.n ?? 0;
-        if (Number(open) === 0) {
-          await getPool().query(`UPDATE orders SET status = 'delivered', updated_at = now() WHERE id = $1 AND status <> 'cancelled'`, [data.orderId]);
-        }
-      }
+      // целосно испорачана нарачка → „Испорачана“
+      await refreshOrderDeliveryStatus(data.orderId);
 
       await logAudit({ action: "CREATE", entityType: "delivery_note", entityId: insertId, description: `Креирана испратница ${data.dnNumber}` }).catch(() => {});
       return { success: true, id: insertId, backorders };
     }),
 
+  /**
+   * Откажување испратница: готовите производи и материјалот се враќаат на залиха, испорачаното по нарачка се враќа.
+   * Бројот останува (без празнина). Фактурирана испратница прво бара откажана фактура.
+   */
+  deliveryNoteCancel: publicQuery
+    .input(z.object({ id: z.number() }))
+    .mutation(async ({ input }) => {
+      const dn = (await getPool().query(`SELECT * FROM delivery_notes WHERE id = $1`, [input.id])).rows[0];
+      if (!dn) throw new TRPCError({ code: "NOT_FOUND", message: "Испратницата не постои" });
+      if (dn.status === "cancelled") throw new TRPCError({ code: "BAD_REQUEST", message: `Испратницата ${dn.dn_number} е веќе откажана` });
+      await undoDeliveryNote(dn);
+      await getPool().query(`UPDATE delivery_notes SET status = 'cancelled' WHERE id = $1`, [input.id]);
+      await logAudit({ action: "UPDATE", entityType: "delivery_note", entityId: input.id, description: `Откажана испратница ${dn.dn_number} — робата е вратена на залиха` }).catch(() => {});
+      return { success: true };
+    }),
+
   deliveryNoteDelete: publicQuery
     .input(z.object({ id: z.number() }))
     .mutation(async ({ input }) => {
-      const db = getDb();
-      // Врати ја залихата за готови производи од избришаната испратница
-      const items = await db.select().from(documentItems).where(and(eq(documentItems.documentId, input.id), eq(documentItems.documentType, "delivery_note")));
-      for (const item of items) {
-        if (item.itemType === "product" && item.productId) {
-          const qty = parseFloat(String(item.quantity)) || 0;
-          if (qty <= 0) continue;
-          const stockEntries = await db.select().from(finishedGoodsStock)
-            .where(eq(finishedGoodsStock.productId, item.productId))
-            .orderBy(finishedGoodsStock.id);
-          if (stockEntries.length > 0) {
-            const entry = stockEntries[stockEntries.length - 1];
-            await db.update(finishedGoodsStock)
-              .set({ quantity: (parseFloat(String(entry.quantity)) + qty).toFixed(3), updatedAt: new Date() } as any)
-              .where(eq(finishedGoodsStock.id, entry.id));
-          } else {
-            const allWh = await db.select().from(warehouses);
-            const fgWh = allWh.find((w: any) => w.code === "GL-PROD") || allWh.find((w: any) => w.type === "finished_goods");
-            if (fgWh) {
-              await db.insert(finishedGoodsStock).values({
-                productId: item.productId, warehouseId: fgWh.id,
-                quantity: qty.toFixed(3), unitCost: "0",
-                notes: `Вратено од избришана испратница`,
-              } as any);
-            }
-          }
-        }
-      }
-      await db.delete(documentItems).where(and(eq(documentItems.documentId, input.id), eq(documentItems.documentType, "delivery_note")));
-      await db.delete(deliveryNotes).where(eq(deliveryNotes.id, input.id));
+      const dn = (await getPool().query(`SELECT * FROM delivery_notes WHERE id = $1`, [input.id])).rows[0];
+      if (!dn) return { success: true };
+      // откажана испратница веќе ја вратила робата; инаку се враќа сега
+      if (dn.status !== "cancelled") await undoDeliveryNote(dn);
+      else await assertDnNotInvoiced(dn);
+      await getPool().query(`DELETE FROM dn_certificates WHERE delivery_note_id = $1`, [input.id]);
+      await getPool().query(`DELETE FROM document_items WHERE document_id = $1 AND document_type = 'delivery_note'`, [input.id]);
+      await getPool().query(`DELETE FROM delivery_notes WHERE id = $1`, [input.id]);
+      await logAudit({ action: "DELETE", entityType: "delivery_note", entityId: input.id, description: `Избришана испратница ${dn.dn_number}` }).catch(() => {});
       return { success: true };
     }),
 
@@ -1683,7 +1718,7 @@ export const accountingRouter = createRouter({
         if (subtotal - leftBase > 0.005) throw new TRPCError({ code: "BAD_REQUEST", message: `Книжното (${subtotal.toFixed(2)}) го надминува остатокот од фактурата ${orig.invoice_number} (${leftBase.toFixed(2)})` });
       }
       const number = await getNextDocNumber("salesReturn").catch(async () => {
-        const y = new Date().getFullYear();
+        const y = Number(mkToday().slice(0, 4));
         return `ВР-001/${y}`;
       });
 

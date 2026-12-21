@@ -23,6 +23,13 @@ const dxfSettingsSchema = z.object({
 });
 const kvq = async (sql: string, params: any[] = []) => (await getPool().query(sql, params)).rows as any[];
 
+/** Прифатена или претворена понуда → потенцијалната продажба е добиена. */
+async function markOpportunityWon(quotationId: number) {
+  const { getPool } = await import("./queries/connection");
+  await getPool().query(`UPDATE crm_opportunities SET stage = 'won', probability = 100, updated_at = now()
+    WHERE stage <> 'won' AND (quotation_id = $1 OR id = (SELECT opportunity_id FROM quotations WHERE id = $1))`, [quotationId]).catch(() => {});
+}
+
 export const quotationRouter = createRouter({
   // ===== SERVICES =====
   serviceList: publicQuery
@@ -72,9 +79,8 @@ export const quotationRouter = createRouter({
   serviceDelete: publicQuery
     .input(z.object({ id: z.number() }))
     .mutation(async ({ input }) => {
-      const db = getDb();
-      await db.delete(services).where(eq(services.id, input.id));
-      return { success: true };
+      const { deleteOrDeactivate, LINKS } = await import("./delete-guard");
+      return deleteOrDeactivate("services", input.id, LINKS.service, "Услугата");
     }),
 
   // ===== PRODUCTS =====
@@ -133,9 +139,8 @@ export const quotationRouter = createRouter({
   productDelete: publicQuery
     .input(z.object({ id: z.number() }))
     .mutation(async ({ input }) => {
-      const db = getDb();
-      await db.delete(products).where(eq(products.id, input.id));
-      return { success: true };
+      const { deleteOrDeactivate, LINKS } = await import("./delete-guard");
+      return deleteOrDeactivate("products", input.id, LINKS.product, "Производот");
     }),
 
   // ===== MATERIALS FOR QUOTE =====
@@ -460,7 +465,8 @@ export const quotationRouter = createRouter({
     .input(z.object({
       quoteNumber: z.string().min(1),
       customerId: z.number(),
-      status: z.enum(["draft", "sent", "accepted", "rejected", "expired", "converted"]).default("draft"),
+      // „претворена“ се добива само со претворање во нарачка, не при внес
+      status: z.enum(["draft", "sent", "accepted", "rejected", "expired"]).default("draft"),
       subtotal: z.string().default("0"),
       costAmount: z.string().default("0"),
       marginAmount: z.string().default("0"),
@@ -564,6 +570,12 @@ export const quotationRouter = createRouter({
     .mutation(async ({ input }) => {
       const db = getDb();
       const { id, items, ...data } = input;
+      const before = (await db.select().from(quotations).where(eq(quotations.id, id)))[0];
+      if (!before) throw new Error("Понудата не постои");
+      // претворена понуда е основа на нарачката — измените одат во нарачката; „Претворена“ се добива само со претворање
+      const onlyNotes = !items && Object.keys(data).every((k) => k === "notes" || k === "salesperson" || (k === "status" && data.status === before.status));
+      if (before.status === "converted" && !onlyNotes) throw new Error(`Понудата ${before.quoteNumber} е претворена во нарачка и не се менува — измените направете ги во нарачката`);
+      if (data.status === "converted" && before.status !== "converted") throw new Error("Понудата станува „Претворена“ само со копчето „Претвори во нарачка“");
       const updateData: any = { ...data };
       if (data.validUntil) updateData.validUntil = new Date(data.validUntil);
 
@@ -595,7 +607,8 @@ export const quotationRouter = createRouter({
         }
       }
       await db.update(quotations).set(updateData).where(eq(quotations.id, id));
-      await logAudit({ action: "UPDATE", entityType: "quotation", entityId: id, description: `Изменета понуда` });
+      if (data.status === "accepted" && before.status !== "accepted") await markOpportunityWon(id);
+      await logAudit({ action: "UPDATE", entityType: "quotation", entityId: id, description: `Изменета понуда ${before.quoteNumber}` });
       return { success: true };
     }),
 
@@ -603,8 +616,19 @@ export const quotationRouter = createRouter({
     .input(z.object({ id: z.number() }))
     .mutation(async ({ input }) => {
       const db = getDb();
+      const { assertNoLinks } = await import("./delete-guard");
+      await assertNoLinks("Понудата", input.id, [
+        { label: "нарачки", sql: `SELECT 1 FROM orders WHERE quote_id = $1` },
+        { label: "фактури и про-фактури", sql: `SELECT 1 FROM invoices WHERE quotation_id = $1` },
+        { label: "работни налози", sql: `SELECT 1 FROM work_orders WHERE quotation_id = $1` },
+      ], "Означете ја како одбиена или истечена наместо да ја бришете.");
+      const { getPool } = await import("./queries/connection");
+      // потенцијалната продажба и активностите остануваат, само без врска со избришаната понуда
+      await getPool().query(`UPDATE crm_opportunities SET quotation_id = NULL WHERE quotation_id = $1`, [input.id]).catch(() => {});
+      await getPool().query(`UPDATE crm_activities SET quotation_id = NULL WHERE quotation_id = $1`, [input.id]).catch(() => {});
       await db.delete(quotationItems).where(eq(quotationItems.quotationId, input.id));
       await db.delete(quotations).where(eq(quotations.id, input.id));
+      await logAudit({ action: "DELETE", entityType: "quotation", entityId: input.id, description: `Избришана понуда #${input.id}` }).catch(() => {});
       return { success: true };
     }),
 
@@ -618,7 +642,8 @@ export const quotationRouter = createRouter({
       const costTotal = items.reduce((s: any, i: any) => s + parseFloat(i.totalCost), 0);
       const margin = subtotal - costTotal;
       const marginPct = costTotal > 0 ? (margin / costTotal) * 100 : 0;
-      const vat = subtotal * 0.18; // default
+      const head = (await db.select().from(quotations).where(eq(quotations.id, input.id)))[0];
+      const vat = subtotal * (parseFloat(String(head?.vatRate ?? "18")) || 0) / 100; // стапката на понудата (0 за извоз)
       await db.update(quotations).set({
         subtotal: subtotal.toFixed(2),
         costAmount: costTotal.toFixed(2),
@@ -634,16 +659,29 @@ export const quotationRouter = createRouter({
   quotationConvert: publicQuery
     .input(z.object({
       quotationId: z.number(),
-      orderNumber: z.string().min(1),
+      /** празно → следниот број по ред (НАР-…) */
+      orderNumber: z.string().trim().max(50).optional(),
     }))
     .mutation(async ({ input }) => {
       const db = getDb();
-      const { quotationId, orderNumber } = input;
+      const { quotationId } = input;
+      const { getPool } = await import("./queries/connection");
 
       const q = await db.select().from(quotations).where(eq(quotations.id, quotationId));
       if (!q[0]) throw new Error("Понудата не постои");
-      if (q[0].status === "converted") throw new Error("Понудата е веќе претворена");
+      if (q[0].status === "converted") throw new Error("Понудата е веќе претворена во нарачка");
 
+      const { getNextDocNumber, bumpDocCounter } = await import("./counters-helper");
+      const typed = input.orderNumber?.trim();
+      if (typed && (await getPool().query(`SELECT 1 FROM orders WHERE order_number = $1`, [typed])).rows.length)
+        throw new Error(`Бројот на нарачка ${typed} веќе постои — оставете го празно за следниот број по ред`);
+      // понудата се „зема“ пред нарачката: двоен клик или двајца корисници не прават две нарачки
+      const claim = await getPool().query(`UPDATE quotations SET status = 'converted', updated_at = now() WHERE id = $1 AND status <> 'converted'`, [quotationId]);
+      if (!claim.rowCount) throw new Error("Понудата е веќе претворена во нарачка");
+      const orderNumber = typed || await getNextDocNumber("order");
+      if (typed) await bumpDocCounter("order", typed).catch(() => {});
+      let createdOrderId: number | null = null;
+      try {
       const items = await db.select().from(quotationItems).where(eq(quotationItems.quotationId, quotationId)).orderBy(quotationItems.sortOrder);
 
       // deliveryDate се остава празно — рокот на важност на понудата не е датум на испорака
@@ -653,7 +691,8 @@ export const quotationRouter = createRouter({
         quoteId: quotationId,
         status: "confirmed",
         priority: "normal",
-        totalAmount: q[0].totalAmount,
+        // износот на нарачката е без ДДВ, како збирот на ставките (и кај рачно внесена нарачка)
+        totalAmount: q[0].subtotal,
         costAmount: q[0].costAmount,
         marginAmount: q[0].marginAmount,
         marginPercent: q[0].marginPercent,
@@ -662,6 +701,7 @@ export const quotationRouter = createRouter({
         notes: q[0].notes ? `Конвертирано од понуда ${q[0].quoteNumber}. ${q[0].notes}` : `Конвертирано од понуда ${q[0].quoteNumber}`,
       } as any);
       const orderId = Number(orderResult[0].insertId);
+      createdOrderId = orderId;
 
       if (items.length > 0) {
         await db.insert(orderItems).values(items.map((i: any) => ({
@@ -683,11 +723,21 @@ export const quotationRouter = createRouter({
       }
 
       const { reserveOrderItems } = await import("./fg-stock-helper");
-      // Не-strict: дозволи backorder ако нема доволно FG при конверзија
+      // резервација без блокирање: што нема на залиха чека производство
       const res = await reserveOrderItems(orderId, { strict: false });
 
       await db.update(quotations).set({ status: "converted", convertedOrderId: orderId }).where(eq(quotations.id, quotationId));
+      await markOpportunityWon(quotationId);
       await logAudit({ action: "CONVERT", entityType: "quotation", entityId: quotationId, description: `Конвертирана понуда ${q[0].quoteNumber} во нарачка ${orderNumber}` });
-      return { success: true, orderId, warnings: res.warnings };
+      return { success: true, orderId, orderNumber, warnings: res.warnings };
+      } catch (e) {
+        // нарачката не е направена до крај → се брише, а понудата се враќа како што била
+        if (createdOrderId) {
+          await getPool().query(`DELETE FROM order_items WHERE order_id = $1`, [createdOrderId]).catch(() => {});
+          await getPool().query(`DELETE FROM orders WHERE id = $1`, [createdOrderId]).catch(() => {});
+        }
+        await getPool().query(`UPDATE quotations SET status = $2, converted_order_id = NULL WHERE id = $1`, [quotationId, q[0].status]);
+        throw e;
+      }
     }),
 });

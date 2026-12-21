@@ -76,7 +76,7 @@ export async function ensureFgStockRow(productId: number): Promise<{ created: bo
   return {
     created: true,
     warehouseId: Number(wh.id),
-    warning: `„${prod.name}“: немаше FG залиха — создаден е ред со 0. Резервација/испорака ќе биде backorder додека не се заведе производство.`,
+    warning: `„${prod.name}“: нема готови производи на залиха — нарачката чека производство.`,
   };
 }
 
@@ -104,9 +104,10 @@ export async function availableFgQty(productId: number, excludeOrderId?: number)
   const reserved = await openReservedFg(productId, excludeOrderId);
   const available = availableFg(phys, reserved);
   const warnings: string[] = [];
+  const name = (await q(`SELECT name FROM products WHERE id = $1`, [productId]))[0]?.name ?? `Производ #${productId}`;
   if (ensured.warning) warnings.push(ensured.warning);
-  if (phys <= 0.0005) warnings.push(`Производ #${productId}: физичка FG залиха е 0 — сè ќе оди како backorder до производство/прием во ГЛ-ПРОД`);
-  else if (available < 0) warnings.push(`Производ #${productId}: презакажано (достапно ${available})`);
+  else if (phys <= 0.0005) warnings.push(`„${name}“: нема готови производи на залиха — чека производство`);
+  else if (available < 0) warnings.push(`„${name}“: резервирано е повеќе отколку што има на залиха (слободно ${available})`);
   return { available, physical: phys, warning: warnings.length ? warnings.join("; ") : undefined };
 }
 
@@ -116,8 +117,9 @@ export async function deductFg(productId: number, qty: number): Promise<void> {
   await ensureFgStockRow(productId);
   const phys = await physicalFgQty(productId);
   if (phys + 0.0005 < qty) {
+    const name = (await q(`SELECT name FROM products WHERE id = $1`, [productId]))[0]?.name ?? `#${productId}`;
     throw new Error(
-      `Нема доволно FG залиха за производ #${productId} (има ${phys}, потребно ${qty}). Заведи производство во ГЛ-ПРОД или намали ја количината.`,
+      `Нема доволно готови производи „${name}“ на залиха (има ${phys}, потребно ${qty}). Прво заведете го производството или намалете ја количината.`,
     );
   }
   const entries = await q(
@@ -176,13 +178,13 @@ export async function reserveOrderItems(orderId: number, opts: { strict: boolean
     if (warning) warnings.push(warning);
     if (opts.strict && need > avail + 0.0005) {
       throw new Error(
-        `Нема доволно залиха за резервација на „${it.description}“ (физичка FG ${physical}, достапно ${avail}, потребно ${need}). ` +
-          `Заведи готови производи во ГЛ-ПРОД или остави ја нарачката како pending (soft резервација / backorder).`,
+        `Нема доволно готови производи за „${it.description}“: на залиха ${physical}, слободно ${avail}, потребно ${need}. ` +
+          `Потврдете ја нарачката кога ќе има залиха, или оставете ја „На чекање“ — тогаш чека производство.`,
       );
     }
     const take = Math.min(need, Math.max(0, avail));
     if (take + 0.0005 < need) {
-      warnings.push(`„${it.description}“: резервирано ${take} од ${need} (backorder ${Math.round((need - take) * 1000) / 1000})`);
+      warnings.push(`„${it.description}“: резервирано ${take} од ${need}, останатото (${Math.round((need - take) * 1000) / 1000}) чека производство`);
     }
     await q(`UPDATE order_items SET reserved_qty = $1 WHERE id = $2`, [f3(take), it.id]);
     reserved += take;

@@ -134,8 +134,10 @@ export default function Customers() {
     setCustomerDialog(true);
   };
 
+  // клиент со документи се деактивира наместо да се избрише (историјата останува)
   const custDelete = trpc.customers.customerDelete.useMutation({
-    onSuccess: () => utils.customers.customerList.invalidate(),
+    onSuccess: (r: any) => { utils.customers.customerList.invalidate(); if (r?.deactivated) toast.info(r.message); else toast.success("Клиентот е избришан"); },
+    onError: (e) => toast.error(e.message),
   });
 
   const orderCreate = trpc.customers.orderCreate.useMutation({
@@ -151,20 +153,24 @@ export default function Customers() {
     onError: (e) => toast.error(e.message),
   });
 
-  const chainWO = trpc.production.orderFromChain.useMutation({ onSuccess: (d) => { toast.success(`Креиран работен налог ${d.woNumber}`); utils.customers.orderList.invalidate(); } });
+  const chainWO = trpc.production.orderFromChain.useMutation({ onSuccess: (d) => { toast.success(`Креиран работен налог ${d.woNumber}`); utils.customers.orderList.invalidate(); }, onError: (e) => toast.error(e.message) });
   const orderUpdate = trpc.customers.orderUpdate.useMutation({
-    onSuccess: () => {
+    onSuccess: (r: any) => {
       utils.customers.orderList.invalidate();
       utils.customers.orderById.invalidate();
       utils.dashboard.stats.invalidate();
+      if (r?.warnings?.length) toast.warning(r.warnings.join(" · "));
     },
+    onError: (e) => toast.error(e.message),
   });
 
   const orderDelete = trpc.customers.orderDelete.useMutation({
     onSuccess: () => {
       utils.customers.orderList.invalidate();
       utils.dashboard.stats.invalidate();
+      toast.success("Нарачката е избришана");
     },
+    onError: (e) => toast.error(e.message),
   });
 
   const handleCustSubmit = (e: React.FormEvent) => {
@@ -503,7 +509,7 @@ export default function Customers() {
                             </Select>
                           </TableCell>
                           <TableCell><Badge className={pr.className}>{pr.label}</Badge></TableCell>
-                          <TableCell className="font-medium">{o.totalAmount} ден.</TableCell>
+                          <TableCell className="font-medium whitespace-nowrap">{Number(o.totalAmount || 0).toLocaleString("mk-MK", { maximumFractionDigits: 2 })} {o.currency && o.currency !== "MKD" ? o.currency : "ден."}</TableCell>
                           <TableCell className="text-gray-500">{formatDate(o.deliveryDate)}</TableCell>
                           <TableCell>{o.status === "confirmed" ? <Button size="sm" variant="outline" onClick={() => chainWO.mutate({ orderId: o.id })} disabled={chainWO.isPending}>→ Налог</Button> : o.status === "in_production" ? <span className="text-xs text-primary">во налог</span> : <span className="text-xs text-gray-400">потврди прво</span>}</TableCell>
                           <TableCell>
@@ -540,7 +546,7 @@ export default function Customers() {
                 <div><span className="text-gray-500">Компанија:</span> {orderDetail.customer?.company || "-"}</div>
                 <div><span className="text-gray-500">Статус:</span> <Badge className={orderStatusConfig[orderDetail.status]?.className}>{orderStatusConfig[orderDetail.status]?.label}</Badge></div>
                 <div><span className="text-gray-500">Приоритет:</span> <Badge className={priorityConfig[orderDetail.priority]?.className}>{priorityConfig[orderDetail.priority]?.label}</Badge></div>
-                <div><span className="text-gray-500">Вкупно:</span> <span className="font-semibold">{orderDetail.totalAmount} ден.</span></div>
+                <div><span className="text-gray-500">Вкупно (без ДДВ):</span> <span className="font-semibold">{Number(orderDetail.totalAmount || 0).toLocaleString("mk-MK", { maximumFractionDigits: 2 })} {(orderDetail as any).currency && (orderDetail as any).currency !== "MKD" ? (orderDetail as any).currency : "ден."}</span></div>
                 <div><span className="text-gray-500">Испорака:</span> {formatDate(orderDetail.deliveryDate)}</div>
               </div>
 

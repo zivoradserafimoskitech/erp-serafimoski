@@ -81,7 +81,15 @@ export default function App() {
         path="/smetkovodstvo"
         element={
           <Layout>
-            <Accounting />
+            <Accounting section="sales" />
+          </Layout>
+        }
+      />
+      <Route
+        path="/vlezni-fakturi"
+        element={
+          <Layout>
+            <Accounting section="purchase" />
           </Layout>
         }
       />

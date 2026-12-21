@@ -9,10 +9,12 @@ import { toMkd, round2 } from "@contracts/finance";
 import { autoSchedule, addDays, spreadHours, pickMachine } from "@contracts/schedule";
 import { logAudit } from "./audit-helper";
 import { isDraftNumber } from "./invoice-numbering";
+import { mkToday } from "./today";
+import { paidByDoc } from "./payment-status";
 
 const q = async (text: string, params: any[] = []) => (await getPool().query(text, params)).rows as any[];
 const dateStr = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
-const todayIso = () => new Date().toISOString().slice(0, 10);
+const todayIso = () => mkToday();
 
 async function nextNumber(table: string, column: string, prefix: string, date: string) {
   const y = date.slice(0, 4);
@@ -30,49 +32,65 @@ async function nextNumber(table: string, column: string, prefix: string, date: s
 type StageStatus = "done" | "current" | "todo" | "skipped";
 interface Stage { key: string; label: string; status: StageStatus; detail: string; href?: string; action?: string; actionLabel?: string; refId?: number }
 
-/** Групно ги пресметува чекорите за повеќе понуди (без N+1 прашања). */
-async function computeFlows(quoteIds: number[]) {
-  if (!quoteIds.length) return [];
-  const quotes = await q(`SELECT qt.*, c.name AS customer, c.company FROM quotations qt LEFT JOIN customers c ON c.id = qt.customer_id WHERE qt.id = ANY($1)`, [quoteIds]);
+/**
+ * Групно ги пресметува чекорите за повеќе зделки (без N+1 прашања): понуди, и нарачки внесени без понуда
+ * (кај нив понудата, про-фактурата и авансот се прескокнати).
+ */
+async function computeFlows(quoteIds: number[], orderOnlyIds: number[] = []) {
+  if (!quoteIds.length && !orderOnlyIds.length) return [];
+  const quotes = quoteIds.length ? await q(`SELECT qt.*, c.name AS customer, c.company FROM quotations qt LEFT JOIN customers c ON c.id = qt.customer_id WHERE qt.id = ANY($1)`, [quoteIds]) : [];
+  // нарачка без понуда → „зделка“ со иста форма (износот е без ДДВ, во денари)
+  if (orderOnlyIds.length) {
+    for (const o of await q(`SELECT o.id, o.order_number, o.total_amount, o.created_at, c.name AS customer, c.company FROM orders o
+        LEFT JOIN customers c ON c.id = o.customer_id WHERE o.id = ANY($1)`, [orderOnlyIds])) {
+      quotes.push({ id: null, orderOnly: true, quote_number: o.order_number, customer: o.customer, company: o.company, total_amount: o.total_amount,
+        currency: "MKD", status: "converted", converted_order_id: o.id, payment_schedule: null, created_at: o.created_at });
+    }
+  }
   const orderIds = quotes.map(x => x.converted_order_id).filter(Boolean);
-  const [proformas, wos, dns, invs, allocs, cash, orders] = await Promise.all([
+  const [proformas, wos, dns, invs, paid, orders] = await Promise.all([
     q(`SELECT id, invoice_number, quotation_id, total_amount, currency FROM invoices WHERE invoice_type = 'proforma' AND status <> 'cancelled' AND quotation_id = ANY($1)`, [quoteIds]),
     q(`SELECT id, wo_number, status, order_id, quotation_id FROM work_orders WHERE status <> 'cancelled' AND (quotation_id = ANY($1) OR order_id = ANY($2))`, [quoteIds, orderIds]),
     orderIds.length ? q(`SELECT id, dn_number, order_id FROM delivery_notes WHERE status <> 'cancelled' AND order_id = ANY($1)`, [orderIds]) : Promise.resolve([]),
     q(`SELECT id, invoice_number, order_id, quotation_id, proforma_id, total_amount, currency, status FROM invoices WHERE invoice_type = 'standard' AND status NOT IN ('cancelled')
       AND (order_id = ANY($1) OR quotation_id = ANY($2) OR proforma_id IN (SELECT id FROM invoices WHERE invoice_type = 'proforma' AND quotation_id = ANY($2)))`, [orderIds, quoteIds]),
-    q(`SELECT doc_id, SUM(amount) s FROM payment_allocations WHERE doc_type = 'invoice' GROUP BY doc_id`),
-    q(`SELECT invoice_id, SUM(amount) s FROM cash_transactions WHERE invoice_id IS NOT NULL AND direction = 'in' GROUP BY invoice_id`),
+    // платено по документ: банка, благајна, книжно одобрување, компензација и распределен аванс — во валутата на документот
+    paidByDoc(),
     orderIds.length ? q(`SELECT id, order_number, status FROM orders WHERE id = ANY($1)`, [orderIds]) : Promise.resolve([]),
   ]);
-  const paidOf = (invId: number) =>
-    Number(allocs.find(a => Number(a.doc_id) === Number(invId))?.s ?? 0) + Number(cash.find(c => Number(c.invoice_id) === Number(invId))?.s ?? 0);
+  const paidOf = (invId: number) => paid.get(`invoice:${invId}`) ?? 0;
   const { parseSchedule, advancePercent } = await import("@contracts/payment-terms");
   const fmt = (n: number, cur: string) => `${n.toLocaleString("mk-MK", { maximumFractionDigits: 2 })} ${cur === "MKD" ? "ден" : cur}`;
 
   return quotes.map(qt => {
+    // нарачка без понуда нема ид на понуда: -1 за да не се „поврзе“ со документи што немаат понуда
+    const qid = qt.id ? Number(qt.id) : -1;
     const cur = qt.currency || "MKD";
     const total = Number(qt.total_amount);
     const order = orders.find(o => Number(o.id) === Number(qt.converted_order_id));
-    const pf = proformas.filter(p => Number(p.quotation_id) === Number(qt.id));
-    const myWos = wos.filter(w => Number(w.quotation_id) === Number(qt.id) || (order && Number(w.order_id) === Number(order.id)));
+    const pf = proformas.filter(p => Number(p.quotation_id) === qid);
+    const myWos = wos.filter(w => Number(w.quotation_id) === qid || (order && Number(w.order_id) === Number(order.id)));
     const myDns = order ? dns.filter(d => Number(d.order_id) === Number(order.id)) : [];
     // фактури за зделката: од нарачката, од понудата или направени од нејзината про-фактура; нацртот уште не е фактура
-    const allInv = invs.filter(i => (order && Number(i.order_id) === Number(order.id)) || Number(i.quotation_id) === Number(qt.id) || pf.some(p => Number(p.id) === Number(i.proforma_id)));
+    const allInv = invs.filter(i => (order && Number(i.order_id) === Number(order.id)) || Number(i.quotation_id) === qid || pf.some(p => Number(p.id) === Number(i.proforma_id)));
     const myInv = allInv.filter(i => i.status !== "draft");
     const draftInv = allInv.filter(i => i.status === "draft");
     const sched = parseSchedule(qt.payment_schedule);
     const advPct = sched ? advancePercent(sched) : 0;
     const advNeeded = Math.round(total * advPct) / 100;
     const advPaid = pf.reduce((a, p) => a + paidOf(p.id), 0);
+    // наплата во валутата на фактурите (авансот по про-фактура е веќе засметан во фактурите)
+    const invCur = String(myInv[0]?.currency || cur).toUpperCase();
     const invTotal = myInv.reduce((a, i) => a + Number(i.total_amount), 0);
-    const invPaid = myInv.reduce((a, i) => a + paidOf(i.id), 0) + advPaid;
+    const invPaid = myInv.reduce((a, i) => a + paidOf(i.id), 0);
+    const orderOnly = !!qt.orderOnly;
     const accepted = ["accepted", "converted"].includes(qt.status);
     const woDone = myWos.length > 0 && myWos.every(w => w.status === "completed");
     const firstWo = myWos[0];
 
     const st: Stage[] = [];
-    st.push({ key: "quote", label: "Понуда", status: accepted ? "done" : qt.status === "rejected" || qt.status === "expired" ? "skipped" : "current",
+    st.push(orderOnly ? { key: "quote", label: "Понуда", status: "skipped", detail: "нарачка внесена без понуда" }
+      : { key: "quote", label: "Понуда", status: accepted ? "done" : qt.status === "rejected" || qt.status === "expired" ? "skipped" : "current",
       detail: `${qt.quote_number} · ${fmt(total, cur)}`, href: `/ponudi?open=${qt.id}`, action: accepted ? undefined : "accept", actionLabel: "Прифатена од клиентот" });
     st.push({ key: "proforma", label: "Про-фактура", status: pf.length ? "done" : advPct > 0 ? "todo" : "skipped",
       detail: pf.length ? pf.map(p => p.invoice_number).join(", ") : advPct > 0 ? "потребна за авансот" : "не е потребна (без аванс)",
@@ -85,7 +103,7 @@ async function computeFlows(quoteIds: number[]) {
       detail: myWos.length ? myWos.map(w => `${w.wo_number}${w.status === "completed" ? " ✓" : ""}`).join(", ") : "нема работен налог",
       href: firstWo ? `/proizvodstvo?open=${firstWo.id}` : undefined, action: myWos.length ? undefined : "workorder", actionLabel: "Отвори работен налог", refId: firstWo?.id });
     st.push({ key: "delivery", label: "Испратница", status: myDns.length ? "done" : "todo", detail: myDns.length ? myDns.map(d => d.dn_number).join(", ") : woDone ? "производството е готово" : "по завршено производство",
-      href: myDns.length ? `/smetkovodstvo?q=${encodeURIComponent(myDns[0].dn_number)}` : undefined, action: !myDns.length && woDone ? "delivery" : undefined, actionLabel: "Направи испратница", refId: firstWo?.id });
+      href: myDns.length ? `/ispratnici?q=${encodeURIComponent(myDns[0].dn_number)}` : undefined, action: !myDns.length && woDone ? "delivery" : undefined, actionLabel: "Направи испратница", refId: firstWo?.id });
     const pfOpen = pf.find(p => !allInv.some(i => Number(i.proforma_id) === Number(p.id)));
     const draftNamed = draftInv.filter(i => !isDraftNumber(i.invoice_number)).map(i => i.invoice_number);
     st.push({ key: "invoice", label: "Фактура", status: myInv.length ? "done" : draftInv.length ? "current" : "todo",
@@ -97,15 +115,17 @@ async function computeFlows(quoteIds: number[]) {
       refId: draftInv.length ? draftInv[0].id : firstWo && order ? firstWo.id : pfOpen?.id });
     const paidDone = myInv.length > 0 && invPaid >= invTotal - 0.01;
     st.push({ key: "payment", label: "Наплата", status: paidDone ? "done" : "todo",
-      detail: myInv.length ? `${fmt(invPaid, cur)} од ${fmt(invTotal, cur)}` : "по фактура", action: myInv.length && !paidDone ? "payment" : undefined, actionLabel: "Евидентирај наплата", refId: myInv[0]?.id });
+      detail: myInv.length ? `${fmt(invPaid, invCur)} од ${fmt(invTotal, invCur)}` : "по фактура", action: myInv.length && !paidDone ? "payment" : undefined, actionLabel: "Евидентирај наплата", refId: myInv[0]?.id });
 
     // тековен чекор = првиот што не е завршен/прескокнат
     const cur_i = st.findIndex(x => x.status === "todo" || x.status === "current");
     if (cur_i >= 0) st[cur_i].status = "current";
     for (let i = cur_i + 1; cur_i >= 0 && i < st.length; i++) if (st[i].status === "current") st[i].status = "todo";
     return {
-      quotationId: qt.id, quoteNumber: qt.quote_number, customer: qt.company || qt.customer, total, currency: cur, createdAt: iso(qt.created_at),
-      orderId: order?.id ?? null, closed: cur_i < 0, currentStage: cur_i >= 0 ? st[cur_i].key : null, stages: st,
+      dealKey: orderOnly ? `o:${qt.converted_order_id}` : `q:${qt.id}`,
+      quotationId: orderOnly ? null : Number(qt.id) as number | null, quoteNumber: qt.quote_number as string, customer: (qt.company || qt.customer) as string | null,
+      total, currency: cur, createdAt: iso(qt.created_at),
+      orderId: order ? Number(order.id) : null, closed: cur_i < 0, currentStage: cur_i >= 0 ? st[cur_i].key : null, stages: st,
     };
   });
 }
@@ -156,15 +176,24 @@ export const opsRouter = createRouter({
     }),
 
   // ===================== ТЕК НА НАРАЧКА =====================
+  /** Тек на една зделка: по понуда, или по нарачка (нарачка од понуда → текот на понудата). */
   dealFlow: publicQuery
-    .input(z.object({ quotationId: z.number() }))
-    .query(async ({ input }) => (await computeFlows([input.quotationId]))[0] ?? null),
+    .input(z.object({ quotationId: z.number().optional(), orderId: z.number().optional() }))
+    .query(async ({ input }) => {
+      if (input.quotationId) return (await computeFlows([input.quotationId]))[0] ?? null;
+      if (!input.orderId) return null;
+      const qt = (await q(`SELECT id FROM quotations WHERE converted_order_id = $1 LIMIT 1`, [input.orderId]))[0];
+      return (await (qt ? computeFlows([Number(qt.id)]) : computeFlows([], [input.orderId])))[0] ?? null;
+    }),
 
   dealList: publicQuery
     .input(z.object({ includeClosed: z.boolean().default(false) }).optional())
     .query(async ({ input }) => {
       const ids = (await q(`SELECT id FROM quotations WHERE status NOT IN ('rejected', 'expired') ORDER BY created_at DESC LIMIT 300`)).map(r => Number(r.id));
-      const flows = await computeFlows(ids);
+      // и нарачките внесени без понуда
+      const orderOnly = (await q(`SELECT o.id FROM orders o WHERE o.status <> 'cancelled' AND o.quote_id IS NULL
+        AND NOT EXISTS (SELECT 1 FROM quotations qt WHERE qt.converted_order_id = o.id) ORDER BY o.created_at DESC LIMIT 300`)).map(r => Number(r.id));
+      const flows = await computeFlows(ids, orderOnly);
       const order = ["quote", "proforma", "advance", "order", "wo", "delivery", "invoice", "payment"];
       return flows.filter(f => input?.includeClosed || !f.closed)
         .sort((a, b) => b.createdAt.localeCompare(a.createdAt))

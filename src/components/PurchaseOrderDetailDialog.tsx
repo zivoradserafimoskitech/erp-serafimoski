@@ -79,6 +79,7 @@ export default function PurchaseOrderDetailDialog({ poId, open, onOpenChange }: 
             {po && ["draft", "sent"].includes(po.status) && <Button size="sm" variant="outline" className="text-emerald-700 border-emerald-200 hover:bg-emerald-50" onClick={() => setStatus("confirmed", "Добавувачот ја потврди нарачката")}><CheckCircle2 className="h-4 w-4 mr-1.5" />Потврдена</Button>}
             {po && !closed && po.status !== "partial" && <Button size="sm" variant="ghost" className="text-red-600 hover:bg-red-50" onClick={() => { if (confirm(`Да се откаже нарачката ${po.poNumber}?`)) setStatus("cancelled", "Нарачката е откажана"); }}><XCircle className="h-4 w-4 mr-1.5" />Откажи</Button>}
             {po?.status === "cancelled" && <Button size="sm" variant="outline" onClick={() => setStatus("draft", "Нарачката е вратена во нацрт")}>Врати во нацрт</Button>}
+            {po?.status === "partial" && <Button size="sm" variant="outline" title="Делумно примена нарачка што нема да биде доиспорачана" onClick={() => { if (confirm(`Да се затвори нарачката ${po.poNumber}? Остатокот нема да се чека.`)) upd.mutate({ id: po.id, status: "received" }, { onSuccess: () => toast.success("Нарачката е затворена") }); }}><PackageCheck className="h-4 w-4 mr-1.5" />Затвори</Button>}
           </div>
 
           <div className="flex-1 overflow-y-auto px-6 py-5 space-y-5">

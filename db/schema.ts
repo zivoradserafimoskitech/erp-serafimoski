@@ -958,7 +958,7 @@ export const deliveryNotes = pgTable("delivery_notes", {
   dnNumber: varchar("dn_number", { length: 50 }).notNull().unique(),
   customerId: bigint("customer_id", { mode: "number" }).notNull(),
   orderId: bigint("order_id", { mode: "number" }),
-  status: varchar("status", { length: 50 }).notNull().default("pending"),
+  status: varchar("status", { length: 50 }).notNull().default("issued"),
   issueDate: date("issue_date").notNull(),
   deliveryDate: date("delivery_date"),
   totalItems: integer("total_items").default(0).notNull(),

@@ -7,7 +7,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { toast } from "sonner";
 import { saveBlob } from "@/lib/xlsx";
-import { formatDateTime } from "@/lib/utils";
+import { formatDateTime, todayIso } from "@/lib/utils";
 import { Download, Upload, Layers, FileArchive } from "lucide-react";
 
 type SheetRow = { materialId: string; sheets: string; thicknessMm: string; widthMm: string; lengthMm: string; utilization: string; remW: string; remL: string; remQ: string };
@@ -42,7 +42,7 @@ export default function NestingTab() {
     if (!parts?.parts.length) return;
     const head = ["Дел", "Количина", "Материјал", "Дебелина mm", "Ширина mm", "Висина mm", "Цртеж", "Налог"];
     const body = parts.parts.map((p) => [p.part, p.quantity, p.material, p.thickness, p.widthMm ?? "", p.heightMm ?? "", p.drawing ?? "", p.workOrder]);
-    saveBlob(new Blob(["﻿" + [head, ...body].map((r) => r.map(csvCell).join(";")).join("\r\n")], { type: "text/csv;charset=utf-8" }), `nesting-delovi-${new Date().toISOString().slice(0, 10)}.csv`);
+    saveBlob(new Blob(["﻿" + [head, ...body].map((r) => r.map(csvCell).join(";")).join("\r\n")], { type: "text/csv;charset=utf-8" }), `nesting-delovi-${todayIso()}.csv`);
     const r = await log.mutateAsync({ workOrderIds: sel, parts: parts.parts });
     setJobId(r.id);
   };
@@ -55,7 +55,7 @@ export default function NestingTab() {
       const d = await utils.quotation.drawingGet.fetch({ id: p.drawingId });
       if (d) zip.file(`${p.workOrder.replace(/[^\wа-шА-Ш-]+/g, "_")}_${p.quantity}x_${d.fileName}`, d.dxf);
     }
-    saveBlob(await zip.generateAsync({ type: "blob", compression: "DEFLATE" }), `nesting-crtezi-${new Date().toISOString().slice(0, 10)}.zip`);
+    saveBlob(await zip.generateAsync({ type: "blob", compression: "DEFLATE" }), `nesting-crtezi-${todayIso()}.zip`);
   };
   /** Увоз на резултат од CSV: материјал(шифра);табли;дебелина;ширина;должина;искористеност;остаток_ширина;остаток_должина;остаток_број */
   const importCsv = async (f: File) => {

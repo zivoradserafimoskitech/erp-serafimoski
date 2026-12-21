@@ -1,7 +1,7 @@
 import { useState, useRef, useCallback, useEffect } from "react";
 import { DateInput } from "@/components/ui/date-input";
 import { useSearchParams, useNavigate } from "react-router";
-import { formatDate } from "@/lib/utils";
+import { formatDate, todayIso } from "@/lib/utils";
 import { trpc } from "@/providers/trpc";
 import { printReceipt } from "@/lib/print-documents";
 import { Button } from "@/components/ui/button";
@@ -302,7 +302,7 @@ export default function Receipts() {
     if (!full) return;
     setForm({
       receiptNumber: full.receiptNumber ?? "", supplierId: full.supplierId ? String(full.supplierId) : "", poId: full.poId ? String(full.poId) : "",
-      warehouseId: full.warehouseId ? String(full.warehouseId) : "", receiptDate: String(full.receiptDate ?? "").slice(0, 10) || new Date().toISOString().slice(0, 10),
+      warehouseId: full.warehouseId ? String(full.warehouseId) : "", receiptDate: String(full.receiptDate ?? "").slice(0, 10) || todayIso(),
       supplierDocNumber: full.supplierDocNumber ?? "", transportCost: String(full.transportCost ?? "0"), customsCost: String(full.customsCost ?? "0"),
       otherCost: String(full.otherCost ?? "0"), notes: full.notes ?? "",
     });

@@ -5,6 +5,7 @@ import { getDb } from "./queries/connection";
 import { fixedAssets, depreciationEntries, suppliers } from "@db/schema";
 import { depreciationSchedule, assetState } from "@contracts/depreciation";
 import { logAudit } from "./audit-helper";
+import { mkYear } from "./today";
 
 const toInput = (a: any) => ({
   acquisitionValue: Number(a.acquisitionValue ?? 0),
@@ -56,7 +57,7 @@ export const assetsRouter = createRouter({
     .input(z.object({ year: z.number().optional() }).optional())
     .query(async ({ input }) => {
       const db = getDb();
-      const year = input?.year ?? new Date().getFullYear();
+      const year = input?.year ?? mkYear();
       const rows = (await db.select().from(fixedAssets)) as any[];
       const active = rows.filter((a) => a.status === "active");
 
@@ -205,6 +206,11 @@ export const assetsRouter = createRouter({
     .input(z.object({ id: z.number() }))
     .mutation(async ({ input }) => {
       const db = getDb();
+      // пресметаната амортизација е книжена — средството се отпишува (продажба/расход), не се брише
+      const { assertNoLinks } = await import("./delete-guard");
+      await assertNoLinks("Средството", input.id, [
+        { label: "пресметки на амортизација", sql: `SELECT 1 FROM depreciation_entries WHERE asset_id = $1` },
+      ], "Отпишете го (продажба или расход) наместо да го бришете.");
       await db.delete(depreciationEntries).where(eq(depreciationEntries.assetId, input.id));
       await db.delete(fixedAssets).where(eq(fixedAssets.id, input.id));
       return { success: true };

@@ -12,6 +12,7 @@ import { getPool } from "./queries/connection";
 import { iso } from "./rates-helper";
 import { openDocs, manualPartnerBalances } from "./payment-status";
 import { nextStepFromTimeline } from "./crm-next-step";
+import { mkToday } from "./today";
 
 const q = async (text: string, params: any[] = []) => (await getPool().query(text, params)).rows as any[];
 const bad = (message: string) => new TRPCError({ code: "BAD_REQUEST", message });
@@ -106,6 +107,9 @@ export const crmRouter = createRouter({
   quotationLost: publicQuery
     .input(z.object({ quotationId: z.number(), reason: z.enum(Object.keys(LOST_REASONS) as [string, ...string[]]), note: z.string().max(1000).optional() }))
     .mutation(async ({ input }) => {
+      const cur = (await q(`SELECT status, quote_number FROM quotations WHERE id = $1`, [input.quotationId]))[0];
+      if (!cur) throw bad("Понудата не постои");
+      if (cur.status === "converted") throw bad(`Понудата ${cur.quote_number} е претворена во нарачка — ако клиентот се откажал, откажете ја нарачката`);
       await q(`UPDATE quotations SET status = 'rejected', lost_reason = $2, lost_note = $3, updated_at = now() WHERE id = $1`, [input.quotationId, input.reason, input.note ?? null]);
       await q(`UPDATE crm_opportunities SET stage = 'lost', lost_reason = $2, probability = 0, updated_at = now() WHERE quotation_id = $1`, [input.quotationId, input.reason]);
       return { success: true };
@@ -113,8 +117,22 @@ export const crmRouter = createRouter({
 
   /** Статистика: вредност во тек (пондерирана), добиени/изгубени, причини за губење (понуди + можности). */
   crmStats: publicQuery.input(z.object({ from: dateStr, to: dateStr })).query(async ({ input }) => {
-    const pipe = (await q(`SELECT stage, COUNT(*)::int AS n, COALESCE(SUM(value), 0) AS v, COALESCE(SUM(value * probability / 100.0), 0) AS w FROM crm_opportunities
-      WHERE stage NOT IN ('won','lost') GROUP BY stage`));
+    // вредноста во тек е во денари: можностите во евра/долари се претвораат по последниот курс
+    const { loadRates } = await import("./rates-helper");
+    const { toMkd } = await import("@contracts/finance");
+    const rate = await loadRates();
+    const today = mkToday();
+    const byStage = new Map<string, { stage: string; n: number; v: number; w: number }>();
+    let noRate = 0;
+    for (const o of await q(`SELECT stage, value, currency, probability FROM crm_opportunities WHERE stage NOT IN ('won','lost')`)) {
+      const s = byStage.get(o.stage) ?? { stage: o.stage, n: 0, v: 0, w: 0 };
+      s.n++;
+      const mkd = toMkd(Number(o.value) || 0, o.currency, today, rate);
+      if (mkd === null) noRate++;
+      else { s.v += mkd; s.w += mkd * (Number(o.probability) || 0) / 100; }
+      byStage.set(o.stage, s);
+    }
+    const pipe = [...byStage.values()];
     const quotes = (await q(`SELECT status, COUNT(*)::int AS n FROM quotations WHERE created_at::date BETWEEN $1 AND $2 GROUP BY status`, [input.from, input.to]));
     const lost = (await q(`SELECT reason, SUM(n)::int AS n FROM (
         SELECT lost_reason AS reason, COUNT(*) AS n FROM quotations WHERE lost_reason IS NOT NULL AND updated_at::date BETWEEN $1 AND $2 GROUP BY 1
@@ -124,7 +142,9 @@ export const crmRouter = createRouter({
     const won = quotes.filter((r) => ["accepted", "converted"].includes(r.status)).reduce((s, r) => s + r.n, 0);
     const lostN = quotes.filter((r) => r.status === "rejected").reduce((s, r) => s + r.n, 0);
     return {
-      pipeline: pipe.map((r) => ({ stage: r.stage, count: r.n, value: Number(r.v), weighted: Math.round(Number(r.w)) })),
+      pipeline: pipe.map((r) => ({ stage: r.stage, count: r.n, value: Math.round(r.v), weighted: Math.round(r.w) })),
+      /** можности во странска валута без внесен курс (не се во збирот) */
+      noRate,
       quotes: { total: quotes.reduce((s, r) => s + r.n, 0), won, lost: lostN, winRate: won + lostN ? won / (won + lostN) : null },
       lostReasons: lost.map((r) => ({ reason: r.reason, label: LOST_REASONS[r.reason] ?? r.reason, count: r.n })),
     };
@@ -210,10 +230,13 @@ export const crmRouter = createRouter({
       const sub = Number(opp.value) || 0;
       const vat = Math.round(sub * vatRate) / 100;
       const notes = [opp.notes, opp.title ? `Од потенцијална продажба: ${opp.title}` : null].filter(Boolean).join("\n") || null;
+      // рок на плаќање од условите на клиентот (Ценовници → услови), инаку 14 дена
+      const days = (await q(`SELECT payment_days FROM customers WHERE id = $1`, [customerId]))[0]?.payment_days;
+      const paymentTerms = days !== null && days !== undefined ? (Number(days) === 0 ? "авансно" : `${Number(days)} дена`) : "14 дена";
       const r = await q(
         `INSERT INTO quotations (quote_number, customer_id, status, subtotal, vat_rate, vat_amount, total_amount, currency, notes, payment_terms, created_by, salesperson, opportunity_id)
          VALUES ($1,$2,'draft',$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING id`,
-        [quoteNumber, customerId, sub.toFixed(2), vatRate, vat.toFixed(2), (sub + vat).toFixed(2), opp.currency || "MKD", notes, "14 дена", ctx?.actor?.id ?? null, opp.owner ?? actor(ctx), input.opportunityId],
+        [quoteNumber, customerId, sub.toFixed(2), vatRate, vat.toFixed(2), (sub + vat).toFixed(2), opp.currency || "MKD", notes, paymentTerms, ctx?.actor?.id ?? null, opp.owner ?? actor(ctx), input.opportunityId],
       );
       const id = Number(r[0].id);
       if (sub > 0) {
@@ -261,7 +284,7 @@ export const crmRouter = createRouter({
     const steps = [
       quote ? { kind: "quote" as const, id: Number(quote.id), number: quote.quote_number, status: quote.status, href: `/ponudi?open=${quote.id}` } : null,
       order ? { kind: "order" as const, id: Number(order.id), number: order.order_number, status: order.status, href: `/klienti?order=${order.id}` } : null,
-      ...dns.map((d: any) => ({ kind: "delivery" as const, id: Number(d.id), number: d.dn_number, status: d.status, href: `/ispratnici?open=${d.id}` })),
+      ...dns.map((d: any) => ({ kind: "delivery" as const, id: Number(d.id), number: d.dn_number, status: d.status, href: `/ispratnici?q=${encodeURIComponent(d.dn_number)}` })),
       ...invoices.map((i: any) => ({ kind: "invoice" as const, id: Number(i.id), number: i.invoice_number, status: i.status, href: `/smetkovodstvo?open=${i.id}`, invoiceType: i.invoice_type })),
     ].filter(Boolean);
     return {
@@ -324,7 +347,7 @@ export const crmRouter = createRouter({
     const c = (await q(`SELECT credit_limit FROM customers WHERE id = $1`, [input.customerId]))[0];
     const limit = c?.credit_limit === null || c?.credit_limit === undefined ? null : Number(c.credit_limit);
     const open = await customerOpenBalance(input.customerId);
-    const overdue = (await openDocs()).filter((d) => d.docType === "invoice" && d.partnerId === input.customerId && d.dueDate && d.dueDate < new Date().toISOString().slice(0, 10));
+    const overdue = (await openDocs()).filter((d) => d.docType === "invoice" && d.partnerId === input.customerId && d.dueDate && d.dueDate < mkToday());
     const overdueMkd = Math.round(overdue.reduce((s, d) => s + d.openMkd, 0) * 100) / 100;
     const after = Math.round((open + input.amount) * 100) / 100;
     const over = limit !== null && after > limit;

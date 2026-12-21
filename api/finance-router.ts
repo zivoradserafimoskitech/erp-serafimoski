@@ -15,6 +15,7 @@ import { loadRates, iso } from "./rates-helper";
 import { refreshPaymentStatus, openDocs, advanceAllocations, type OpenDoc } from "./payment-status";
 import { lockedUntil, isLocked, assertOpen, glAudit, fmtMk, setLockedUntil } from "./period-lock";
 import { buildBalanceSheet, buildIncomeStatement, buildVat04, type AccountBalance } from "@contracts/statements";
+import { mkToday } from "./today";
 
 const q = async (text: string, params: any[] = []) => (await getPool().query(text, params)).rows as any[];
 const dateStr = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
@@ -657,7 +658,7 @@ export const financeRouter = createRouter({
   ratesList: publicQuery
     .input(z.object({ from: dateStr.optional(), to: dateStr.optional(), currency: z.string().optional() }).optional())
     .query(async ({ input }) => {
-      const to = input?.to ?? new Date().toISOString().slice(0, 10);
+      const to = input?.to ?? mkToday();
       const from = input?.from ?? new Date(Date.now() - 30 * 86400000).toISOString().slice(0, 10);
       const rows = await q(`SELECT rate_date, currency, rate, source FROM exchange_rates WHERE rate_date BETWEEN $1 AND $2 ${input?.currency ? "AND currency = $3" : ""}
         ORDER BY rate_date DESC, currency LIMIT 1000`, input?.currency ? [from, to, input.currency.toUpperCase()] : [from, to]);
@@ -809,7 +810,7 @@ export const financeRouter = createRouter({
       // враќање назад (отклучување) смее само администратор
       if ((input.date ?? "") < (cur ?? "") && actor && actor.role !== "admin")
         throw new TRPCError({ code: "FORBIDDEN", message: "Отклучување на период смее само администратор" });
-      if (input.date && input.date > new Date().toISOString().slice(0, 10))
+      if (input.date && input.date > mkToday())
         throw new TRPCError({ code: "BAD_REQUEST", message: "Не може да се заклучи иден период" });
       await setLockedUntil(input.date);
       const unlocking = (input.date ?? "") < (cur ?? "");
@@ -961,7 +962,7 @@ export const financeRouter = createRouter({
     .input(z.object({ year: z.number().int().min(2000).max(2100) }))
     .mutation(async ({ input, ctx }) => {
       await assertOpen(`${input.year}-12-31`, `Затворање на ${input.year}`);
-      if (new Date().getFullYear() <= input.year) throw new TRPCError({ code: "BAD_REQUEST", message: `${input.year} уште не е завршена` });
+      if (Number(mkToday().slice(0, 4)) <= input.year) throw new TRPCError({ code: "BAD_REQUEST", message: `${input.year} уште не е завршена` });
       await q(`INSERT INTO year_closes (year, closed_by) VALUES ($1,$2) ON CONFLICT (year) DO NOTHING`, [input.year, (ctx as any).actor?.name ?? null]);
       return syncLedger((ctx as any).actor?.name ?? "автоматски");
     }),

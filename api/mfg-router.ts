@@ -9,6 +9,7 @@ import { TRPCError } from "@trpc/server";
 import { createRouter, publicQuery } from "./middleware";
 import { getPool } from "./queries/connection";
 import { iso } from "./rates-helper";
+import { mkToday } from "./today";
 
 const q = async (text: string, params: any[] = []) => (await getPool().query(text, params)).rows as any[];
 const dateStr = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
@@ -227,7 +228,7 @@ export const mfgRouter = createRouter({
   // ===== Мерни инструменти и калибрации =====
   instrumentList: publicQuery.query(async () => {
     const rows = await q(`SELECT * FROM instruments ORDER BY status, next_due NULLS LAST, name`);
-    const today = new Date().toISOString().slice(0, 10);
+    const today = mkToday();
     return rows.map((r) => {
       const due = r.next_due ? iso(r.next_due) : null;
       return { id: r.id, name: r.name, code: r.code, serialNo: r.serial_no, range: r.range_text, location: r.location, intervalMonths: r.interval_months,
@@ -246,9 +247,19 @@ export const mfgRouter = createRouter({
       else return { id: (await q(`INSERT INTO instruments (name, code, serial_no, range_text, location, interval_months, last_calibration, next_due, status, notes) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING id`, vals))[0].id };
       return { id: input.id };
     }),
+  // инструмент со калибрации или мерења е дел од следливоста (ISO) — не се брише, туку се повлекува
   instrumentDelete: publicQuery.input(z.object({ id: z.number() })).mutation(async ({ input }) => {
+    const { countLinks } = await import("./delete-guard");
+    const found = await countLinks(input.id, [
+      { label: "калибрации", sql: `SELECT 1 FROM instrument_calibrations WHERE instrument_id = $1` },
+      { label: "мерења при контрола", sql: `SELECT 1 FROM inspection_records WHERE instrument_id = $1` },
+    ]);
+    if (found.length) {
+      await q(`UPDATE instruments SET status = 'retired' WHERE id = $1`, [input.id]);
+      return { success: true, deactivated: true, message: `Инструментот има историја (${found.join(", ")}), па наместо бришење е означен како повлечен — историјата останува.` };
+    }
     await q(`DELETE FROM instruments WHERE id = $1`, [input.id]);
-    return { success: true };
+    return { success: true, deactivated: false, message: "" };
   }),
   calibrationList: publicQuery.input(z.object({ instrumentId: z.number() })).query(async ({ input }) =>
     (await q(`SELECT * FROM instrument_calibrations WHERE instrument_id = $1 ORDER BY cal_date DESC`, [input.instrumentId]))
@@ -314,7 +325,7 @@ export const mfgRouter = createRouter({
     .mutation(async ({ input, ctx }) => {
       if (input.instrumentId) {
         const ins = (await q(`SELECT name, status, next_due FROM instruments WHERE id = $1`, [input.instrumentId]))[0];
-        if (ins && (ins.status !== "active" || (ins.next_due && iso(ins.next_due) < new Date().toISOString().slice(0, 10))))
+        if (ins && (ins.status !== "active" || (ins.next_due && iso(ins.next_due) < mkToday())))
           throw bad(`Инструментот „${ins.name}“ не е калибриран (или е изваден од употреба) — мерењето не важи`);
       }
       // резултат: од толеранцијата ако има мерење, инаку рачно OK / не OK

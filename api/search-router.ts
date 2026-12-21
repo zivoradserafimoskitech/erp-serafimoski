@@ -20,7 +20,7 @@ export const searchRouter = createRouter({
            WHERE qt.quote_number ILIKE $1 OR c.name ILIKE $1 ORDER BY qt.created_at DESC LIMIT ${n}`, [term]),
         q(`SELECT i.id, i.invoice_number, i.invoice_type, i.total_amount, i.currency, c.name AS cn FROM invoices i LEFT JOIN customers c ON c.id = i.customer_id
            WHERE i.invoice_number ILIKE $1 OR c.name ILIKE $1 ORDER BY i.created_at DESC LIMIT ${n}`, [term]),
-        q(`SELECT ii.id, ii.supplier_invoice_number, ii.total_amount, s.name AS sn FROM incoming_invoices ii LEFT JOIN suppliers s ON s.id = ii.supplier_id
+        q(`SELECT ii.id, ii.supplier_invoice_number, ii.total_amount, ii.currency, s.name AS sn FROM incoming_invoices ii LEFT JOIN suppliers s ON s.id = ii.supplier_id
            WHERE ii.supplier_invoice_number ILIKE $1 OR s.name ILIKE $1 ORDER BY ii.created_at DESC LIMIT ${n}`, [term]),
         q(`SELECT o.id, o.order_number, o.status, c.name AS cn FROM orders o LEFT JOIN customers c ON c.id = o.customer_id
            WHERE o.order_number ILIKE $1 OR c.name ILIKE $1 ORDER BY o.created_at DESC LIMIT ${n}`, [term]),
@@ -41,8 +41,8 @@ export const searchRouter = createRouter({
         ...cust.map(r => ({ type: "Клиент", id: r.id, title: r.company || r.name, subtitle: [r.company ? r.name : "", r.city].filter(Boolean).join(" · "), href: `/klienti?q=${enc(r.name)}` })),
         ...sup.map(r => ({ type: "Добавувач", id: r.id, title: r.name, subtitle: r.city ?? "", href: `/nabavka?q=${enc(r.name)}` })),
         ...mat.map(r => ({ type: "Материјал", id: r.id, title: r.name, subtitle: `${r.code} · ${r.unit}`, href: `/sklad?q=${enc(r.code)}` })),
-        ...inc.map(r => ({ type: "Влезна фактура", id: r.id, title: r.supplier_invoice_number, subtitle: `${r.sn ?? ""} · ${money(r.total_amount, "MKD")}`, href: `/smetkovodstvo?q=${enc(r.supplier_invoice_number)}` })),
-        ...dn.map(r => ({ type: "Испратница", id: r.id, title: r.dn_number, subtitle: r.cn ?? "", href: `/smetkovodstvo?q=${enc(r.dn_number)}` })),
+        ...inc.map(r => ({ type: "Влезна фактура", id: r.id, title: r.supplier_invoice_number, subtitle: `${r.sn ?? ""} · ${money(r.total_amount, r.currency)}`, href: `/vlezni-fakturi?openIn=${r.id}` })),
+        ...dn.map(r => ({ type: "Испратница", id: r.id, title: r.dn_number, subtitle: r.cn ?? "", href: `/ispratnici?q=${enc(r.dn_number)}` })),
         ...rc.map(r => ({ type: "Приемница", id: r.id, title: r.receipt_number, subtitle: r.sn ?? "", href: `/priemnici?q=${enc(r.receipt_number)}` })),
       ];
       return hits;

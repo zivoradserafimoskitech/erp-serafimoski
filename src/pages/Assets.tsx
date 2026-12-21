@@ -21,13 +21,14 @@ import {
   Plus, Search, Pencil, Trash2, Archive, RotateCcw, Calculator,
   Building2, TrendingDown, Coins, Eye,
 } from "lucide-react";
+import { todayIso } from "@/lib/utils";
 
 const den = (v: any) =>
   Number(v ?? 0).toLocaleString("mk-MK", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
 const emptyForm = () => ({
   inventoryNo: "", name: "", category: "machine", description: "", location: "",
-  invoiceRef: "", acquisitionDate: new Date().toISOString().slice(0, 10),
+  invoiceRef: "", acquisitionDate: todayIso(),
   acquisitionValue: "", salvageValue: "0", usefulLifeYears: "5", rate: "20",
   depreciationStart: "",
 });
@@ -44,7 +45,7 @@ export default function Assets() {
   const [form, setForm] = useState(emptyForm());
   const [detailId, setDetailId] = useState<number | null>(null);
   const [disposeFor, setDisposeFor] = useState<any>(null);
-  const [disposal, setDisposal] = useState({ date: new Date().toISOString().slice(0, 10), value: "0", note: "" });
+  const [disposal, setDisposal] = useState({ date: todayIso(), value: "0", note: "" });
   const [runYear, setRunYear] = useState(thisYear);
   const [runOpen, setRunOpen] = useState(false);
   const [err, setErr] = useState<string | null>(null);
@@ -249,7 +250,7 @@ export default function Assets() {
                         onClick={() => openEdit(a)}><Pencil className="h-3.5 w-3.5" /></Button>
                       {a.status === "active" ? (
                         <Button size="sm" variant="outline" title="Расходувај"
-                          onClick={() => { setDisposeFor(a); setDisposal({ date: new Date().toISOString().slice(0, 10), value: "0", note: "" }); }}>
+                          onClick={() => { setDisposeFor(a); setDisposal({ date: todayIso(), value: "0", note: "" }); }}>
                           <Archive className="h-3.5 w-3.5" />
                         </Button>
                       ) : (

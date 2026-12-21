@@ -70,7 +70,7 @@ export default function OeeTab() {
 
       <Card><CardContent className="p-4 space-y-3">
         <div className="flex flex-wrap items-end justify-between gap-2">
-          <p className="font-semibold flex items-center gap-2"><Gauge className="h-4 w-4 text-primary" />OEE по машина</p>
+          <p className="font-semibold flex items-center gap-2"><Gauge className="h-4 w-4 text-primary" />Ефикасност по машина (OEE)</p>
           <div className="flex gap-2">
             <div className="space-y-1"><Label className="text-xs">Од</Label><DateInput className="h-9 w-40" value={from} onChange={(e) => setFrom(e.target.value)} /></div>
             <div className="space-y-1"><Label className="text-xs">До</Label><DateInput className="h-9 w-40" value={to} onChange={(e) => setTo(e.target.value)} /></div>

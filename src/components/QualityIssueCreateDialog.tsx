@@ -9,9 +9,10 @@ import { DateInput } from "@/components/ui/date-input";
 import SearchPick from "@/components/SearchPick";
 import { toast } from "sonner";
 import { ShieldAlert, Factory, UserX, Truck, Link2, Loader2 } from "lucide-react";
+import { todayIso } from "@/lib/utils";
 
 export type QualityPreset = { kind?: "internal" | "complaint" | "supplier"; workOrderId?: number; customerId?: number; supplierId?: number; materialId?: number; title?: string };
-const today = () => new Date().toISOString().slice(0, 10);
+const today = () => todayIso();
 const KINDS = [
   { key: "internal", label: "Грешка во производство", hint: "налог, машина, работник", icon: Factory },
   { key: "complaint", label: "Рекламација од клиент", hint: "клиентот пријавил проблем", icon: UserX },

@@ -68,7 +68,7 @@ export default function PriceLists() {
               <div className="space-y-1">
                 {(terms?.prices ?? []).map((x) => (
                   <div key={x.id} className="flex items-center gap-2 text-sm border-b py-1.5">
-                    <span className="text-xs text-gray-400 w-16">{x.itemType}</span>
+                    <span className="text-xs text-gray-400 w-16">{({ product: "Производ", service: "Услуга", material: "Материјал" } as Record<string, string>)[x.itemType] ?? x.itemType}</span>
                     <span className="flex-1">{x.item}</span>
                     <span className="w-32 text-right">{x.price !== null ? `${fmt(x.price)} ден` : `−${x.discountPct}%`}</span>
                     <Button size="sm" variant="ghost" className="text-red-500 h-7 w-7 p-0" onClick={() => delPrice.mutate({ id: x.id })}><Trash2 className="h-3.5 w-3.5" /></Button>

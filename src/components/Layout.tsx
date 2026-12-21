@@ -11,13 +11,16 @@ import {
   LayoutDashboard, Warehouse, Factory, Users, ShoppingCart, LogOut, Menu, X,
   ShieldCheck, Calculator, FileText, ClipboardCheck, Settings, BookOpen,
   Building2, Landmark, Search, Workflow, Contact, Target, BarChart3, Truck,
-  ShoppingBag, Tags,
+  ShoppingBag, Tags, FileInput,
 } from "lucide-react";
 
 type NavItem = { path: string; label: string; icon: typeof LayoutDashboard };
 type NavGroup = { id: string; label: string; items: NavItem[] };
 
-/** Редослед според бизнис-тек: комерцијала → операции → финансии → админ. */
+/**
+ * Редослед според текот на работата: продажба (од барање до наплата) → набавка (од нарачка до влезна фактура)
+ * → производство и склад → финансии → систем.
+ */
 const navGroups: NavGroup[] = [
   {
     id: "home",
@@ -28,36 +31,43 @@ const navGroups: NavGroup[] = [
     id: "sales",
     label: "Продажба",
     items: [
-      { path: "/prodazba", label: "Продажба (hub)", icon: ShoppingBag },
+      { path: "/prodazba", label: "Преглед на продажба", icon: ShoppingBag },
       { path: "/crm", label: "Потенцијални продажби", icon: Target },
       { path: "/ponudi", label: "Понуди", icon: FileText },
-      { path: "/cenovnici", label: "Ценовници", icon: Tags },
       { path: "/klienti", label: "Клиенти и нарачки", icon: Users },
       { path: "/tek", label: "Тек на нарачки", icon: Workflow },
       { path: "/ispratnici", label: "Испратници", icon: Truck },
       { path: "/smetkovodstvo", label: "Фактури", icon: Calculator },
+      { path: "/cenovnici", label: "Ценовници", icon: Tags },
+    ],
+  },
+  {
+    id: "purchase",
+    label: "Набавка",
+    items: [
+      { path: "/nabavka", label: "Набавка и добавувачи", icon: ShoppingCart },
+      { path: "/priemnici", label: "Приемници", icon: ClipboardCheck },
+      { path: "/vlezni-fakturi", label: "Влезни фактури", icon: FileInput },
     ],
   },
   {
     id: "ops",
-    label: "Операции",
+    label: "Производство и склад",
     items: [
-      { path: "/sklad", label: "Склад", icon: Warehouse },
       { path: "/proizvodstvo", label: "Производство", icon: Factory },
+      { path: "/sklad", label: "Склад", icon: Warehouse },
       { path: "/kvalitet", label: "Квалитет и одржување", icon: ShieldCheck },
-      { path: "/nabavka", label: "Набавка", icon: ShoppingCart },
-      { path: "/priemnici", label: "Приемници", icon: ClipboardCheck },
       { path: "/katalog", label: "Каталог", icon: BookOpen },
     ],
   },
   {
     id: "finance",
-    label: "Финансии и извештаи",
+    label: "Финансии",
     items: [
       { path: "/finansii", label: "Финансии", icon: Landmark },
-      { path: "/izvestai", label: "Извештаи", icon: BarChart3 },
       { path: "/sredstva", label: "Основни средства", icon: Building2 },
       { path: "/vraboteni", label: "Вработени и плати", icon: Contact },
+      { path: "/izvestai", label: "Извештаи", icon: BarChart3 },
     ],
   },
   {

@@ -12,11 +12,7 @@ const bad = (message: string) => new TRPCError({ code: "BAD_REQUEST", message })
 const dmy = (d: string) => `${d.slice(8, 10)}.${d.slice(5, 7)}.${d.slice(0, 4)}`;
 
 /** Денешен датум во Скопје (серверот работи во UTC). */
-export function mkToday(): string {
-  const p = new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/Skopje", year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(new Date());
-  const g = (t: string) => p.find((x) => x.type === t)?.value ?? "";
-  return `${g("year")}-${g("month")}-${g("day")}`;
-}
+export { mkToday } from "./today";
 
 const SERIES: Record<string, { rx: RegExp; label: string }> = {
   standard: { rx: /^0*(\d+)\/(\d{4})$/, label: "фактура" },
@@ -56,9 +52,11 @@ export async function reserveDraftId(): Promise<{ id: number; number: string }> 
 /** Рок за плаќање според условите на клиентот (денови), инаку 14 дена. */
 export async function dueDateFor(customerId: number | null | undefined, issueDate: string): Promise<string> {
   const c = customerId ? (await q(`SELECT payment_days FROM customers WHERE id = $1`, [customerId]))[0] : null;
+  // 0 дена = плаќање веднаш (авансно); без внесен рок → 14 дена
+  const set = c?.payment_days !== null && c?.payment_days !== undefined;
   const days = Number(c?.payment_days);
   const d = new Date(`${issueDate}T12:00:00Z`);
-  d.setUTCDate(d.getUTCDate() + (Number.isFinite(days) && days > 0 ? days : 14));
+  d.setUTCDate(d.getUTCDate() + (set && Number.isFinite(days) && days >= 0 ? days : 14));
   return d.toISOString().slice(0, 10);
 }
 
@@ -74,26 +72,6 @@ export function assertTotals(inv: { subtotal: any; vatAmount: any; totalAmount: 
     throw bad(`${inv.invoiceNumber}: ДДВ по стапките на ставките е ${vat.toFixed(2)}, а на фактурата ${Number(inv.vatAmount).toFixed(2)}`);
   if (Math.abs(round2(Number(inv.subtotal) + Number(inv.vatAmount)) - Number(inv.totalAmount)) > 0.02)
     throw bad(`${inv.invoiceNumber}: основица + ДДВ не е еднакво на вкупниот износ`);
-}
-
-/** Готови производи на фактура без испратница: проверка дали има залиха и одземање (FIFO по ред). */
-export async function deductFinishedGoods(items: { itemType?: string | null; productId?: number | null; quantity: any; description?: string }[], apply: boolean) {
-  const lines = items.filter((i) => i.itemType === "product" && i.productId);
-  for (const it of lines) {
-    const need = Number(it.quantity) || 0;
-    const rows = await q(`SELECT id, quantity FROM finished_goods_stock WHERE product_id = $1 ORDER BY id`, [it.productId]);
-    const have = rows.reduce((a, r) => a + (Number(r.quantity) || 0), 0);
-    if (have + 1e-9 < need) throw bad(`Нема доволно залиха за ${it.description ?? "производ"}. На залиха: ${have.toFixed(3)}, потребно: ${need.toFixed(3)}`);
-    if (!apply) continue;
-    let left = need;
-    for (const r of rows) {
-      if (left <= 0) break;
-      const take = Math.min(Number(r.quantity) || 0, left);
-      if (take <= 0) continue;
-      await q(`UPDATE finished_goods_stock SET quantity = quantity - $2 WHERE id = $1`, [r.id, take]);
-      left -= take;
-    }
-  }
 }
 
 /** Дали нарачката веќе има испратница (тогаш производите веќе излегле од залиха со неа). */
