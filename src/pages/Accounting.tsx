@@ -1287,7 +1287,7 @@ export default function Accounting(props: { embedTab?: string; section?: "sales"
                   <TableRow><TableHead>Фајл</TableHead><TableHead>Добавувач</TableHead><TableHead>Број</TableHead><TableHead className="text-right">Износ</TableHead><TableHead>Датум</TableHead><TableHead>Статус</TableHead></TableRow>
                 </TableHeader>
                 <TableBody>
-                  {!parsedData?.length ? <TableRow><TableCell colSpan={6} className="text-center py-8 text-gray-400">Нема парсирани фактури</TableCell></TableRow> :
+                  {!parsedData?.length ? <TableRow><TableCell colSpan={6} className="text-center py-8 text-gray-400">Нема прочитани фактури</TableCell></TableRow> :
                     parsedData.map((p: any) => (
                       <TableRow key={p.id}>
                         <TableCell className="max-w-[220px] truncate text-xs">{p.originalFileName}</TableCell>

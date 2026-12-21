@@ -163,7 +163,7 @@ export default function Receipts() {
         setParsedDialogOpen(true);
         utils.ocr.parsedDocumentList.invalidate();
       } else {
-        toast.error(data.message ?? "Грешка при парсирање");
+        toast.error(data.message ?? "Документот не може да се прочита");
       }
     },
     onError: (e) => {
@@ -182,7 +182,7 @@ export default function Receipts() {
         setOcrText("");
         utils.ocr.parsedDocumentList.invalidate();
       } else {
-        toast.error(data.message ?? "Грешка при парсирање");
+        toast.error(data.message ?? "Документот не може да се прочита");
       }
     },
     onError: (e) => {
@@ -224,8 +224,9 @@ export default function Receipts() {
     const file = e.target.files?.[0];
     if (!file) return;
 
-    if (file.type !== "application/pdf" && !file.type.startsWith("image/")) {
-      toast.error("Само PDF и слики се поддржани");
+    e.target.value = ""; // истиот документ да може повторно да се избере
+    if (file.type !== "application/pdf" && !/\.pdf$/i.test(file.name)) {
+      toast.error("Само PDF документ со текст (не скенирана слика или фотографија)");
       return;
     }
 
@@ -246,7 +247,7 @@ export default function Receipts() {
 
   const handleTextParse = () => {
     if (!ocrText.trim()) {
-      toast.error("Внесете текст за парсирање");
+      toast.error("Залепете го текстот од приемницата");
       return;
     }
     setIsParsingText(true);
@@ -413,7 +414,7 @@ export default function Receipts() {
     setItems(prev => [...prev, ...newItems]);
     setParsedDialogOpen(false);
     setDialogOpen(true);
-    toast.success(`Увезени ${newItems.length} ставки од парсираниот документ`);
+    toast.success(`Увезени ${newItems.length} ставки од прочитаниот документ`);
   };
 
   const handleConfirmParsedItem = (item: ParsedItem, materialId?: number) => {
@@ -442,7 +443,7 @@ export default function Receipts() {
           <div className="flex items-center gap-2">
             <TabsList>
               <TabsTrigger value="manual">Рачно</TabsTrigger>
-              <TabsTrigger value="upload">Учитување PDF/OCR</TabsTrigger>
+              <TabsTrigger value="upload">Од PDF</TabsTrigger>
             </TabsList>
           </div>
         </div>
@@ -465,7 +466,7 @@ export default function Receipts() {
                 <input
                   ref={fileInputRef}
                   type="file"
-                  accept=".pdf,image/*"
+                  accept=".pdf,application/pdf"
                   className="hidden"
                   onChange={handleFileUpload}
                 />
@@ -482,13 +483,13 @@ export default function Receipts() {
                   <span className="w-full border-t" />
                 </div>
                 <div className="relative flex justify-center text-xs uppercase">
-                  <span className="bg-white px-2 text-gray-500">или внесете текст рачно (OCR резултат)</span>
+                  <span className="bg-white px-2 text-gray-500">или залепете го текстот од приемницата</span>
                 </div>
               </div>
 
               <div className="space-y-2">
                 <Textarea
-                  placeholder="Залепете го текстот од OCR тука... (на пр. 'Валцана плоча 2mm - 50 kg x 85.00 = 4250.00')"
+                  placeholder="Залепете го текстот од приемницата… (на пр. 'Валцана плоча 2mm - 50 kg x 85.00 = 4250.00')"
                   value={ocrText}
                   onChange={e => setOcrText(e.target.value)}
                   rows={5}
@@ -498,7 +499,7 @@ export default function Receipts() {
                   disabled={isParsingText || !ocrText.trim()}
                   className="bg-emerald-700 hover:bg-emerald-800"
                 >
-                  {isParsingText ? "Се парсира..." : "Парсирај текст"}
+                  {isParsingText ? "Се чита…" : "Прочитај го текстот"}
                 </Button>
               </div>
 

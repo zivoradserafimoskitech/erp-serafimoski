@@ -191,7 +191,7 @@ export const ocrRouter = createRouter({
 
       return {
         success: true,
-        message: `Успешно парсирани ${matchedItems.length} ставки`,
+        message: `Прочитани ${matchedItems.length} ставки`,
         parsedId,
         document: {
           ...parsed,
