@@ -5,7 +5,7 @@ import { toast } from "sonner";
 import { Check, ChevronRight, Loader2, ExternalLink, Minus } from "lucide-react";
 
 export type DealStage = { key: string; label: string; status: "done" | "current" | "todo" | "skipped"; detail: string; href?: string; action?: string; actionLabel?: string; refId?: number };
-export type Deal = { dealKey: string; quotationId: number | null; quoteNumber: string; customer: string | null; total: number; currency: string; orderId: number | null; closed: boolean; currentStage: string | null; stages: DealStage[] };
+export type Deal = { dealKey: string; quotationId: number | null; quoteNumber: string; customer: string | null; total: number; currency: string; orderId: number | null; closed: boolean; cancelled?: boolean; currentStage: string | null; stages: DealStage[] };
 
 /** Мала лента (за листа): точки со боја по статус. */
 export function DealFlowMini({ stages }: { stages: DealStage[] }) {
@@ -90,6 +90,8 @@ export default function DealFlow({ quotationId, orderId, onProforma, compact = f
         <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
           {deal.closed ? (
             <p className="text-sm font-medium text-emerald-700 flex items-center gap-1.5"><Check className="h-4 w-4" />Нарачката е завршена и наплатена</p>
+          ) : deal.cancelled ? (
+            <p className="text-sm font-medium text-red-700">Нарачката е откажана, нема следен чекор</p>
           ) : current ? (
             <p className="text-sm text-gray-600">Следен чекор: <b className="text-gray-900">{current.label}</b> <span className="text-gray-400">— {current.detail}</span></p>
           ) : <span />}

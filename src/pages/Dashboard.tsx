@@ -141,7 +141,7 @@ function StageCard({ deals }: { deals: DealRow[] | undefined }) {
         <CardDescription>
           {!deals ? "Се вчитува…"
             : !total ? "Нема понуди и нарачки во тек."
-            : <>{total} во тек. Најмногу чекаат на: <b className="font-semibold text-foreground">{top.map((r) => r.label).join(", ")}</b> ({max}).</>}
+            : <>{total} {total === 1 ? "понуда или нарачка" : "понуди и нарачки"} во тек. Најмногу чекаат на: <b className="font-semibold text-foreground">{top.map((r) => r.label).join(", ")}</b> ({max}).</>}
         </CardDescription>
       </CardHeader>
       <CardContent>

@@ -1358,6 +1358,89 @@ describe.skipIf(!url)("целосен тек (интеграциски)", () => 
     expect(flow2.stages.find((s: any) => s.key === "payment").detail).toBe("50 EUR од 100 EUR");
   });
 
+  it("тек на продажба: испорачано од залиха без налог, дел од испораката, испратница без фактура, откажана нарачка", async () => {
+    const pool = (await import("./queries/connection")).getPool();
+    const fgh = await import("./fg-stock-helper");
+    await caller.customers.customerCreate({ name: "Од залиха ДОО" });
+    const custId = (await caller.customers.customerList({})).find((c: any) => c.name === "Од залиха ДОО").id;
+    await caller.quotation.productCreate({ name: "Носач Н1", code: "N1-FLOW", category: "other", unit: "pcs", basis: "pcs" });
+    const prodId = Number((await pool.query(`SELECT id FROM products WHERE code = 'N1-FLOW'`)).rows[0].id);
+    await fgh.restockFg(prodId, 20, { notes: "тест" });
+    const flowOf = async (orderId: number): Promise<any> => {
+      const f: any = await caller.ops.dealFlow({ orderId });
+      return { ...f, at: (key: string) => f.stages.find((s: any) => s.key === key) };
+    };
+    const listed = async (orderId: number, includeClosed = false) => (await caller.ops.dealList({ includeClosed })).some((d: any) => d.orderId === orderId);
+    const newOrder = async (qty: number) => Number((await caller.customers.orderCreate({ orderNumber: (await caller.settings.nextDocNumber({ kind: "order" })), customerId: custId, status: "confirmed",
+      items: [{ description: "Носач Н1", quantity: qty, unitPrice: "100", totalPrice: String(qty * 100), productId: prodId }] })).id);
+    const deliver = async (orderId: number, qty: string) => (await caller.accounting.deliveryNoteCreate({ dnNumber: await caller.settings.nextDocNumber({ kind: "deliveryNote" }), customerId: custId, orderId, issueDate: today,
+      items: [{ description: "Носач Н1", quantity: qty, itemType: "product", productId: prodId }] })).id;
+    const number = async (dnId: number) => (await pool.query(`SELECT dn_number FROM delivery_notes WHERE id = $1`, [dnId])).rows[0].dn_number as string;
+
+    // нова нарачка: чека производство (или испорака од залиха)
+    const orderId = await newOrder(6);
+    let f = await flowOf(orderId);
+    expect([f.currentStage, f.at("wo").action]).toEqual(["wo", "workorder"]);
+    // дел е испорачан од залиха: производство не се чека, следна е испратница за остатокот
+    const dn1 = await deliver(orderId, "4");
+    f = await flowOf(orderId);
+    expect([f.at("wo").status, f.at("wo").action]).toEqual(["skipped", undefined]);
+    expect(f.currentStage).toBe("delivery");
+    expect(f.at("delivery").detail).toBe(`испорачан е дел (${await number(dn1)}), чека уште 1 ставка`);
+    // сè е испорачано: следна е фактурата, по испратница
+    const dn2 = await deliver(orderId, "2");
+    f = await flowOf(orderId);
+    expect([f.at("delivery").status, f.currentStage, f.at("invoice").action, f.at("invoice").actionLabel]).toEqual(["done", "invoice", "open", "Фактурирај ја испратницата"]);
+    expect(f.at("invoice").href).toBe(`/ispratnici?q=${encodeURIComponent(await number(dn1))}`);
+    // издадена е само фактурата од првата испратница: втората уште не е фактурирана
+    const i1 = await caller.accounting.deliveryNoteToInvoice({ deliveryNoteId: dn1 });
+    expect((await flowOf(orderId)).at("invoice").href).toBe(`/smetkovodstvo?open=${i1.id}`); // нацрт → за издавање
+    const no1 = (await caller.accounting.invoiceIssue({ id: i1.id, issueDate: today })).invoiceNumber;
+    f = await flowOf(orderId);
+    expect(f.currentStage).toBe("invoice");
+    expect(f.at("invoice").detail).toBe(`${no1}; без фактура: ${await number(dn2)}`);
+    const i2 = await caller.accounting.deliveryNoteToInvoice({ deliveryNoteId: dn2 });
+    await caller.accounting.invoiceIssue({ id: i2.id, issueDate: today });
+    f = await flowOf(orderId);
+    expect(f.currentStage).toBe("payment");
+    expect(await listed(orderId)).toBe(true);
+    // наплатени се двете: завршена, не стои „во тек“
+    for (const i of [i1, i2]) {
+      const inv = await caller.accounting.invoiceById({ id: i.id });
+      await caller.finance.cashCreate({ txDate: today, direction: "in", amount: Number(inv.totalAmount), invoiceId: i.id });
+    }
+    f = await flowOf(orderId);
+    expect([f.closed, f.currentStage]).toEqual([true, null]);
+    expect([await listed(orderId), await listed(orderId, true)]).toEqual([false, true]);
+
+    // фактура без испратница (робата излегува со фактурата): останува само наплатата
+    const direct = await newOrder(3);
+    const inv = await caller.accounting.invoiceCreate({ customerId: custId, orderId: direct, issueDate: today, subtotal: "300", vatRate: "18", vatAmount: "54", totalAmount: "354",
+      items: [{ description: "Носач Н1", quantity: "3", unitPrice: "100", totalPrice: "300", vatRate: "18", productId: prodId, itemType: "product" }] });
+    await caller.accounting.invoiceIssue({ id: inv.id, issueDate: today });
+    f = await flowOf(direct);
+    expect([f.at("wo").status, f.at("delivery").status, f.at("delivery").detail, f.currentStage]).toEqual(["skipped", "skipped", "испорачано без испратница", "payment"]);
+
+    // отворен налог: и кога робата е испорачана, прво се завршува налогот
+    const made = await newOrder(2);
+    await caller.production.orderFromChain({ orderId: made });
+    await deliver(made, "2");
+    f = await flowOf(made);
+    expect(f.currentStage).toBe("wo");
+    expect(f.at("wo").detail).toMatch(/робата е испорачана, налогот уште е отворен/);
+
+    // откажана нарачка (и од понуда): нема следен чекор и не стои „во тек“
+    const qt = await caller.quotation.quotationCreate({ quoteNumber: await caller.settings.nextDocNumber({ kind: "quote" }), customerId: custId, subtotal: "100", vatAmount: "18", totalAmount: "118",
+      items: [{ itemType: "product", referenceId: prodId, description: "Носач Н1", quantity: "1", unit: "ком", unitPrice: "100", totalPrice: "100" }] });
+    await caller.quotation.quotationUpdate({ id: qt.id, status: "accepted" });
+    const conv = await caller.quotation.quotationConvert({ quotationId: qt.id });
+    expect(await listed(conv.orderId)).toBe(true);
+    await caller.customers.orderUpdate({ id: conv.orderId, status: "cancelled" });
+    f = await flowOf(conv.orderId);
+    expect([f.cancelled, f.closed, f.currentStage, f.stages.some((s: any) => s.action)]).toEqual([true, false, null, false]);
+    expect([await listed(conv.orderId), await listed(conv.orderId, true)]).toEqual([false, false]);
+  });
+
   describe("пренос меѓу магацини", () => {
     const T: Record<string, number> = {};
     let pool: any;
