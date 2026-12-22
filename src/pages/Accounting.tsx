@@ -28,7 +28,9 @@ import SalesReturnsTab from "@/pages/accounting/SalesReturnsTab";
 import UJPEFakturaTab from "./accounting/UJPEFakturaTab";
 import EmailInvoicesTab from "./accounting/EmailInvoicesTab";
 import { matUnits } from "./quotations/constants";
-import { Search, Plus, Trash2, Eye, FileText, Download, FileUp, Truck, ArrowUpRight, ArrowDownLeft, Calculator, Upload, Building2, ShieldCheck, Undo2, BarChart3, RotateCcw, ReceiptText, Stamp, ArrowRight, Ban, Pencil } from "lucide-react";
+import { Search, Plus, Trash2, Eye, FileText, Download, FileUp, Truck, ArrowUpRight, ArrowDownLeft, Calculator, Upload, Building2, ShieldCheck, Undo2, BarChart3, RotateCcw, ReceiptText, Stamp, ArrowRight, Ban, Pencil, Package, Boxes } from "lucide-react";
+import { PageTitle } from "@/components/layout/PageHeader";
+import PageTabs from "@/components/layout/PageTabs";
 
 /** Нацрт без број од низата („НАЦРТ-12“) — бројот се доделува при издавање. */
 const isDraftNo = (n: unknown) => String(n ?? "").startsWith("НАЦРТ-");
@@ -55,7 +57,7 @@ const vatGroups = (items: { totalPrice: any; vatRate: any }[]) => {
 const invStatus: Record<string, { label: string; cls: string }> = {
   draft: { label: "Нацрт", cls: "bg-gray-100 text-gray-700" },
   issued: { label: "Издадена", cls: "bg-blue-100 text-blue-700" },
-  sent: { label: "Испратена", cls: "bg-warning/15 text-primary" },
+  sent: { label: "Испратена", cls: "bg-violet-100 text-violet-700" },
   partial: { label: "Делумно платена", cls: "bg-teal-100 text-teal-700" },
   paid: { label: "Платена", cls: "bg-emerald-100 text-emerald-700" },
   overdue: { label: "Задоцнета", cls: "bg-red-100 text-red-700" },
@@ -106,7 +108,7 @@ function EcdFields({ invoice }: { invoice: any }) {
   });
   const changed = num !== (invoice.customsDeclaration ?? "") || date !== (invoice.customsDate ? String(invoice.customsDate).slice(0, 10) : "");
   return (
-    <div className={`rounded-lg border p-3 space-y-2 ${num ? "bg-gray-50" : "border-primary/40 bg-primary/10"}`}>
+    <div className={`rounded-lg border p-3 space-y-2 ${num ? "bg-gray-50" : "border-amber-300 bg-amber-50"}`}>
       <p className="text-xs font-medium">Царинска декларација (ЕЦД) за извоз {num ? "" : "— недостасува; без неа 0% ДДВ нема доказ"}</p>
       <div className="flex flex-wrap gap-2">
         <Input className="h-8 w-48" value={num} onChange={(e) => setNum(e.target.value)} placeholder="Број на ЕЦД" />
@@ -508,12 +510,12 @@ export default function Accounting(props: { embedTab?: string; section?: "sales"
       {/* вградено (на пр. „Испратници“): само копчето за нов документ, без наслов и извештаи */}
       <div className={embedTab ? "flex justify-end" : "flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4"}>
         {!embedTab && (
-        <div>
-          <h2 className="text-2xl font-bold text-gray-800">{section === "purchase" ? "Влезни фактури" : "Фактури"}</h2>
-          {section === "purchase"
-            ? <p className="text-gray-500 mt-1">Фактури од добавувачи — рачно, од PDF или од е-пошта · плаќањата, ДДВ и главна книга се во <button className="text-primary hover:underline" onClick={() => navigate("/finansii")}>Финансии</button></p>
-            : <p className="text-gray-500 mt-1">Фактури, про-фактури, книжни одобренија, испратници, поврати и е-фактури · банка, благајна, ДДВ и главна книга се во <button className="text-primary hover:underline" onClick={() => navigate("/finansii")}>Финансии</button></p>}
-        </div>
+        <PageTitle
+          title={section === "purchase" ? "Влезни фактури" : "Фактури"}
+          description={section === "purchase"
+            ? <>Фактури од добавувачи — рачно, од PDF или од е-пошта · плаќањата, ДДВ и главна книга се во <button className="text-primary hover:underline" onClick={() => navigate("/finansii")}>Финансии</button></>
+            : <>Фактури, про-фактури, книжни одобренија, испратници, поврати и е-фактури · банка, благајна, ДДВ и главна книга се во <button className="text-primary hover:underline" onClick={() => navigate("/finansii")}>Финансии</button></>}
+        />
         )}
         <div className="flex gap-2 flex-wrap">
           {tab === "outgoing" && (
@@ -583,7 +585,7 @@ export default function Accounting(props: { embedTab?: string; section?: "sales"
                       ? (editId ? <b>{editId.number}</b> : "следниот ПФ број — се доделува при зачувување")
                       : <>се доделува при „Издади“ — по ред, без празнини{nextInvoiceNum ? <> (следен: <b>{nextInvoiceNum}</b>)</> : null}</>}
                   </p>
-                  <div className="grid grid-cols-3 gap-3">
+                  <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
                     <div className="space-y-2"><Label>Датум на издавање *</Label><DateInput value={outForm.issueDate} onChange={(e) => setOutForm({ ...outForm, issueDate: e.target.value })} required /></div>
                     <div className="space-y-2"><Label>Рок за плаќање</Label><DateInput value={outForm.dueDate} onChange={(e) => setOutForm({ ...outForm, dueDate: e.target.value })} /></div>
                     <div className="space-y-2"><Label>Валута</Label>
@@ -698,14 +700,14 @@ export default function Accounting(props: { embedTab?: string; section?: "sales"
                           {Object.entries(EXEMPT_LBL).map(([k, l]) => <SelectItem key={k} value={k}>{l}</SelectItem>)}
                         </SelectContent>
                       </Select>
-                      <p className="text-[11px] text-gray-500">Се печати на фактурата и го одредува редот во ДДВ-04. Точниот текст да го потврди сметководителот.</p>
+                      <p className="text-xs text-gray-500">Се печати на фактурата и го одредува редот во ДДВ-04. Точниот текст да го потврди сметководителот.</p>
                     </div>
                   )}
                   <div className="space-y-2"><Label>Белешки</Label><Textarea value={outForm.notes} onChange={(e) => setOutForm({ ...outForm, notes: e.target.value })} /></div>
                   <Button type="submit" className="w-full" disabled={createOut.isPending || updateDraft.isPending || outItems.length === 0}>
                     {createOut.isPending || updateDraft.isPending ? "Зачувување..." : outItems.length === 0 ? "Додадете ставки" : editId ? "Зачувај ги промените" : outForm.invoiceType === "proforma" && !fromPf ? "Зачувај про-фактура" : "Зачувај како нацрт"}
                   </Button>
-                  <p className="text-[11px] text-gray-500 text-center">
+                  <p className="text-xs text-gray-500 text-center">
                     {(editId?.invoiceType ?? (fromPf ? "standard" : outForm.invoiceType)) === "proforma"
                       ? "Про-фактурата не се книжи — уплатата по неа е аванс."
                       : "Нацртот не е во книгите — по проверка притисни „Издади“ (тогаш добива број)."}
@@ -788,7 +790,7 @@ export default function Accounting(props: { embedTab?: string; section?: "sales"
                   </div>
                   <IncomingAccountPicker supplierId={incForm.supplierId ? Number(incForm.supplierId) : undefined} text={[incForm.notes, ...incItems.map((i: any) => i.description)].join(" ")}
                     value={incForm.expenseAccount} onChange={(v) => setIncForm(f => ({ ...f, expenseAccount: v }))} onNeedsAnswer={setIncNeedsKind} />
-                  <div className="grid grid-cols-3 gap-3">
+                  <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
                     <div className="space-y-1"><Label>Датум на прием *</Label><DateInput value={incForm.receivedDate} onChange={(e) => setIncForm({ ...incForm, receivedDate: e.target.value })} required /></div>
                     <div className="space-y-1"><Label>Датум на фактура</Label><DateInput value={incForm.issueDate} onChange={(e) => setIncForm({ ...incForm, issueDate: e.target.value })} /></div>
                     <div className="space-y-1"><Label>Рок на плаќање</Label><DateInput value={incForm.dueDate} onChange={(e) => setIncForm({ ...incForm, dueDate: e.target.value })} /></div>
@@ -797,23 +799,23 @@ export default function Accounting(props: { embedTab?: string; section?: "sales"
                     <div className="space-y-1">
                       <Label>ДДВ период</Label>
                       <DateInput value={incForm.vatDate || incForm.receivedDate} onChange={(e) => setIncForm({ ...incForm, vatDate: e.target.value })} />
-                      <p className="text-[11px] text-gray-500">Во кој месец влегува во ДДВ пријавата. По правило — кога е примена.</p>
+                      <p className="text-xs text-gray-500">Во кој месец влегува во ДДВ пријавата. По правило — кога е примена.</p>
                     </div>
                     <label className="flex items-start gap-2 text-sm cursor-pointer">
                       <input type="checkbox" className="mt-1 h-4 w-4 accent-primary" checked={incForm.reverseCharge} onChange={(e) => setIncForm({ ...incForm, reverseCharge: e.target.checked })} />
                       <span><b>Услуга од странски добавувач</b> (обратно оданочување)
-                        <span className="block text-[11px] text-gray-500">Добавувачот не пресметал ДДВ — програмата пресметува 18% и го книжи и како излезен и како претходен ДДВ. Не важи за увоз на стока (ДДВ се плаќа на царина).</span></span>
+                        <span className="block text-xs text-gray-500">Добавувачот не пресметал ДДВ — програмата пресметува 18% и го книжи и како излезен и како претходен ДДВ. Не важи за увоз на стока (ДДВ се плаќа на царина).</span></span>
                     </label>
                   </div>
 
                   {/* Invoice Items */}
                   <div className="border rounded-lg p-3 space-y-2">
                     <Label className="font-medium text-sm">Ставки</Label>
-                    <div className="grid grid-cols-5 gap-2">
+                    <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
                       <Input className="col-span-2 text-xs" placeholder="Опис на артикл" value={incItemForm.description} onChange={e => setIncItemForm({ ...incItemForm, description: e.target.value })} />
                       <Input className="text-xs" type="number" placeholder="Кол" value={incItemForm.quantity} onChange={e => setIncItemForm({ ...incItemForm, quantity: e.target.value })} />
-                      <Input className="text-xs" placeholder="Цена" value={incItemForm.unitPrice} onChange={e => setIncItemForm({ ...incItemForm, unitPrice: e.target.value })} />
-                      <Button type="button" size="sm" variant="outline" onClick={() => {
+                      <Input className="text-xs" inputMode="decimal" placeholder="Цена" value={incItemForm.unitPrice} onChange={e => setIncItemForm({ ...incItemForm, unitPrice: e.target.value })} />
+                      <Button type="button" size="sm" variant="outline" className="col-span-2 h-9 sm:col-span-1" onClick={() => {
                         if (!incItemForm.description || !incItemForm.unitPrice) return;
                         const qty = parseFloat(incItemForm.quantity || "0");
                         const price = parseFloat(incItemForm.unitPrice || "0");
@@ -865,7 +867,7 @@ export default function Accounting(props: { embedTab?: string; section?: "sales"
           {tab === "receipts" && (
             <Dialog open={recDialog} onOpenChange={setRecDialog}>
               <DialogTrigger asChild><Button><Plus className="h-4 w-4 mr-2" />Нова приемница</Button></DialogTrigger>
-              <DialogContent className="max-w-lg max-h-[90vh] overflow-y-auto">
+              <DialogContent className="sm:max-w-lg max-h-[90vh] overflow-y-auto">
                 <DialogHeader><DialogTitle>Нова приемница</DialogTitle></DialogHeader>
                 <form onSubmit={(e) => { e.preventDefault(); createRec.mutate({ ...recForm, supplierId: recForm.supplierId ? parseInt(recForm.supplierId) : undefined, receiptDate: recForm.receiptDate } as any); }} className="space-y-3">
                   <div className="grid grid-cols-2 gap-3">
@@ -881,7 +883,7 @@ export default function Accounting(props: { embedTab?: string; section?: "sales"
           {tab === "delivery" && (
             <Dialog open={dnDialog} onOpenChange={setDnDialog}>
               <DialogTrigger asChild><Button><Plus className="h-4 w-4 mr-2" />Нова испратница</Button></DialogTrigger>
-              <DialogContent className="max-w-lg max-h-[90vh] overflow-y-auto">
+              <DialogContent className="sm:max-w-lg max-h-[90vh] overflow-y-auto">
                 <DialogHeader><DialogTitle>Нова испратница</DialogTitle></DialogHeader>
                 <form onSubmit={(e) => { e.preventDefault(); createDN.mutate({ ...dnForm, customerId: parseInt(dnForm.customerId), orderId: dnForm.orderId ? parseInt(dnForm.orderId) : undefined, issueDate: dnForm.issueDate, deliveryDate: dnForm.deliveryDate || undefined, items: dnItems.map(it => ({ description: it.description, quantity: it.quantity, unit: it.unit, productId: it.productId, materialId: it.materialId, orderItemId: (it as any).orderItemId, itemType: it.itemType, weightKg: ((it.weightPerUnit ?? 0) * (Number(it.quantity) || 0)).toFixed(3) })) } as any); }} className="space-y-3">
                   <div className="grid grid-cols-2 gap-3">
@@ -910,9 +912,9 @@ export default function Accounting(props: { embedTab?: string; section?: "sales"
                   <div className="border rounded-lg p-3 space-y-2 bg-gray-50">
                     <p className="text-xs font-semibold">Ставки за испорака</p>
                     <div className="grid grid-cols-2 gap-2">
-                      <MaterialPicker tile={{ icon: "🔩", label: "Материјал од магацин" }} title="Избери материјал" materials={materialsData as any} value={null}
+                      <MaterialPicker tile={{ icon: Package, label: "Материјал од магацин" }} title="Избери материјал" materials={materialsData as any} value={null}
                         onSelect={(mm: any) => setDnItems([...dnItems, { description: mm.name, quantity: "1", unit: mm.unit ?? "pcs", materialId: mm.id, weightPerUnit: Number(mm.weightPerUnit ?? 0) || 0, itemType: "material" }])} />
-                      <MaterialPicker tile={{ icon: "📦", label: "Готов производ" }} title="Избери готов производ" value={null}
+                      <MaterialPicker tile={{ icon: Boxes, label: "Готов производ" }} title="Избери готов производ" value={null}
                         materials={fgAggregated as any}
                         onSelect={(f: any) => setDnItems([...dnItems, { description: f.cleanName ?? f.name, quantity: "1", unit: f.unit ?? "ком", productId: f.id, itemType: "product" }])} />
                     </div>
@@ -923,7 +925,7 @@ export default function Accounting(props: { embedTab?: string; section?: "sales"
                         <span className="text-xs text-gray-500">
                           {matUnits[it.unit] ?? it.unit}
                           {(it.weightPerUnit ?? 0) > 0 && (
-                            <span className="block text-[10px] text-primary leading-none">
+                            <span className="block text-[11px] text-gray-500 leading-none">
                               {((it.weightPerUnit ?? 0) * (Number(it.quantity) || 0)).toFixed(1)} кг
                             </span>
                           )}
@@ -934,7 +936,7 @@ export default function Accounting(props: { embedTab?: string; section?: "sales"
                     {dnItems.some(it => (it.weightPerUnit ?? 0) > 0) && (
                       <div className="flex justify-between text-xs font-semibold border-t pt-2 mt-1">
                         <span>Вкупна тежина</span>
-                        <span className="text-primary">
+                        <span>
                           {dnItems.reduce((a, it) => a + (it.weightPerUnit ?? 0) * (Number(it.quantity) || 0), 0).toFixed(2)} кг
                         </span>
                       </div>
@@ -963,8 +965,7 @@ export default function Accounting(props: { embedTab?: string; section?: "sales"
                 </div>
                 <div className="flex gap-2">
                   <Button
-                    variant="default"
-                    className="flex-1 bg-emerald-600 hover:bg-emerald-700"
+                    className="flex-1"
                     disabled={!reportPeriod.startDate || !reportPeriod.endDate || reportLoading}
                     onClick={handleGenerateReport}
                   >
@@ -1018,7 +1019,7 @@ export default function Accounting(props: { embedTab?: string; section?: "sales"
                   return (
                     <div className="space-y-4">
                       {/* KPI grid */}
-                      <div className="grid grid-cols-3 gap-3">
+                      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
                         <Card className="bg-blue-50"><CardContent className="p-3"><p className="text-xs text-gray-600">Излезни фактури</p><p className="text-lg font-bold text-blue-700">{reportData.outgoing.count} · {mkd(reportData.outgoing.total)}</p></CardContent></Card>
                         <Card className="bg-emerald-50"><CardContent className="p-3"><p className="text-xs text-gray-600">Влезни фактури</p><p className="text-lg font-bold text-emerald-700">{reportData.incoming.count} · {mkd(reportData.incoming.total)}</p></CardContent></Card>
                         <Card className="bg-indigo-50"><CardContent className="p-3"><p className="text-xs text-gray-600">Работни налози</p><p className="text-lg font-bold text-indigo-700">{wo.length} · {mkd(woCost)}</p></CardContent></Card>
@@ -1075,16 +1076,12 @@ export default function Accounting(props: { embedTab?: string; section?: "sales"
         </div>
       </div>
 
-      {/* Search */}
-      <div className="relative">
-        <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-gray-400" />
-        <Input placeholder="Пребарувај..." value={search} onChange={(e) => setSearch(e.target.value)} className="pl-9" />
-      </div>
-
       {/* Tabs */}
       {!embedTab && (<>
-      <div className="flex flex-wrap gap-1 border-b border-gray-200">
-        {(section === "purchase" ? [
+      <PageTabs
+        value={tab}
+        onChange={setTab}
+        tabs={section === "purchase" ? [
           { key: "incoming", label: "Влезни фактури", icon: ArrowDownLeft },
           { key: "parsed", label: "Од PDF", icon: FileUp },
           { key: "email", label: "Од е-пошта", icon: Upload },
@@ -1093,16 +1090,16 @@ export default function Accounting(props: { embedTab?: string; section?: "sales"
           { key: "delivery", label: "Испратници", icon: Truck },
           { key: "returns", label: "Поврати", icon: RotateCcw },
           { key: "einvoice", label: "УЈП е-фактури", icon: FileText },
-        ]).map(t => {
-          const Icon = t.icon;
-          return (
-            <button key={t.key} onClick={() => setTab(t.key)} className={`flex items-center gap-1 px-4 py-2 text-sm font-medium border-b-2 transition-colors ${tab === t.key ? "border-primary text-primary" : "border-transparent text-gray-500 hover:text-gray-700"}`}>
-              <Icon className="h-4 w-4" />{t.label}
-            </button>
-          );
-        })}
-      </div>
+        ]}
+      />
       </>)}
+
+      {["outgoing", "incoming", "delivery"].includes(tab) && (
+        <div className="relative">
+          <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-gray-400" />
+          <Input placeholder="Пребарувај..." value={search} onChange={(e) => setSearch(e.target.value)} className="pl-9" />
+        </div>
+      )}
 
       {/* ===== OUTGOING INVOICES ===== */}
       {tab === "outgoing" && (
@@ -1293,19 +1290,19 @@ export default function Accounting(props: { embedTab?: string; section?: "sales"
                       <TableRow key={p.id}>
                         <TableCell className="max-w-[220px] truncate text-xs">{p.originalFileName}</TableCell>
                         <TableCell>
-                          <div className="text-sm">{p.supplierName || <span className="text-gray-300">не е препознаен</span>}</div>
+                          <div className="text-sm">{p.supplierName || <span className="text-gray-400">не е препознаен</span>}</div>
                           {(p as any).supplierTaxId && (
-                            <div className="text-[11px] text-gray-400 font-mono">
+                            <div className="text-xs text-gray-400 font-mono">
                               ЕДБ {(p as any).supplierTaxId}
-                              {!(p as any).matchedSupplierId && <span className="text-primary"> · нема во системот</span>}
+                              {!(p as any).matchedSupplierId && <span className="text-amber-700"> · нема во системот</span>}
                             </div>
                           )}
                         </TableCell>
-                        <TableCell className="font-mono text-sm">{p.invoiceNumber || <span className="text-gray-300">—</span>}</TableCell>
+                        <TableCell className="font-mono text-sm">{p.invoiceNumber || <span className="text-gray-400">—</span>}</TableCell>
                         <TableCell className="text-right">
                           <div className="font-medium">{p.totalAmount ? Number(p.totalAmount).toLocaleString("mk-MK", { minimumFractionDigits: 2 }) : "—"}</div>
                           {(p as any).baseAmount && (
-                            <div className="text-[11px] text-gray-400">
+                            <div className="text-xs text-gray-400">
                               основа {Number((p as any).baseAmount).toLocaleString("mk-MK")}
                             </div>
                           )}
@@ -1313,7 +1310,7 @@ export default function Accounting(props: { embedTab?: string; section?: "sales"
                         <TableCell className="text-gray-500 text-sm">
                           {formatDate(p.issueDate)}
                           {(p as any).dueDate && (
-                            <div className="text-[11px] text-gray-400">
+                            <div className="text-xs text-gray-400">
                               рок {formatDate((p as any).dueDate)}
                             </div>
                           )}
@@ -1322,7 +1319,7 @@ export default function Accounting(props: { embedTab?: string; section?: "sales"
                           <Badge className={
                             p.status === "imported" ? "bg-emerald-100 text-emerald-700"
                               : p.status === "verified" ? "bg-blue-100 text-blue-700"
-                              : p.status === "needs_review" ? "bg-warning/15 text-foreground/80"
+                              : p.status === "needs_review" ? "bg-amber-100 text-amber-800"
                               : "bg-gray-100 text-gray-700"}>
                             {p.status === "imported" ? "Импортирана"
                               : p.status === "verified" ? "Верифицирана"
@@ -1330,12 +1327,12 @@ export default function Accounting(props: { embedTab?: string; section?: "sales"
                               : "Прочитана"}
                           </Badge>
                           {typeof (p as any).confidence === "number" && (
-                            <div className={`text-[11px] mt-0.5 ${(p as any).confidence >= 80 ? "text-emerald-600" : (p as any).confidence >= 60 ? "text-gray-400" : "text-primary"}`}>
+                            <div className={`text-xs mt-0.5 ${(p as any).confidence >= 80 ? "text-emerald-600" : (p as any).confidence >= 60 ? "text-gray-400" : "text-amber-700"}`}>
                               сигурност {(p as any).confidence}%
                             </div>
                           )}
                           {(p as any).parseNotes && (
-                            <div className="text-[10px] text-primary max-w-[220px] leading-tight mt-0.5">
+                            <div className="text-[11px] text-amber-700 max-w-[220px] leading-tight mt-0.5">
                               {(p as any).parseNotes}
                             </div>
                           )}
@@ -1351,7 +1348,7 @@ export default function Accounting(props: { embedTab?: string; section?: "sales"
 
       {/* Издавање на нацрт */}
       <Dialog open={!!issueFor} onOpenChange={(o) => { if (!o) setIssueFor(null); }}>
-        <DialogContent className="max-w-md">
+        <DialogContent className="sm:max-w-md">
           <DialogHeader><DialogTitle>Издади {issueFor?.invoiceType === "credit_note" ? "книжно одобрување" : issueFor?.invoiceType === "proforma" ? "про-фактура" : "фактура"} {isDraftNo(issueFor?.invoiceNumber) ? "" : issueFor?.invoiceNumber}</DialogTitle></DialogHeader>
           {issueFor && (
             <div className="space-y-3 text-sm">
@@ -1454,7 +1451,7 @@ export default function Accounting(props: { embedTab?: string; section?: "sales"
               )}
               <div className="flex flex-wrap gap-2 pt-2">
                 {outDetail.status === "draft" && (
-                  <Button size="sm" className="bg-blue-600 hover:bg-blue-700" onClick={() => openIssue(outDetail)}><Stamp className="h-3.5 w-3.5 mr-1" />Издади</Button>
+                  <Button size="sm" onClick={() => openIssue(outDetail)}><Stamp className="h-3.5 w-3.5 mr-1" />Издади</Button>
                 )}
                 {outDetail.status === "draft" && (
                   <Button size="sm" variant="outline" onClick={() => startEdit(outDetail)}><Pencil className="h-3.5 w-3.5 mr-1" />Уреди</Button>

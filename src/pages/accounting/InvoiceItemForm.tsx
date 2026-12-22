@@ -97,7 +97,6 @@ export default function InvoiceItemForm({
           size="sm"
           variant={itemType === "product" ? "default" : "outline"}
           onClick={() => setItemType("product")}
-          className={itemType === "product" ? "bg-blue-500" : ""}
         >
           Производ (склад)
         </Button>
@@ -106,7 +105,6 @@ export default function InvoiceItemForm({
           size="sm"
           variant={itemType === "service" ? "default" : "outline"}
           onClick={() => setItemType("service")}
-          className={itemType === "service" ? "bg-purple-500" : ""}
         >
           Услуга
         </Button>
@@ -115,7 +113,6 @@ export default function InvoiceItemForm({
           size="sm"
           variant={itemType === "manual" ? "default" : "outline"}
           onClick={() => setItemType("manual")}
-          className={itemType === "manual" ? "bg-gray-500" : ""}
         >
           Рачен опис
         </Button>

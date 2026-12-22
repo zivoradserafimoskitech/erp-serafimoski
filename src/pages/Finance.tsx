@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useMemo, useState } from "react";
 import { DateInput } from "@/components/ui/date-input";
-import { useNavigate, useSearchParams } from "react-router";
+import { Link, useNavigate, useSearchParams } from "react-router";
 import { trpc } from "@/providers/trpc";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -10,7 +10,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import BankTab from "@/components/BankTab";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { toast } from "sonner";
 import { downloadTableXlsx } from "@/lib/xlsx";
@@ -23,6 +23,8 @@ import SettleTab from "@/components/SettleTab";
 import SearchPick from "@/components/SearchPick";
 import { BookOpen, Scale, FileSpreadsheet, Receipt, Wallet, Landmark, Coins, ListTree, RefreshCw, Plus, Trash2, AlertTriangle, Download, TrendingUp, ListChecks, Lock, Undo2, CalendarCheck, FileBarChart, Handshake } from "lucide-react";
 import { todayIso } from "@/lib/utils";
+import { PageTitle } from "@/components/layout/PageHeader";
+import StatStrip from "@/components/StatStrip";
 
 const today = () => todayIso();
 const yearStart = () => `${new Date().getFullYear()}-01-01`;
@@ -164,12 +166,12 @@ function JournalTab() {
       </div>
 
       {sync.data && sync.data.problems.length > 0 && (
-        <div className="rounded-lg border border-primary/40 bg-primary/10 px-4 py-3 text-sm">
-          <p className="font-medium text-warning-foreground flex items-center gap-1.5"><AlertTriangle className="h-4 w-4" />Не се книжени {sync.data.problems.length} документи</p>
+        <div className="rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm">
+          <p className="font-medium text-amber-900 flex items-center gap-1.5"><AlertTriangle className="h-4 w-4" />Не се книжени {sync.data.problems.length} документи</p>
           <ul className="mt-1 text-foreground/80 text-xs space-y-0.5">
             {sync.data.problems.slice(0, 8).map((p, i) => <li key={i}>{p.ref}: {p.reason}</li>)}
           </ul>
-          <p className="text-xs text-primary mt-1">Најчеста причина е курс што недостасува. Внеси го во табот „Курсна листа“ и повторно кликни „Книжи документи“.</p>
+          <p className="text-xs text-amber-700 mt-1">Најчеста причина е курс што недостасува. Внеси го во табот „Курсна листа“ и повторно кликни „Книжи документи“.</p>
         </div>
       )}
 
@@ -181,13 +183,13 @@ function JournalTab() {
               <div className="flex flex-wrap items-center gap-2 mb-1.5">
                 <span className="font-mono text-xs font-semibold text-gray-700">{e.number}</span>
                 <span className="text-xs text-gray-400">{fmtDate(e.date)}</span>
-                <Badge variant="outline" className="text-[10px] font-normal">{SOURCE_LBL[e.sourceType] ?? e.sourceType}</Badge>
-                {(e as any).templateName && <Badge variant="outline" className="text-[10px] font-normal border-primary/40 text-foreground/80">терк: {(e as any).templateName}</Badge>}
+                <Badge variant="outline" className="text-[11px] font-normal">{SOURCE_LBL[e.sourceType] ?? e.sourceType}</Badge>
+                {(e as any).templateName && <Badge variant="outline" className="text-[11px] font-normal border-primary/40 text-foreground/80">терк: {(e as any).templateName}</Badge>}
                 <span className="text-sm text-gray-700 flex-1 truncate">{e.description}</span>
                 {(() => { const href = e.sourceId != null ? SOURCE_HREF[e.sourceType]?.(e.sourceId, (e as any).source) : ""; return href ? (
                   <button className="text-xs text-primary hover:underline whitespace-nowrap" onClick={() => navigate(href)}>Отвори документ →</button>) : null; })()}
                 {(e as any).locked && <span title="Заклучен период — не се менува"><Lock className="h-3.5 w-3.5 text-slate-500" /></span>}
-                {(e as any).stornoOf && <Badge variant="outline" className="text-[10px] font-normal border-violet-300 text-violet-700">сторно</Badge>}
+                {(e as any).stornoOf && <Badge variant="outline" className="text-[11px] font-normal border-violet-300 text-violet-700">сторно</Badge>}
                 {e.sourceType === "manual" && !(e as any).stornoOf && (
                   <Button size="sm" variant="ghost" className="h-7 px-2 text-xs text-violet-700" title="Нов налог со обратни износи во тековниот период"
                     onClick={() => { setStornoFor({ id: e.id, number: e.number }); setStornoDate(today()); }}>
@@ -198,20 +200,20 @@ function JournalTab() {
                 )}
               </div>
               {(e as any).source && (() => { const src = (e as any).source; return (
-                <div className={`mb-1.5 flex flex-wrap items-center gap-2 text-xs ${src.orphan || src.missing ? "rounded-md bg-primary/10 px-2 py-1 text-warning-foreground" : "text-gray-500"}`}>
+                <div className={`mb-1.5 flex flex-wrap items-center gap-2 text-xs ${src.orphan || src.missing ? "rounded-md bg-amber-50 px-2 py-1 text-amber-900" : "text-gray-500"}`}>
                   <span><span className="text-gray-400">Од каде:</span> {src.text}</span>
                   {src.orphan && <span>— материјалот е избришан, па ова движење останало без материјал. Ако било проба, отстрани го.</span>}
                   {src.orphan && isAdmin && (
-                    <Button size="sm" variant="outline" className="h-6 px-2 text-xs border-primary/40" disabled={removeOrphan.isPending}
+                    <Button size="sm" variant="outline" className="h-6 px-2 text-xs" disabled={removeOrphan.isPending}
                       onClick={() => { if (confirm(`Да се отстрани движењето и налогот ${e.number}? Ова не може да се врати.`)) removeOrphan.mutate({ moveId: src.moveId }); }}>
                       Отстрани го движењето и налогот</Button>
                   )}
                 </div>); })()}
               <div className="grid grid-cols-[4rem_minmax(0,1fr)_6.5rem_6.5rem] sm:grid-cols-[4.5rem_minmax(0,24rem)_8rem_8rem] gap-x-3 gap-y-0.5 text-xs">
-                <span className="text-[10px] uppercase tracking-wider text-gray-400">Конто</span>
-                <span className="text-[10px] uppercase tracking-wider text-gray-400">Назив</span>
-                <span className="text-[10px] uppercase tracking-wider text-gray-400 text-right">Должи</span>
-                <span className="text-[10px] uppercase tracking-wider text-gray-400 text-right">Побарува</span>
+                <span className="text-xs text-gray-500">Конто</span>
+                <span className="text-xs text-gray-500">Назив</span>
+                <span className="text-xs text-gray-500 text-right">Должи</span>
+                <span className="text-xs text-gray-500 text-right">Побарува</span>
                 {e.lines.map((l, i) => (
                   <div key={i} className="contents">
                     <span className="font-mono text-gray-600">{l.account}</span>
@@ -247,7 +249,7 @@ function JournalTab() {
                   </SelectContent>
                 </Select>
               </div>
-              <p className="text-[11px] text-gray-500">{terk ? (terk.description || "Контата и страните се од теркот — пополни ги само износите.") : terks?.length ? "Избери терк и ќе ги пополниш само износите." : "Нема зачувани терк-ови — направи во табот „Терк“, или внеси слободно и кликни „Зачувај како терк“."}</p>
+              <p className="text-xs text-gray-500">{terk ? (terk.description || "Контата и страните се од теркот — пополни ги само износите.") : terks?.length ? "Избери терк и ќе ги пополниш само износите." : "Нема зачувани терк-ови — направи во табот „Терк“, или внеси слободно и кликни „Зачувај како терк“."}</p>
             </div>
             <div className="grid grid-cols-[10rem_1fr] gap-3">
               <div className="space-y-1"><Label className="text-xs">Датум</Label><DateInput value={mDate} onChange={(e) => setMDate(e.target.value)} /></div>
@@ -265,7 +267,7 @@ function JournalTab() {
                   ) : (
                     <SearchPick<string> items={accountItems} value={l.account || null} onChange={(v) => set({ account: v ?? "", partnerId: partnerKind(v ?? "") === partnerKind(l.account) ? l.partnerId : null })} placeholder="Избери конто" clearable={false} />
                   )}
-                  {l.note && <p className="text-[11px] text-gray-500 mt-0.5 px-1">{l.note}</p>}
+                  {l.note && <p className="text-xs text-gray-500 mt-0.5 px-1">{l.note}</p>}
                   {partnerKind(l.account) && (
                     <div className="mt-1">
                       <SearchPick items={partnerItems(partnerKind(l.account)!)} value={l.partnerId ?? null} onChange={(v) => set({ partnerId: v })}
@@ -293,7 +295,7 @@ function JournalTab() {
               </div>
               <span className={`text-sm tabular-nums ${Math.abs(diff) < 0.005 && dSum > 0 ? "text-emerald-700" : "text-red-600"}`}>Должи {fmt(dSum)} · Побарува {fmt(cSum)}</span>
             </div>
-            {missingPartner && <p className="text-xs text-primary">Избери купувач/добавувач на редот со конто на купувачи или добавувачи — така налогот влегува во неговото салдо.</p>}
+            {missingPartner && <p className="text-xs text-amber-700">Избери купувач/добавувач на редот со конто на купувачи или добавувачи — така налогот влегува во неговото салдо.</p>}
             <Button className="w-full" disabled={manual.isPending || Math.abs(diff) > 0.005 || dSum === 0 || mDesc.length < 2 || missingPartner || mLines.some(l => !l.account && (l.debit || l.credit))}
               onClick={() => manual.mutate({ date: mDate, description: mDesc, templateName: terk?.name,
                 lines: mLines.filter(l => l.account && ((parseFloat(l.debit) || 0) + (parseFloat(l.credit) || 0)) > 0)
@@ -311,7 +313,7 @@ function JournalTab() {
           <div className="space-y-1"><Label className="text-xs">Датум на сторно (отворен период)</Label><DateInput value={stornoDate} onChange={(e) => setStornoDate(e.target.value)} /></div>
           <div className="flex justify-end gap-2">
             <Button variant="outline" onClick={() => setStornoFor(null)}>Откажи</Button>
-            <Button className="bg-violet-600 hover:bg-violet-700" disabled={storno.isPending || !stornoDate} onClick={() => stornoFor && storno.mutate({ id: stornoFor.id, date: stornoDate })}>Сторнирај</Button>
+            <Button disabled={storno.isPending || !stornoDate} onClick={() => stornoFor && storno.mutate({ id: stornoFor.id, date: stornoDate })}>Сторнирај</Button>
           </div>
         </DialogContent>
       </Dialog>
@@ -346,7 +348,7 @@ function TrialBalanceTab({ onOpenCard }: { onOpenCard: (code: string) => void })
         <Button size="sm" variant="outline" onClick={exportCsv} disabled={!data?.accounts.length}><Download className="h-3.5 w-3.5 mr-1.5" />Excel</Button>
       </div>
       {data && (data.unposted.invoices > 0 || data.unposted.incoming > 0) && (
-        <p className="text-sm text-primary">Има некнижени документи ({data.unposted.invoices} излезни, {data.unposted.incoming} влезни фактури) — отвори „Налози“ за да се книжат.</p>
+        <p className="text-sm text-amber-700">Има некнижени документи ({data.unposted.invoices} излезни, {data.unposted.incoming} влезни фактури) — отвори „Налози“ за да се книжат.</p>
       )}
       <Card><CardContent className="p-0">
         <Table>
@@ -372,7 +374,7 @@ function TrialBalanceTab({ onOpenCard }: { onOpenCard: (code: string) => void })
                     </TableRow>
                     {(!next || next.code[0] !== a.code[0]) && (
                       <TableRow className="bg-gray-50 hover:bg-gray-50">
-                        <TableCell colSpan={2} className="text-xs font-semibold text-gray-500 uppercase tracking-wider">Класа {a.code[0]}</TableCell>
+                        <TableCell colSpan={2} className="text-xs font-semibold text-gray-500">Класа {a.code[0]}</TableCell>
                         <TableCell className="text-right tabular-nums text-xs font-semibold">{fmt(g.opening)}</TableCell>
                         <TableCell className="text-right tabular-nums text-xs font-semibold">{fmt(g.debit)}</TableCell>
                         <TableCell className="text-right tabular-nums text-xs font-semibold">{fmt(g.credit)}</TableCell>
@@ -383,11 +385,11 @@ function TrialBalanceTab({ onOpenCard }: { onOpenCard: (code: string) => void })
                 );
               })}
             {data && data.accounts.length > 0 && (
-              <TableRow className="bg-gray-900 hover:bg-gray-900 text-white">
-                <TableCell colSpan={3} className="font-semibold text-white">Вкупно</TableCell>
-                <TableCell className="text-right tabular-nums font-semibold text-white">{fmt(data.totals.debit)}</TableCell>
-                <TableCell className="text-right tabular-nums font-semibold text-white">{fmt(data.totals.credit)}</TableCell>
-                <TableCell className="text-right text-xs text-white">{Math.abs(data.totals.debit - data.totals.credit) < 0.01 ? "во рамнотежа ✓" : "НЕ Е ВО РАМНОТЕЖА"}</TableCell>
+              <TableRow className="border-t-2 border-gray-400 bg-gray-100 hover:bg-gray-100 font-semibold">
+                <TableCell colSpan={3} className="font-semibold">Вкупно</TableCell>
+                <TableCell className="text-right tabular-nums font-semibold">{fmt(data.totals.debit)}</TableCell>
+                <TableCell className="text-right tabular-nums font-semibold">{fmt(data.totals.credit)}</TableCell>
+                <TableCell className="text-right text-xs font-medium">{Math.abs(data.totals.debit - data.totals.credit) < 0.01 ? "во рамнотежа ✓" : <span className="font-semibold text-red-700">НЕ Е ВО РАМНОТЕЖА</span>}</TableCell>
               </TableRow>
             )}
           </TableBody>
@@ -465,24 +467,24 @@ function VatTab() {
       {data && (
         <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
           <Card><CardContent className="p-4">
-            <p className="text-[11px] uppercase tracking-wider text-gray-400 font-semibold mb-2">Излезен ДДВ (продажба)</p>
+            <p className="text-xs text-gray-500 font-semibold mb-2">Излезен ДДВ (продажба)</p>
             {data.summary.output.map(g => <div key={g.key} className="flex justify-between text-sm py-0.5"><span className="text-gray-500">{VAT_KEY[g.key] ?? g.key + "%"}</span><span className="tabular-nums">{fmt(g.base)} / <b>{fmt(g.vat)}</b></span></div>)}
             <p className="text-lg font-bold mt-2 tabular-nums">{fmt(data.summary.outVat)} ден</p>
           </CardContent></Card>
           <Card><CardContent className="p-4">
-            <p className="text-[11px] uppercase tracking-wider text-gray-400 font-semibold mb-2">Претходен ДДВ (набавки)</p>
+            <p className="text-xs text-gray-500 font-semibold mb-2">Претходен ДДВ (набавки)</p>
             {data.summary.input.map(g => <div key={g.key} className="flex justify-between text-sm py-0.5"><span className="text-gray-500">{VAT_KEY[g.key] ?? g.key + "%"}</span><span className="tabular-nums">{fmt(g.base)} / <b>{fmt(g.vat)}</b></span></div>)}
             <p className="text-lg font-bold mt-2 tabular-nums">{fmt(data.summary.inVat)} ден</p>
           </CardContent></Card>
-          <Card className={data.summary.payable >= 0 ? "border-primary/40 bg-primary/10" : "border-emerald-300 bg-emerald-50/60"}><CardContent className="p-4">
-            <p className="text-[11px] uppercase tracking-wider text-gray-500 font-semibold mb-2">{data.summary.payable >= 0 ? "ДДВ за уплата" : "ДДВ за поврат"}</p>
+          <Card className={data.summary.payable >= 0 ? "border-amber-300 bg-amber-50" : "border-emerald-300 bg-emerald-50/60"}><CardContent className="p-4">
+            <p className="text-xs text-gray-500 font-semibold mb-2">{data.summary.payable >= 0 ? "ДДВ за уплата" : "ДДВ за поврат"}</p>
             <p className="text-3xl font-bold tabular-nums">{fmt(Math.abs(data.summary.payable))} <span className="text-base">ден</span></p>
             <p className="text-xs text-gray-500 mt-2">Помош за ДДВ пријавата. Бројките провери ги со сметководителот пред поднесување.</p>
           </CardContent></Card>
         </div>
       )}
       {data && (data as any).warnings?.length > 0 && (
-        <div className="rounded-lg border border-primary/40 bg-primary/10 px-3 py-2 text-sm text-warning-foreground">
+        <div className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900">
           <p className="font-medium flex items-center gap-1.5"><AlertTriangle className="h-4 w-4" />Провери пред ДДВ пријавата: ДДВ не одговара на стапката</p>
           <ul className="mt-1 text-xs space-y-0.5">{(data as any).warnings.slice(0, 10).map((w: string, i: number) => <li key={i}>{w}</li>)}</ul>
         </div>
@@ -507,7 +509,7 @@ function VatTab() {
               : rows.map((r, i) => (
                 <TableRow key={r.id}>
                   <TableCell className="text-gray-400">{i + 1}</TableCell>
-                  <TableCell className="font-mono text-xs">{r.number}{r.creditNote && <Badge className="ml-1.5 bg-red-100 text-red-700 text-[10px]">КО</Badge>}</TableCell>
+                  <TableCell className="font-mono text-xs">{r.number}{r.creditNote && <Badge className="ml-1.5 bg-red-100 text-red-700 text-[11px]">КО</Badge>}</TableCell>
                   <TableCell className="whitespace-nowrap">{fmtDate(r.date)}</TableCell>
                   <TableCell>{r.partner}{r.foreign && <span className="text-xs text-gray-400"> · {r.country || r.currency}</span>}</TableCell>
                   <TableCell className="text-xs text-gray-500">{r.taxId}</TableCell>
@@ -561,19 +563,12 @@ function CashTab({ presetInvoiceId }: { presetInvoiceId?: number | null }) {
           <Button size="sm" className="bg-red-600 hover:bg-red-700" onClick={() => openDlg("out")}><Plus className="h-3.5 w-3.5 mr-1" />Исплатница</Button>
         </div>
       </div>
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-        {[
-          { l: "Почетно салдо", v: data?.opening, c: "" },
-          { l: "Уплати", v: data?.ins, c: "text-emerald-700" },
-          { l: "Исплати", v: data?.outs, c: "text-red-600" },
-          { l: "Салдо во благајна", v: data?.closing, c: "text-primary" },
-        ].map(k => (
-          <Card key={k.l}><CardContent className="p-4">
-            <p className="text-[11px] uppercase tracking-wider text-gray-400 font-semibold">{k.l}</p>
-            <p className={`text-2xl font-bold tabular-nums ${k.c}`}>{fmt(k.v)}</p>
-          </CardContent></Card>
-        ))}
-      </div>
+      <StatStrip items={[
+        { label: "Почетно салдо", value: fmt(data?.opening), unit: "ден" },
+        { label: "Уплати", value: fmt(data?.ins), unit: "ден", tone: data?.ins ? "good" : undefined },
+        { label: "Исплати", value: fmt(data?.outs), unit: "ден", tone: data?.outs ? "bad" : undefined },
+        { label: "Салдо во благајна", value: fmt(data?.closing), unit: "ден" },
+      ]} />
       <Card><CardContent className="p-0">
         <Table>
           <TableHeader><TableRow>
@@ -776,20 +771,12 @@ function ProfitTab() {
         <PeriodPicker from={from} to={to} onChange={(a, b) => { setFrom(a); setTo(b); }} />
         <Button size="sm" variant="outline" onClick={exportCsv} disabled={!data?.rows.length}><Download className="h-3.5 w-3.5 mr-1.5" />Excel</Button>
       </div>
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-        {[
-          { l: "Приход", v: fmt(t?.revenue), c: "" },
-          { l: "Планиран трошок", v: fmt(t?.plannedCost), c: "text-gray-600" },
-          { l: "Реален трошок", v: fmt(t?.actualCost), c: "text-gray-800" },
-          { l: `Добивка${margin !== null ? ` · ${margin.toFixed(1)}%` : ""}`, v: fmt(t?.profit), c: (t?.profit ?? 0) >= 0 ? "text-emerald-700" : "text-red-600" },
-        ].map(k => (
-          <Card key={k.l}><CardContent className="p-4">
-            <p className="text-[11px] uppercase tracking-wider text-gray-400 font-semibold">{k.l}</p>
-            <p className={`text-2xl font-bold tabular-nums ${k.c}`}>{k.v}</p>
-            <p className="text-[11px] text-gray-400 mt-0.5">од {t?.counted ?? 0} нарачки со познат трошок</p>
-          </CardContent></Card>
-        ))}
-      </div>
+      <StatStrip items={[
+        { label: "Приход", value: fmt(t?.revenue), unit: "ден", hint: `од ${t?.counted ?? 0} нарачки со познат трошок` },
+        { label: "Планиран трошок", value: fmt(t?.plannedCost), unit: "ден" },
+        { label: "Реален трошок", value: fmt(t?.actualCost), unit: "ден" },
+        { label: "Добивка", value: fmt(t?.profit), unit: "ден", tone: !t?.counted ? undefined : (t.profit ?? 0) >= 0 ? "good" : "bad", hint: margin !== null ? `маржа ${margin.toFixed(1)}%` : undefined },
+      ]} />
       <Card><CardContent className="p-0">
         <Table>
           <TableHeader><TableRow>
@@ -806,21 +793,21 @@ function ProfitTab() {
                   <TableRow key={r.orderId}>
                     <TableCell>
                       <div className="font-mono text-xs font-semibold">{r.orderNumber}</div>
-                      <div className="text-[11px] text-gray-400">{fmtDate(r.date)}{r.workOrders.length ? ` · ${r.workOrders.join(", ")}` : " · без налог"}{!r.finished && r.workOrders.length ? " · во тек" : ""}</div>
+                      <div className="text-xs text-gray-400">{fmtDate(r.date)}{r.workOrders.length ? ` · ${r.workOrders.join(", ")}` : " · без налог"}{!r.finished && r.workOrders.length ? " · во тек" : ""}</div>
                     </TableCell>
                     <TableCell className="text-sm">{r.customer}</TableCell>
                     <TableCell className="text-right tabular-nums">
                       {r.revenue === null ? <span className="text-red-600 text-xs">нема курс</span> : fmt(r.revenue)}
-                      <div className="text-[10px] text-gray-400">{r.revenueSource === "invoiced" ? "фактурирано" : "по нарачка"}{r.currency !== "MKD" ? ` · ${r.currency}` : ""}</div>
+                      <div className="text-[11px] text-gray-400">{r.revenueSource === "invoiced" ? "фактурирано" : "по нарачка"}{r.currency !== "MKD" ? ` · ${r.currency}` : ""}</div>
                     </TableCell>
                     <TableCell className="text-right tabular-nums text-gray-500">{fmt(r.plannedCost)}</TableCell>
                     <TableCell className="text-right tabular-nums">
                       {fmt(r.actualCost)}
-                      <div className="text-[10px] text-gray-400">{r.costSource === "workorders" ? `од налог: мат. ${fmt(r.materialCost)} · опер. ${fmt(r.operationCost)}`
+                      <div className="text-[11px] text-gray-400">{r.costSource === "workorders" ? `од налог: мат. ${fmt(r.materialCost)} · опер. ${fmt(r.operationCost)}`
                         : "проценка од понудата (нема налог)"}</div>
                     </TableCell>
-                    <TableCell className={`text-right tabular-nums text-sm ${(r.variance ?? 0) > 0 ? "text-red-600" : "text-emerald-700"}`}>{r.variance === null ? <span className="text-gray-300">—</span> : `${r.variance > 0 ? "+" : ""}${fmt(r.variance)}`}</TableCell>
-                    <TableCell className={`text-right tabular-nums font-semibold ${(r.profit ?? 0) >= 0 ? "text-emerald-700" : "text-red-600"}`}>{r.profit === null ? <span className="text-gray-300 font-normal">—</span> : fmt(r.profit)}</TableCell>
+                    <TableCell className={`text-right tabular-nums text-sm ${(r.variance ?? 0) > 0 ? "text-red-600" : "text-emerald-700"}`}>{r.variance === null ? <span className="text-gray-400">—</span> : `${r.variance > 0 ? "+" : ""}${fmt(r.variance)}`}</TableCell>
+                    <TableCell className={`text-right tabular-nums font-semibold ${(r.profit ?? 0) >= 0 ? "text-emerald-700" : "text-red-600"}`}>{r.profit === null ? <span className="text-gray-400 font-normal">—</span> : fmt(r.profit)}</TableCell>
                     <TableCell>
                       {m === null ? <span className="text-xs text-gray-400">—</span> : (
                         <div className="flex items-center gap-2">
@@ -862,37 +849,45 @@ export default function Finance() {
   const [cardCode, setCardCode] = useState("");
   return (
     <div className="space-y-6">
-      <div>
-        <h2 className="text-2xl font-bold text-gray-800">Финансии</h2>
-        <p className="text-gray-500 mt-1">Пари и книговодство — банка, благајна, ДДВ, добивка и главна книга. Фактурите и уплатите се книжат автоматски.</p>
-        <p className="text-sm"><a className="text-amber-700 hover:underline" href="/izvestai">Сите извештаи на едно место →</a></p>
-      </div>
+      <PageTitle title="Финансии" description={<>Пари и книговодство — банка, благајна, ДДВ, добивка и главна книга. Фактурите и уплатите се книжат автоматски. <Link className="text-primary hover:underline" to="/izvestai">Сите извештаи на едно место</Link></>} />
       <Tabs value={tab} onValueChange={setTab}>
         {/* Групирано по тоа што бара корисникот: пари -> извештаи -> главна книга -> поставки */}
-        <div className="flex flex-wrap gap-x-5 gap-y-2">
+        {/* на телефон и таблет 14 дела не собираат, па се бираат од паѓачка листа со истите групи */}
+        <Select value={tab} onValueChange={setTab}>
+          <SelectTrigger className="h-11 w-full font-medium sm:max-w-sm xl:hidden" aria-label="Дел од Финансии"><SelectValue /></SelectTrigger>
+          <SelectContent>
+            {FIN_GROUPS.map(g => (
+              <SelectGroup key={g.label}>
+                <SelectLabel>{g.label}</SelectLabel>
+                {g.tabs.map(t => <SelectItem key={t.key} value={t.key}>{t.label}</SelectItem>)}
+              </SelectGroup>
+            ))}
+          </SelectContent>
+        </Select>
+        <div className="hidden flex-wrap gap-x-7 gap-y-3 xl:flex">
           {FIN_GROUPS.map(g => (
-            <div key={g.label} className="space-y-1">
-              <div className="text-[10px] uppercase tracking-wider text-gray-400 pl-1">{g.label}</div>
-              <TabsList className="bg-primary/10 h-auto">
+            <div key={g.label}>
+              <div className="px-3 font-display text-[13px] font-semibold text-gray-500">{g.label}</div>
+              <TabsList className="xl:w-auto">
                 {g.tabs.map(t => { const I = t.icon; return <TabsTrigger key={t.key} value={t.key}><I className="h-4 w-4 mr-1.5" />{t.label}</TabsTrigger>; })}
               </TabsList>
             </div>
           ))}
         </div>
-        <TabsContent value="bank" className="mt-4"><BankTab /></TabsContent>
-        <TabsContent value="profit" className="mt-4"><ProfitTab /></TabsContent>
-        <TabsContent value="journal" className="mt-4"><JournalTab /></TabsContent>
-        <TabsContent value="terk" className="mt-4"><TerkTab /></TabsContent>
-        <TabsContent value="lock" className="mt-4"><PeriodLockTab /></TabsContent>
-        <TabsContent value="periodEnd" className="mt-4"><PeriodEndTab /></TabsContent>
-        <TabsContent value="trial" className="mt-4"><TrialBalanceTab onOpenCard={(c) => { setCardCode(c); setTab("card"); }} /></TabsContent>
-        <TabsContent value="card" className="mt-4"><AccountCardTab code={cardCode} setCode={setCardCode} /></TabsContent>
-        <TabsContent value="vat" className="mt-4"><VatTab /></TabsContent>
-        <TabsContent value="statements" className="mt-4"><StatementsTab /></TabsContent>
-        <TabsContent value="settle" className="mt-4"><SettleTab /></TabsContent>
-        <TabsContent value="cash" className="mt-4"><CashTab presetInvoiceId={cashInvoice} /></TabsContent>
-        <TabsContent value="rates" className="mt-4"><RatesTab /></TabsContent>
-        <TabsContent value="chart" className="mt-4"><ChartTab /></TabsContent>
+        <TabsContent value="bank"><BankTab /></TabsContent>
+        <TabsContent value="profit"><ProfitTab /></TabsContent>
+        <TabsContent value="journal"><JournalTab /></TabsContent>
+        <TabsContent value="terk"><TerkTab /></TabsContent>
+        <TabsContent value="lock"><PeriodLockTab /></TabsContent>
+        <TabsContent value="periodEnd"><PeriodEndTab /></TabsContent>
+        <TabsContent value="trial"><TrialBalanceTab onOpenCard={(c) => { setCardCode(c); setTab("card"); }} /></TabsContent>
+        <TabsContent value="card"><AccountCardTab code={cardCode} setCode={setCardCode} /></TabsContent>
+        <TabsContent value="vat"><VatTab /></TabsContent>
+        <TabsContent value="statements"><StatementsTab /></TabsContent>
+        <TabsContent value="settle"><SettleTab /></TabsContent>
+        <TabsContent value="cash"><CashTab presetInvoiceId={cashInvoice} /></TabsContent>
+        <TabsContent value="rates"><RatesTab /></TabsContent>
+        <TabsContent value="chart"><ChartTab /></TabsContent>
       </Tabs>
     </div>
   );

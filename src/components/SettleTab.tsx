@@ -5,6 +5,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Card, CardContent } from "@/components/ui/card";
 import { DateInput } from "@/components/ui/date-input";
+import { PlainTable } from "@/components/ui/plain-table";
 import SearchPick from "@/components/SearchPick";
 import SendEmailDialog from "@/components/SendEmailDialog";
 import { toast } from "sonner";
@@ -108,10 +109,10 @@ function PaymentOrders({ settings }: { settings: any }) {
             Направи налози
           </Button>
         </div>
-        {!companyAccOk && <p className="text-xs text-primary flex items-center gap-1"><AlertTriangle className="h-3.5 w-3.5" />Внеси ја жиро-сметката на фирмата во Подесувања → Фирма (оди во секој налог како сметка на налогодавач).</p>}
+        {!companyAccOk && <p className="text-xs text-amber-700 flex items-center gap-1"><AlertTriangle className="h-3.5 w-3.5 shrink-0" />Внеси ја жиро-сметката на фирмата во Подесувања → Фирма (оди во секој налог како сметка на налогодавач).</p>}
         {badAcc.length > 0 && <p className="text-xs text-red-600">Жиро-сметка недостасува или не е точна (15 цифри) за: {badAcc.map((r) => r.supplier).join(", ")}</p>}
         <div className="overflow-x-auto">
-          <table className="w-full text-sm">
+          <table className="w-full min-w-[60rem] text-sm">
             <thead><tr className="text-xs text-gray-500 border-b">
               <th className="w-8" /><th className="text-left font-medium py-2">Добавувач / фактура</th><th className="text-left font-medium">Доспева</th>
               <th className="text-right font-medium">Останува</th><th className="text-right font-medium w-32">Износ</th><th className="text-left font-medium pl-3 w-48">Жиро-сметка на примач</th>
@@ -123,7 +124,7 @@ function PaymentOrders({ settings }: { settings: any }) {
                 return (
                   <tr key={r.id} className={`border-b border-gray-100 ${d.on ? "bg-primary/10" : ""}`}>
                     <td className="py-1.5"><input type="checkbox" checked={d.on} onChange={(e) => set(r.id, { on: e.target.checked })} /></td>
-                    <td><div className="font-medium">{r.supplier}</div><div className="text-xs text-gray-500 font-mono">{r.number}{r.inBatch ? <span className="ml-1.5 font-sans text-primary">· веќе во налог од {fmtD(r.inBatch.date)}</span> : null}</div></td>
+                    <td><div className="font-medium">{r.supplier}</div><div className="text-xs text-gray-500 font-mono">{r.number}{r.inBatch ? <span className="ml-1.5 font-sans text-amber-700">· веќе во налог од {fmtD(r.inBatch.date)}</span> : null}</div></td>
                     <td className={`text-xs whitespace-nowrap ${r.overdue ? "text-red-600 font-medium" : "text-gray-600"}`}>{fmtD(r.dueDate)}{r.overdue ? " · доцни" : ""}</td>
                     <td className="text-right tabular-nums">{fmt(r.open)}</td>
                     <td className="pl-2"><Input className="h-8 text-right" value={d.amount} onChange={(e) => set(r.id, { amount: e.target.value })} /></td>
@@ -161,7 +162,7 @@ function PaymentOrders({ settings }: { settings: any }) {
 
 // ───────────────────────── ИОС ─────────────────────────
 const IOS_STATUS: Record<string, { label: string; cls: string }> = {
-  sent: { label: "пратен, чека одговор", cls: "bg-primary/10 text-foreground/80" },
+  sent: { label: "пратен, чека одговор", cls: "bg-amber-50 text-amber-700" },
   confirmed: { label: "потврден", cls: "bg-emerald-50 text-emerald-700" },
   disputed: { label: "оспорен", cls: "bg-red-50 text-red-700" },
 };
@@ -210,7 +211,7 @@ function Ios({ settings }: { settings: any }) {
             <button key={`${p.partnerType}:${p.partnerId}`} onClick={() => setSel({ partnerType: p.partnerType, partnerId: p.partnerId })}
               className={`w-full text-left px-3 py-2 border-b text-sm hover:bg-accent/50 ${on ? "bg-primary/10" : ""}`}>
               <div className="flex justify-between gap-2"><span className="font-medium truncate">{p.name}</span><span className="tabular-nums">{fmt(p.balance)}</span></div>
-              <div className="text-[11px] text-gray-500">{p.partnerType === "customer" ? "купувач — ни должи" : "добавувач — му должиме"}{p.lastIos ? <span className={`ml-1.5 rounded px-1 ${IOS_STATUS[p.lastIos.status]?.cls}`}>ИОС {fmtD(p.lastIos.asOf)}: {IOS_STATUS[p.lastIos.status]?.label}</span> : null}</div>
+              <div className="text-xs text-gray-500">{p.partnerType === "customer" ? "купувач — ни должи" : "добавувач — му должиме"}{p.lastIos ? <span className={`ml-1.5 rounded px-1 ${IOS_STATUS[p.lastIos.status]?.cls}`}>ИОС {fmtD(p.lastIos.asOf)}: {IOS_STATUS[p.lastIos.status]?.label}</span> : null}</div>
             </button>
           );
         })}
@@ -231,7 +232,7 @@ function Ios({ settings }: { settings: any }) {
               <Button size="sm" className="h-9" onClick={() => setMail(true)}><Mail className="h-3.5 w-3.5 mr-1" />Прати</Button>
             </div>
           </div>
-          <table className="w-full text-sm">
+          <PlainTable>
             <thead><tr className="text-xs text-gray-500 border-b"><th className="text-left font-medium py-1.5">Документ</th><th className="text-left font-medium">Датум</th><th className="text-left font-medium">Доспева</th><th className="text-right font-medium">Износ</th><th className="text-right font-medium">Платено</th><th className="text-right font-medium">Отворено (ден)</th></tr></thead>
             <tbody>
               {d.items.map((i, k) => (
@@ -243,7 +244,7 @@ function Ios({ settings }: { settings: any }) {
               {Math.abs(d.manual) >= 0.01 && <tr className="border-b border-gray-100"><td colSpan={5} className="py-1.5 text-gray-600">Почетна состојба / рачни налози</td><td className="text-right tabular-nums">{fmt(d.manual)}</td></tr>}
               <tr className="font-semibold bg-gray-50"><td colSpan={5} className="py-1.5">Салдо на {fmtD(d.asOf)}</td><td className="text-right tabular-nums">{fmt(d.balance)}</td></tr>
             </tbody>
-          </table>
+          </PlainTable>
           {!!d.log.length && (
             <div className="border-t pt-2 space-y-1.5 text-sm">
               <p className="text-xs font-semibold text-gray-500">Пратени ИОС</p>
@@ -251,7 +252,7 @@ function Ios({ settings }: { settings: any }) {
                 <div key={l.id} className="flex flex-wrap items-center gap-2">
                   <span className="w-24 text-gray-600">{fmtD(l.asOf)}</span>
                   <span className="tabular-nums w-28 text-right">{fmt(l.balance)}</span>
-                  <span className={`text-[11px] rounded px-1.5 py-0.5 ${IOS_STATUS[l.status]?.cls}`}>{IOS_STATUS[l.status]?.label}</span>
+                  <span className={`text-xs rounded px-1.5 py-0.5 ${IOS_STATUS[l.status]?.cls}`}>{IOS_STATUS[l.status]?.label}</span>
                   <span className="flex-1 text-xs text-gray-500 truncate">{l.note ?? l.sentTo ?? ""}</span>
                   {l.status === "sent" && <>
                     <Button size="sm" variant="ghost" className="h-7 text-emerald-700" onClick={() => answer.mutate({ id: l.id, status: "confirmed" })}><CheckCircle2 className="h-3.5 w-3.5 mr-1" />Потврден</Button>
@@ -325,9 +326,9 @@ function Compensations({ settings }: { settings: any }) {
 
   const side = (title: string, docs: any[] | undefined, t: string) => (
     <div className="rounded-lg border p-3 space-y-1">
-      <p className="text-xs font-semibold text-gray-500 uppercase tracking-wider">{title}</p>
+      <p className="text-xs font-semibold text-gray-500">{title}</p>
       {!docs?.length ? <p className="text-sm text-gray-400 py-2">Нема отворени фактури</p> : docs.map((d) => (
-        <div key={d.id} className={`flex items-center gap-2 text-sm ${d.usable ? "" : "opacity-50"}`}>
+        <div key={d.id} className={`flex items-center gap-2 text-sm ${d.usable ? "" : "is-off"}`}>
           <input type="checkbox" disabled={!d.usable} checked={!!amt[key(t, d.id)]} onChange={(e) => setAmt((a) => { const n = { ...a }; if (e.target.checked) n[key(t, d.id)] = String(d.open); else delete n[key(t, d.id)]; return n; })} />
           <span className="font-mono text-xs w-28 truncate">{d.number}</span><span className="text-xs text-gray-500 w-20">{fmtD(d.date)}</span>
           <span className="flex-1 text-right tabular-nums text-gray-600">{fmt(d.open)}{d.currency !== "MKD" ? ` ${d.currency}` : ""}</span>
@@ -358,7 +359,7 @@ function Compensations({ settings }: { settings: any }) {
             <div className="flex flex-wrap items-center gap-2">
               <Button size="sm" variant="outline" onClick={equalize}><Scale className="h-3.5 w-3.5 mr-1.5" />Изедначи автоматски</Button>
               <Input className="h-9 flex-1 min-w-[12rem]" value={note} onChange={(e) => setNote(e.target.value)} placeholder="Забелешка (не е задолжително)" />
-              <span className={`text-sm ${Math.abs(sR - sP) < 0.005 && sR > 0 ? "text-emerald-700" : "text-primary"}`}>{Math.abs(sR - sP) < 0.005 && sR > 0 ? `Изедначено: ${fmt(sR)} ден` : `Разлика ${fmt(Math.abs(sR - sP))} ден — двете страни мора да се еднакви`}</span>
+              <span className={`text-sm ${Math.abs(sR - sP) < 0.005 && sR > 0 ? "text-emerald-700" : "text-amber-700"}`}>{Math.abs(sR - sP) < 0.005 && sR > 0 ? `Изедначено: ${fmt(sR)} ден` : `Разлика ${fmt(Math.abs(sR - sP))} ден — двете страни мора да се еднакви`}</span>
               <Button className="h-9" disabled={create.isPending || sR <= 0 || Math.abs(sR - sP) >= 0.005}
                 onClick={() => create.mutate({ date, customerId, supplierId, items, note: note || undefined })}>Направи компензација</Button>
             </div>
@@ -370,7 +371,7 @@ function Compensations({ settings }: { settings: any }) {
         <Card><CardContent className="p-4 space-y-2 text-sm">
           <p className="font-semibold">Компензации</p>
           {list.map((c) => (
-            <div key={c.id} className={`flex flex-wrap items-center gap-2 border-t pt-2 ${c.status !== "active" ? "opacity-50" : ""}`}>
+            <div key={c.id} className={`flex flex-wrap items-center gap-2 border-t pt-2 ${c.status !== "active" ? "is-off" : ""}`}>
               <span className="font-mono text-xs w-28">{c.number}</span><span className="w-24 text-gray-600">{fmtD(c.date)}</span>
               <span className="flex-1">{c.customer.name}{c.supplier.name && c.supplier.name !== c.customer.name ? ` / ${c.supplier.name}` : ""} · <b>{fmt(c.amount)} ден</b> <span className="text-xs text-gray-400">· {c.items.length} фактури{c.status !== "active" ? " · поништена" : ""}</span></span>
               <Button size="sm" variant="outline" className="h-7" onClick={async () => { try { saveBlob(await htmlToPdfBlob(compHtml(c, settings)), `${c.number.replace(/[^\wа-шА-Ш]+/g, "-")}.pdf`); } catch (e: any) { toast.error(e.message); } }}><FileText className="h-3.5 w-3.5 mr-1" />PDF</Button>

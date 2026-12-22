@@ -18,7 +18,7 @@ import {
   Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
 } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
-import { Search, Plus, AlertTriangle, ArrowDownLeft, ArrowLeftRight, Package, Scissors, Pencil, Weight, ShieldCheck, ClipboardCheck } from "lucide-react";
+import { Search, Plus, AlertTriangle, ArrowDownLeft, ArrowLeftRight, Package, Scissors, Pencil, Weight, ShieldCheck, ClipboardCheck, Boxes } from "lucide-react";
 import RemnantsTab from "@/components/RemnantsTab";
 import CertificatesTab from "@/components/CertificatesTab";
 import InventoryCountTab from "@/components/InventoryCountTab";
@@ -26,6 +26,9 @@ import StockTransferTab from "@/components/StockTransferTab";
 import { WeightCalculator, lineWeightKg, unitMeta } from "@/components/WeightCalculator";
 import { DENSITIES } from "@contracts/weight-geometry";
 import { WeightAutofill } from "@/components/WeightAutofill";
+import { PageTitle } from "@/components/layout/PageHeader";
+import PageTabs from "@/components/layout/PageTabs";
+import StatStrip from "@/components/StatStrip";
 
 const materialTypes: Record<string, string> = {
   steel_sheet: "Челичен лим", steel_profile: "Челичен профил", steel_bar: "Челична прачка",
@@ -141,17 +144,14 @@ export default function Storage() {
   return (
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-        <div>
-          <h2 className="text-2xl font-bold text-gray-800">Управување со склад</h2>
-          <p className="text-gray-500 mt-1">Материјали и залихи</p>
-        </div>
+        <PageTitle title="Управување со склад" description="Материјали и залихи" />
         <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
           <DialogTrigger asChild>
             <Button>
               <Plus className="h-4 w-4 mr-2" />Нов материјал
             </Button>
           </DialogTrigger>
-          <DialogContent className="max-w-lg max-h-[90vh] overflow-y-auto">
+          <DialogContent className="sm:max-w-lg max-h-[90vh] overflow-y-auto">
             <DialogHeader><DialogTitle>Додади нов материјал</DialogTitle></DialogHeader>
             <form onSubmit={handleSubmit} className="space-y-4">
               <div className="grid grid-cols-2 gap-4">
@@ -206,7 +206,7 @@ export default function Storage() {
                       value={um.locked ? (um.fixedValue ?? "0") : form.weightPerUnit}
                       onChange={(e) => setForm({ ...form, weightPerUnit: e.target.value })}
                       placeholder="0.000" />
-                    <p className="text-[11px] text-gray-400">{um.hint}</p>
+                    <p className="text-xs text-gray-400">{um.hint}</p>
                   </div>
                 );
               })()}
@@ -221,20 +221,18 @@ export default function Storage() {
       </div>
 
       {/* Табови: Материјали / Готови производи */}
-      <div className="flex flex-wrap gap-1 border-b">
-        {[
-          { key: "materials" as const, label: "Материјали", icon: Package },
-          { key: "finished" as const, label: "Готови производи (ГЛ-ПРОД)", icon: Package },
-          { key: "remnants" as const, label: "Остатоци (крајки)", icon: Scissors },
-          { key: "certs" as const, label: "Атести / шаржи", icon: ShieldCheck },
-          { key: "transfer" as const, label: "Пренос", icon: ArrowLeftRight },
-          { key: "popis" as const, label: "Попис", icon: ClipboardCheck },
-        ].map(t => (
-          <button key={t.key} onClick={() => { setMainTab(t.key); setOpenTransfer(null); }} className={`flex items-center gap-1 px-4 py-2 text-sm font-medium border-b-2 transition-colors ${mainTab === t.key ? "border-primary text-primary" : "border-transparent text-gray-500 hover:text-gray-700"}`}>
-            <t.icon className="h-4 w-4" />{t.label}
-          </button>
-        ))}
-      </div>
+      <PageTabs
+        value={mainTab}
+        onChange={(k) => { setMainTab(k); setOpenTransfer(null); }}
+        tabs={[
+          { key: "materials", label: "Материјали", icon: Package },
+          { key: "finished", label: "Готови производи (ГЛ-ПРОД)", icon: Boxes },
+          { key: "remnants", label: "Остатоци (крајки)", icon: Scissors },
+          { key: "certs", label: "Атести / шаржи", icon: ShieldCheck },
+          { key: "transfer", label: "Пренос", icon: ArrowLeftRight },
+          { key: "popis", label: "Попис", icon: ClipboardCheck },
+        ]}
+      />
 
       {mainTab === "remnants" && <RemnantsTab />}
 
@@ -254,7 +252,7 @@ export default function Storage() {
               <TableBody>
                 {!finishedGoods?.length ? <TableRow><TableCell colSpan={7} className="text-center py-8 text-gray-400">Нема готови производи — заврши работен налог во Производство за автоматски влез во ГЛ-ПРОД</TableCell></TableRow> :
                   (finishedGoods as any[]).map((fg) => (
-                    <TableRow key={fg.id} className={parseFloat(String(fg.quantity || "0")) <= 0 ? "opacity-50" : ""}>
+                    <TableRow key={fg.id} className={parseFloat(String(fg.quantity || "0")) <= 0 ? "is-off" : ""}>
                       <TableCell className="font-medium">{fg.productName ?? `#${fg.productId}`}</TableCell>
                       <TableCell className="font-mono text-xs text-gray-500">{fg.productCode ?? "-"}</TableCell>
                       <TableCell className="font-semibold">{parseFloat(String(fg.quantity || "0")).toFixed(3).replace(/\.?0+$/, "")} {fg.unit ?? "ком"}</TableCell>
@@ -271,30 +269,13 @@ export default function Storage() {
       )}
 
       {mainTab === "materials" && (<>
-      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
-        <Card><CardContent className="p-4 flex items-center gap-3">
-          <div className="bg-blue-50 p-2.5 rounded-lg"><Package className="h-5 w-5 text-blue-600" /></div>
-          <div><p className="text-sm text-gray-500">Вкупно материјали</p><p className="text-xl font-bold">{stats?.totalItems ?? 0}</p></div>
-        </CardContent></Card>
-        <Card><CardContent className="p-4 flex items-center gap-3">
-          <div className="bg-red-50 p-2.5 rounded-lg"><AlertTriangle className="h-5 w-5 text-red-600" /></div>
-          <div><p className="text-sm text-gray-500">Ниски залихи</p><p className="text-xl font-bold text-red-600">{stats?.lowStockItems ?? 0}</p></div>
-        </CardContent></Card>
-        <Card><CardContent className="p-4 flex items-center gap-3">
-          <div className="bg-emerald-50 p-2.5 rounded-lg"><Package className="h-5 w-5 text-emerald-600" /></div>
-          <div><p className="text-sm text-gray-500">Вредност на залиха</p><p className="text-xl font-bold">{Number(stats?.totalValue ?? 0).toLocaleString("mk-MK", { maximumFractionDigits: 0 })} <span className="text-sm font-normal text-gray-500">ден.</span></p></div>
-        </CardContent></Card>
-        <Card><CardContent className="p-4 flex items-center gap-3">
-          <div className="bg-slate-100 p-2.5 rounded-lg"><Weight className="h-5 w-5 text-slate-600" /></div>
-          <div>
-            <p className="text-sm text-gray-500">Тежина на залиха</p>
-            <p className="text-xl font-bold">
-              {(materials ?? []).reduce((a: any, m: any) => a + lineWeightKg(m.weightPerUnit, m.currentStock), 0)
-                .toLocaleString("mk-MK", { maximumFractionDigits: 0 })} <span className="text-sm font-semibold text-gray-400">кг</span>
-            </p>
-          </div>
-        </CardContent></Card>
-      </div>
+      <StatStrip items={[
+        { label: "Вкупно материјали", value: stats?.totalItems ?? 0 },
+        { label: "Ниски залихи", value: stats?.lowStockItems ?? 0, tone: stats?.lowStockItems ? "bad" : undefined },
+        { label: "Вредност на залиха", value: Number(stats?.totalValue ?? 0).toLocaleString("mk-MK", { maximumFractionDigits: 0 }), unit: "ден" },
+        { label: "Тежина на залиха", unit: "кг", value: (materials ?? []).reduce((a: any, m: any) => a + lineWeightKg(m.weightPerUnit, m.currentStock), 0)
+          .toLocaleString("mk-MK", { maximumFractionDigits: 0 }) },
+      ]} />
 
       <div className="flex flex-col sm:flex-row gap-3">
         <div className="relative flex-1">
@@ -308,7 +289,7 @@ export default function Storage() {
             {Object.entries(materialTypes).map(([k, v]) => <SelectItem key={k} value={k}>{v}</SelectItem>)}
           </SelectContent>
         </Select>
-        <Button variant={showLowStock ? "default" : "outline"} onClick={() => setShowLowStock(!showLowStock)} className={showLowStock ? "bg-red-500 text-white hover:bg-red-600" : ""}>
+        <Button variant={showLowStock ? "default" : "outline"} onClick={() => setShowLowStock(!showLowStock)}>
           <AlertTriangle className="h-4 w-4 mr-2" />Ниски залихи
         </Button>
         <WeightAutofill onDone={() => { utils.storage.materialList.invalidate(); utils.storage.storageStats.invalidate(); }} />
@@ -337,7 +318,7 @@ export default function Storage() {
                       <TableCell className="font-medium">
                         {m.name}
                         {(m as any).densityKey && (m as any).densityKey !== "steel" && (
-                          <span className="ml-1.5 text-[10px] px-1.5 py-0.5 rounded bg-orange-100 text-orange-800 font-medium align-middle">
+                          <span className="ml-1.5 text-[11px] px-1.5 py-0.5 rounded bg-orange-100 text-orange-800 font-medium align-middle">
                             {DENSITIES[(m as any).densityKey]?.label ?? (m as any).densityKey}
                           </span>
                         )}
@@ -346,11 +327,11 @@ export default function Storage() {
                       <TableCell>
                         <span className={isLow ? "text-red-600 font-semibold" : ""}>{m.currentStock} {units[m.unit]}</span>
                         {m.stockPlaces?.map((p: any) => (
-                          <div key={p.warehouseId} className="max-w-[10rem] whitespace-normal text-[11px] leading-tight mt-0.5 text-muted-foreground">{p.main ? "главен" : p.name}: {p.quantity}</div>
+                          <div key={p.warehouseId} className="max-w-[10rem] whitespace-normal text-xs leading-tight mt-0.5 text-muted-foreground">{p.main ? "главен" : p.name}: {p.quantity}</div>
                         ))}
                         {Number((m as any).reservedQty ?? 0) > 0 && (
-                          <div className="text-[11px] leading-tight mt-0.5" title={`Резервирано за ${(m as any).reservedWorkOrders} отворени налози`}>
-                            <span className="text-primary">рез. {parseFloat((m as any).reservedQty)}</span>
+                          <div className="text-xs leading-tight mt-0.5" title={`Резервирано за ${(m as any).reservedWorkOrders} отворени налози`}>
+                            <span className="text-amber-700">рез. {parseFloat((m as any).reservedQty)}</span>
                             <span className={Number((m as any).availableQty) < 0 ? "text-red-600 font-semibold" : "text-emerald-700"}> · слоб. {parseFloat((m as any).availableQty)}</span>
                           </div>
                         )}
@@ -360,12 +341,12 @@ export default function Storage() {
                         {Number((m as any).weightPerUnit ?? 0) > 0 ? (
                           <>
                             <span className="font-medium">{Number((m as any).weightPerUnit).toFixed(3)}</span>
-                            <span className="text-[11px] text-gray-400 ml-1">{unitMeta(m.unit).shortLabel}</span>
-                            <div className="text-[11px] text-gray-400">
+                            <span className="text-xs text-gray-400 ml-1">{unitMeta(m.unit).shortLabel}</span>
+                            <div className="text-xs text-gray-400">
                               вкупно {lineWeightKg((m as any).weightPerUnit, m.currentStock).toLocaleString("mk-MK")} кг
                             </div>
                           </>
-                        ) : <span className="text-gray-300">—</span>}
+                        ) : <span className="text-gray-400">—</span>}
                       </TableCell>
                       <TableCell className="text-gray-500">{m.avgCost} ден</TableCell>
                       <TableCell className="text-gray-500">{m.minStock} {units[m.unit]}</TableCell>
@@ -394,7 +375,7 @@ export default function Storage() {
       </>)}
 
       <Dialog open={txDialogOpen} onOpenChange={setTxDialogOpen}>
-        <DialogContent className="max-w-md">
+        <DialogContent className="sm:max-w-md">
           <DialogHeader><DialogTitle>Нова трансакција</DialogTitle></DialogHeader>
           <form onSubmit={handleTxSubmit} className="space-y-4">
             <div className="space-y-2">
@@ -437,7 +418,7 @@ export default function Storage() {
 
       {/* Дијалог: измени материјал */}
       <Dialog open={editOpen} onOpenChange={setEditOpen}>
-        <DialogContent className="max-w-lg max-h-[90vh] overflow-y-auto">
+        <DialogContent className="sm:max-w-lg max-h-[90vh] overflow-y-auto">
           <DialogHeader><DialogTitle>Измени материјал</DialogTitle></DialogHeader>
           {editForm && (
             <form
@@ -510,9 +491,9 @@ export default function Storage() {
                     </div>
                     <Input type="number" step="0.0001" disabled={um.locked} value={val}
                       onChange={(e) => setEditForm({ ...editForm, weightPerUnit: e.target.value })} />
-                    <p className="text-[11px] text-gray-400">{um.hint}</p>
+                    <p className="text-xs text-gray-400">{um.hint}</p>
                     {Number(val) > 0 && (
-                      <p className="text-[11px] text-gray-600 border-t border-primary/20 pt-1.5">
+                      <p className="text-xs text-gray-600 border-t border-primary/20 pt-1.5">
                         Тековна залиха {editForm.currentStock} {units[editForm.unit] ?? editForm.unit} ={" "}
                         <b>{lineWeightKg(val, editForm.currentStock).toLocaleString("mk-MK")} кг</b>
                       </p>
@@ -537,7 +518,7 @@ export default function Storage() {
                     ))}
                   </SelectContent>
                 </Select>
-                <p className="text-[11px] text-gray-400">Се користи во „Набавка → Потреби" за да се групираат нарачките.</p>
+                <p className="text-xs text-gray-400">Се користи во „Набавка → Потреби" за да се групираат нарачките.</p>
               </div>
               <div className="space-y-2"><Label>Опис</Label><Textarea value={editForm.description ?? ""} onChange={(e) => setEditForm({ ...editForm, description: e.target.value })} /></div>
 

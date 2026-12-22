@@ -8,7 +8,7 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/compone
 import { DateInput } from "@/components/ui/date-input";
 import SearchPick from "@/components/SearchPick";
 import { toast } from "sonner";
-import { ShieldAlert, Factory, UserX, Truck, Link2, Loader2 } from "lucide-react";
+import { Factory, UserX, Truck, Link2, Loader2 } from "lucide-react";
 import { todayIso } from "@/lib/utils";
 
 export type QualityPreset = { kind?: "internal" | "complaint" | "supplier"; workOrderId?: number; customerId?: number; supplierId?: number; materialId?: number; title?: string };
@@ -54,18 +54,17 @@ export default function QualityIssueCreateDialog({ open, onOpenChange, preset, o
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-2xl p-0 gap-0 overflow-hidden max-h-[92vh] flex flex-col">
-        <div className="flex items-start gap-3 px-6 py-5 bg-gradient-to-r from-primary/10 to-white border-b">
-          <div className="h-11 w-11 rounded-xl bg-primary text-white flex items-center justify-center shrink-0"><ShieldAlert className="h-5 w-5" /></div>
-          <div><DialogTitle className="text-lg font-semibold">Нова неусогласеност</DialogTitle>
+        <div className="flex items-start gap-3 px-6 pb-4 pt-5 border-b">
+          <div><DialogTitle>Нова неусогласеност</DialogTitle>
             <DialogDescription className="text-sm text-gray-500">Поврзи ја со налог, клиент или добавувач — потоа одовде се прави налог за доработка или се праќа рекламација.</DialogDescription></div>
         </div>
         <div className="flex-1 overflow-y-auto px-6 py-5 space-y-4">
-          <div className="grid grid-cols-3 gap-2">
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
             {KINDS.map(k => { const I = k.icon; const on = f.kind === k.key; return (
               <button key={k.key} type="button" onClick={() => set({ kind: k.key })}
                 className={`text-left rounded-lg border p-3 transition ${on ? "border-primary/50 bg-primary/10 ring-1 ring-primary/30" : "hover:bg-gray-50"}`}>
                 <div className="flex items-center gap-1.5 text-sm font-medium"><I className={`h-4 w-4 ${on ? "text-primary" : "text-gray-400"}`} />{k.label}</div>
-                <div className="text-[11px] text-gray-500 mt-0.5">{k.hint}</div>
+                <div className="text-xs text-gray-500 mt-0.5">{k.hint}</div>
               </button>); })}
           </div>
 
@@ -89,19 +88,19 @@ export default function QualityIssueCreateDialog({ open, onOpenChange, preset, o
             ) : null}
             <div className="space-y-1"><Label className="text-xs">Работен налог {f.kind === "supplier" ? "(каде се појавил проблемот)" : ""}</Label>
               <SearchPick items={woItems} value={f.workOrderId} onChange={pickWo} placeholder={f.kind === "complaint" && f.customerId ? "Налози на овој клиент" : "Избери налог"} />
-              {linkedNote && <p className="text-[11px] text-emerald-700">Пополнето само — {linkedNote}</p>}
+              {linkedNote && <p className="text-xs text-emerald-700">Пополнето само — {linkedNote}</p>}
             </div>
           </div>
 
           <div className="space-y-1"><Label>Опис</Label><Textarea rows={3} value={f.description} onChange={(e) => set({ description: e.target.value })} placeholder="Што се случи, колку парчиња, како е забележано..." className="resize-none" /></div>
-          <div className="grid grid-cols-3 gap-3">
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
             <div className="space-y-1"><Label className="text-xs">Датум</Label><DateInput value={f.date} onChange={(e) => set({ date: e.target.value })} /></div>
             <div className="space-y-1"><Label className="text-xs">Трошок (ден)</Label><Input type="number" min="0" value={f.cost} onChange={(e) => set({ cost: e.target.value })} placeholder="отпад, доработка" /></div>
             <div className="space-y-1"><Label className="text-xs">Одговорен</Label><Input value={f.responsible} onChange={(e) => set({ responsible: e.target.value })} /></div>
           </div>
         </div>
         <div className="flex flex-wrap items-center justify-between gap-3 sm:flex-nowrap border-t px-6 py-4">
-          <span className={`text-sm ${blocker ? "text-primary" : "text-emerald-700"}`}>{blocker ?? "Спремно"}</span>
+          <span className={`text-sm ${blocker ? "text-amber-700" : "text-emerald-700"}`}>{blocker ?? "Спремно"}</span>
           <div className="flex gap-2">
             <Button variant="outline" onClick={() => onOpenChange(false)}>Откажи</Button>
             <Button className="min-w-[140px]" disabled={!!blocker || create.isPending}

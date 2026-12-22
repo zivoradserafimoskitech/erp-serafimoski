@@ -16,10 +16,8 @@ import {
 import {
   Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
 } from "@/components/ui/table";
-import {
-  Upload, Search, Link2, Link2Off, EyeOff, Wand2, ArrowDownLeft,
-  ArrowUpRight, Landmark, AlertCircle, CheckCircle2, BookOpen,
-} from "lucide-react";
+import { Upload, Search, Link2, Link2Off, EyeOff, Wand2, CheckCircle2, BookOpen } from "lucide-react";
+import StatStrip from "@/components/StatStrip";
 
 const den = (v: any) =>
   Number(v ?? 0).toLocaleString("mk-MK", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -163,31 +161,12 @@ export default function BankTab() {
   return (
     <div className="space-y-5">
       {/* Резиме */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
-        <Card><CardContent className="p-4 flex items-center gap-3">
-          <div className="bg-blue-50 p-2.5 rounded-lg"><Landmark className="h-5 w-5 text-blue-600" /></div>
-          <div>
-            <p className="text-sm text-gray-500">Салдо по последен извод</p>
-            <p className="text-xl font-bold">{den(stats?.lastBalance)} <span className="text-sm text-gray-400">ден</span></p>
-            {stats?.lastDate && <p className="text-[11px] text-gray-400">на {formatDate(stats.lastDate)}</p>}
-          </div>
-        </CardContent></Card>
-        <Card><CardContent className="p-4 flex items-center gap-3">
-          <div className="bg-primary/10 p-2.5 rounded-lg"><AlertCircle className="h-5 w-5 text-primary" /></div>
-          <div><p className="text-sm text-gray-500">Неповрзани ставки</p>
-            <p className="text-xl font-bold text-primary">{stats?.unmatched ?? 0}</p></div>
-        </CardContent></Card>
-        <Card><CardContent className="p-4 flex items-center gap-3">
-          <div className="bg-emerald-50 p-2.5 rounded-lg"><ArrowDownLeft className="h-5 w-5 text-emerald-600" /></div>
-          <div><p className="text-sm text-gray-500">Неповрзани приливи</p>
-            <p className="text-xl font-bold text-emerald-700">{den(stats?.unmatchedIn)}</p></div>
-        </CardContent></Card>
-        <Card><CardContent className="p-4 flex items-center gap-3">
-          <div className="bg-red-50 p-2.5 rounded-lg"><ArrowUpRight className="h-5 w-5 text-red-600" /></div>
-          <div><p className="text-sm text-gray-500">Неповрзани одливи</p>
-            <p className="text-xl font-bold text-red-600">{den(stats?.unmatchedOut)}</p></div>
-        </CardContent></Card>
-      </div>
+      <StatStrip items={[
+        { label: "Салдо по последен извод", value: den(stats?.lastBalance), unit: "ден", hint: stats?.lastDate ? `на ${formatDate(stats.lastDate)}` : undefined },
+        { label: "Неповрзани ставки", value: stats?.unmatched ?? 0, tone: stats?.unmatched ? "warn" : undefined },
+        { label: "Неповрзани приливи", value: den(stats?.unmatchedIn), unit: "ден" },
+        { label: "Неповрзани одливи", value: den(stats?.unmatchedOut), unit: "ден" },
+      ]} />
 
       {msg && (
         <div className="bg-emerald-50 border border-emerald-200 text-emerald-800 text-sm rounded-lg px-4 py-2.5 flex items-start justify-between gap-2">
@@ -196,7 +175,7 @@ export default function BankTab() {
         </div>
       )}
       {warn.length > 0 && (
-        <div className="bg-primary/10 border border-primary/20 text-foreground/80 text-xs rounded-lg px-4 py-2.5 space-y-1">
+        <div className="bg-amber-50 border border-amber-200 text-foreground/80 text-xs rounded-lg px-4 py-2.5 space-y-1">
           {warn.map((w, i) => <div key={i}>• {w}</div>)}
         </div>
       )}
@@ -256,7 +235,7 @@ export default function BankTab() {
       {recon && (recon.rows.length > 0 || recon.unposted.count > 0) && (
         <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
           {recon.rows.map(r => (
-            <div key={r.currency} className={`rounded-lg border p-3 ${Math.abs(r.diff) < 0.5 ? "border-emerald-200 bg-emerald-50/50" : "border-primary/40 bg-primary/10"}`}>
+            <div key={r.currency} className={`rounded-lg border p-3 ${Math.abs(r.diff) < 0.5 ? "border-emerald-200 bg-emerald-50/50" : "border-amber-300 bg-amber-50"}`}>
               <p className="text-xs text-gray-500">{r.currency === "MKD" ? "Денарска сметка" : "Девизни сметки (во денари)"} · конто {r.account} · на {r.date.split("-").reverse().join(".")}</p>
               <p className="text-sm mt-1">Извод <b>{den(r.statement)}</b> · Главна книга <b>{den(r.ledger)}</b></p>
               <p className={`text-xs mt-0.5 ${Math.abs(r.diff) < 0.5 ? "text-emerald-700" : "text-foreground/80"}`}>
@@ -264,7 +243,7 @@ export default function BankTab() {
             </div>
           ))}
           {recon.unposted.count > 0 && (
-            <button onClick={() => setStatus("open")} className="text-left rounded-lg border border-primary/40 bg-primary/10 p-3">
+            <button onClick={() => setStatus("open")} className="text-left rounded-lg border border-amber-300 bg-amber-50 p-3">
               <p className="text-xs text-gray-500">Неокнижени ставки од изводите</p>
               <p className="text-sm mt-1"><b>{recon.unposted.count}</b> ставки · {den(recon.unposted.amount)} ден</p>
               <p className="text-xs text-foreground/80 mt-0.5">Секоја ставка мора да има налог: поврзи ја со фактура или „Книжи на конто“.</p>
@@ -294,12 +273,12 @@ export default function BankTab() {
                   Нема ставки. Внеси извод од банката со копчето горе.
                 </TableCell></TableRow>
               ) : rows.map((t: any) => (
-                <TableRow key={t.id} className={t.matchStatus === "ignored" ? "opacity-50" : ""}>
+                <TableRow key={t.id} className={t.matchStatus === "ignored" ? "is-off" : ""}>
                   <TableCell className="text-sm whitespace-nowrap">{String(t.txDate).slice(0, 10).split("-").reverse().join(".")}</TableCell>
                   <TableCell>
                     <div className="text-sm font-medium leading-tight">{t.counterpartyName || "—"}</div>
-                    <div className="text-[11px] text-gray-500 leading-snug">{t.purpose}</div>
-                    <div className="text-[10px] text-gray-400 font-mono">
+                    <div className="text-xs text-gray-500 leading-snug">{t.purpose}</div>
+                    <div className="text-[11px] text-gray-400 font-mono">
                       {t.counterpartyAccount}{t.code ? ` · шифра ${t.code}` : ""}
                     </div>
                   </TableCell>
@@ -308,7 +287,7 @@ export default function BankTab() {
                       {t.direction === "in" ? "+" : "−"}{den(t.amount)}
                     </span>
                     {Number(t.provision) > 0 && (
-                      <div className="text-[11px] text-gray-400">пров. {den(t.provision)}</div>
+                      <div className="text-xs text-gray-400">пров. {den(t.provision)}</div>
                     )}
                   </TableCell>
                   <TableCell>
@@ -317,13 +296,13 @@ export default function BankTab() {
                         <CheckCircle2 className="h-3 w-3 mr-1" />{t.matchedRef}
                       </Badge>
                     ) : t.matchStatus === "partial" ? (
-                      <Badge variant="outline" className="border-primary/40 text-primary bg-primary/10">
+                      <Badge variant="outline" className="border-amber-300 text-amber-700 bg-amber-50">
                         делумно · {t.matchedRef}
                       </Badge>
                     ) : t.matchStatus === "ignored" ? (
                       <span className="text-xs text-gray-400">занемарено</span>
                     ) : (
-                      <span className="text-xs text-primary">неповрзано</span>
+                      <span className="text-xs text-amber-700">неповрзано</span>
                     )}
                   </TableCell>
                   <TableCell>
@@ -381,7 +360,7 @@ export default function BankTab() {
 
       {/* Отворени ставки по партнер */}
       <Dialog open={!!openSide} onOpenChange={(v) => { if (!v) setOpenSide(null); }}>
-        <DialogContent className="max-w-3xl max-h-[90vh] overflow-y-auto">
+        <DialogContent className="sm:max-w-3xl max-h-[90vh] overflow-y-auto">
           <DialogHeader><DialogTitle>Отворени ставки</DialogTitle></DialogHeader>
           <div className="space-y-4">
             <div className="flex gap-2">
@@ -405,7 +384,7 @@ export default function BankTab() {
                     <div className="flex justify-between items-center px-4 py-2.5 bg-gray-50">
                       <div>
                         <div className="font-medium text-sm">{g.partner}</div>
-                        <div className="text-[11px] text-gray-400">
+                        <div className="text-xs text-gray-400">
                           {g.count} {g.count === 1 ? "фактура" : "фактури"} · најстара {String(g.oldest ?? "").slice(0, 10)}
                         </div>
                       </div>
@@ -431,7 +410,7 @@ export default function BankTab() {
 
       {/* Дијалог: распределба на уплата */}
       <Dialog open={!!matchTx} onOpenChange={(v) => { if (!v) { setMatchTx(null); setAlloc({}); setDocSearch(""); } }}>
-        <DialogContent className="max-w-3xl max-h-[92vh] flex flex-col">
+        <DialogContent className="sm:max-w-3xl max-h-[92vh] flex flex-col">
           <DialogHeader><DialogTitle>Распредели ја уплатата</DialogTitle></DialogHeader>
           {matchTx && (() => {
             const amount = Number(matchTx.amount);
@@ -458,7 +437,7 @@ export default function BankTab() {
                     </span>
                   </div>
                   <div className="text-gray-500 text-xs mt-1">{matchTx.purpose}</div>
-                  <div className="text-gray-400 text-[11px]">{String(matchTx.txDate)}</div>
+                  <div className="text-gray-400 text-xs">{String(matchTx.txDate)}</div>
                 </div>
 
                 <div className="flex items-center gap-3 shrink-0">
@@ -472,7 +451,7 @@ export default function BankTab() {
                       ? "bg-emerald-50 border-emerald-200 text-emerald-800"
                       : remaining < 0
                       ? "bg-red-50 border-red-200 text-red-700"
-                      : "bg-primary/10 border-primary/20 text-foreground/80"
+                      : "bg-amber-50 border-amber-200 text-foreground/80"
                   }`}>
                     Нераспределено: <b>{den(remaining)}</b>
                   </div>
@@ -508,13 +487,13 @@ export default function BankTab() {
                                 <div className="text-sm font-medium flex items-center gap-1.5">
                                   {d.ref}
                                   {d.inPurpose && (
-                                    <Badge variant="outline" className="border-blue-300 text-blue-700 bg-blue-50 text-[10px]">
+                                    <Badge variant="outline" className="border-blue-300 text-blue-700 bg-blue-50 text-[11px]">
                                       во дознаката
                                     </Badge>
                                   )}
                                 </div>
-                                <div className="text-[11px] text-gray-500">{d.partnerName}</div>
-                                <div className="text-[10px] text-gray-400">
+                                <div className="text-xs text-gray-500">{d.partnerName}</div>
+                                <div className="text-[11px] text-gray-400">
                                   {String(d.date ?? "").slice(0, 10)}
                                   {d.paid > 0 && ` · веќе платено ${den(d.paid)}`}
                                 </div>
@@ -526,7 +505,7 @@ export default function BankTab() {
                                   <Input className="h-8 text-xs text-right" type="number" step="0.01"
                                     placeholder="0" value={alloc[key] ?? ""}
                                     onChange={(e) => setLine(key, e.target.value)} />
-                                  <Button size="sm" variant="outline" className="h-8 px-2 text-[10px]"
+                                  <Button size="sm" variant="outline" className="h-8 px-2 text-[11px]"
                                     onClick={() => fill(key, d.open)}>сè</Button>
                                 </div>
                               </TableCell>
@@ -539,7 +518,7 @@ export default function BankTab() {
                 </div>
 
                 <div className="flex flex-wrap items-center justify-between gap-3 sm:flex-nowrap shrink-0">
-                  <p className="text-[11px] text-gray-400 max-w-sm">
+                  <p className="text-xs text-gray-400 max-w-sm">
                     Може да се плати дел од фактура, или една уплата да покрие повеќе фактури.
                     Статусот се пресметува од распределеното.
                   </p>

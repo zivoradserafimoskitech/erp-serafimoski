@@ -21,7 +21,7 @@ import { ClipboardCheck, Plus, CheckCircle2, ArrowLeft } from "lucide-react";
 import { toast } from "sonner";
 
 const statusCfg: Record<string, { label: string; cls: string }> = {
-  pending: { label: "Во тек", cls: "bg-warning/15 text-primary" },
+  pending: { label: "Во тек", cls: "bg-amber-100 text-amber-700" },
   completed: { label: "Завршен", cls: "bg-emerald-100 text-emerald-700" },
 };
 
@@ -120,7 +120,7 @@ export default function InventoryCountTab() {
                     <TableRow key={it.id}>
                       <TableCell>
                         <div className="text-sm font-medium">{it.materialName}</div>
-                        <div className="text-[11px] text-gray-400 font-mono">{it.materialCode}</div>
+                        <div className="text-xs text-gray-400 font-mono">{it.materialCode}</div>
                       </TableCell>
                       <TableCell className="text-right text-sm text-gray-500">{Number(it.systemQty).toLocaleString("mk-MK")}</TableCell>
                       <TableCell className="text-right">

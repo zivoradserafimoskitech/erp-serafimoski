@@ -114,7 +114,7 @@ export default function SendEmailDialog(p: SendEmailProps) {
       <DialogContent className="sm:max-w-lg">
         <DialogHeader><DialogTitle className="flex items-center gap-2"><Mail className="h-5 w-5 text-primary" />Прати по е-пошта</DialogTitle></DialogHeader>
         {status && !status.configured ? (
-          <p className="text-sm text-foreground/80 bg-primary/10 border border-primary/20 rounded-lg p-3">
+          <p className="text-sm text-amber-900 bg-amber-50 border border-amber-200 rounded-lg p-3">
             Е-поштата за праќање не е поставена. Внеси ги SMTP податоците во <b>Подесувања → Фирма → Праќање е-пошта</b>.
           </p>
         ) : (

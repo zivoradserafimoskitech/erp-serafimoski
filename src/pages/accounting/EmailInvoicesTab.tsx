@@ -18,7 +18,7 @@ export default function EmailInvoicesTab() {
   // Email invoices
   const { data: emailConfig } = trpc.email.hasConfig.useQuery();
   const [emailForm, setEmailForm] = useState({ host: "", port: "993", username: "", password: "" });
-  const saveEmailCfg = trpc.email.saveConfig.useMutation({ onSuccess: () => { toast.success("Е-маил конфигурацијата е зачувана"); utils.email.hasConfig.invalidate(); } });
+  const saveEmailCfg = trpc.email.saveConfig.useMutation({ onSuccess: () => { toast.success("Поставките за е-пошта се зачувани"); utils.email.hasConfig.invalidate(); } });
   const { data: emailInvoicesList, refetch: refetchEmail } = trpc.email.list.useQuery();
   const fetchEmailsMutation = trpc.email.fetchEmails.useMutation({
     onSuccess: (data) => {
@@ -45,10 +45,10 @@ export default function EmailInvoicesTab() {
                 <div>
                   <CardTitle className="flex items-center gap-2">
                     <Upload className="h-5 w-5 text-emerald-700" />
-                    Е-маил фактури
+                    Фактури по е-пошта
                   </CardTitle>
                   <p className="text-sm text-gray-500 mt-1">
-                    Автоматско примање на влезни фактури од е-маил
+                    Автоматско примање влезни фактури по е-пошта
                   </p>
                 </div>
                 <div className="flex items-center gap-2">
@@ -65,9 +65,8 @@ export default function EmailInvoicesTab() {
                   <Button
                     onClick={() => fetchEmailsMutation.mutate({ sinceDays: emailSinceDays })}
                     disabled={fetchEmailsMutation.isPending}
-                    className="bg-emerald-600 hover:bg-emerald-700"
                   >
-                    {fetchEmailsMutation.isPending ? "Се проверува..." : <><RefreshCw className="h-4 w-4 mr-1" />Провери е-маил</>}
+                    {fetchEmailsMutation.isPending ? "Се проверува..." : <><RefreshCw className="h-4 w-4 mr-1" />Провери е-пошта</>}
                   </Button>
                 </div>
               </div>
@@ -75,11 +74,11 @@ export default function EmailInvoicesTab() {
             <CardContent>
               {!emailConfig?.configured && (
                 <div className="bg-primary/10 border border-primary/20 rounded-lg p-4 mb-4 space-y-3">
-                  <p className="text-sm text-foreground/80"><b>Конфигурирај е-маил</b> (IMAP) за автоматско примање на фактури од добавувачи:</p>
+                  <p className="text-sm text-foreground/80"><b>Постави е-пошта</b> (IMAP) за автоматско примање на фактури од добавувачи:</p>
                   <div className="grid grid-cols-2 gap-2">
                     <Input placeholder="IMAP сервер (пр. imap.gmail.com)" value={emailForm.host} onChange={e => setEmailForm({...emailForm, host: e.target.value})} />
                     <Input placeholder="Порта (993)" value={emailForm.port} onChange={e => setEmailForm({...emailForm, port: e.target.value})} />
-                    <Input placeholder="Е-маил адреса" value={emailForm.username} onChange={e => setEmailForm({...emailForm, username: e.target.value})} />
+                    <Input placeholder="Адреса за е-пошта" value={emailForm.username} onChange={e => setEmailForm({...emailForm, username: e.target.value})} />
                     <Input type="password" placeholder="Лозинка / App password" value={emailForm.password} onChange={e => setEmailForm({...emailForm, password: e.target.value})} />
                   </div>
                   <Button size="sm" disabled={!emailForm.host || !emailForm.username || !emailForm.password || saveEmailCfg.isPending}
@@ -110,7 +109,7 @@ export default function EmailInvoicesTab() {
                   {!emailInvoicesList?.length ? (
                     <TableRow>
                       <TableCell colSpan={7} className="text-center text-gray-500 py-8">
-                        Нема примени е-маил фактури. Кликнете "Провери е-маил" за да ги повлечете.
+                        Нема примени фактури по е-пошта. Кликнете „Провери е-пошта“ за да ги повлечете.
                       </TableCell>
                     </TableRow>
                   ) : (

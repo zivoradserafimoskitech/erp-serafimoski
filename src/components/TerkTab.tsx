@@ -118,7 +118,7 @@ export function TerkEditor({ draft, onClose, onSaved }: { draft: Draft | null; o
               <div className="flex rounded-md border overflow-hidden h-9 text-sm">
                 {(["D", "P"] as const).map(sd => (
                   <button key={sd} type="button" onClick={() => setLine(i, { side: sd })}
-                    className={`flex-1 ${l.side === sd ? (sd === "D" ? "bg-blue-600 text-white" : "bg-emerald-600 text-white") : "bg-white text-gray-600 hover:bg-gray-50"}`}>
+                    className={`flex-1 ${l.side === sd ? "bg-primary font-medium text-white" : "bg-white text-gray-600 hover:bg-gray-50"}`}>
                     {sd === "D" ? "Должи" : "Побарува"}</button>
                 ))}
               </div>
@@ -136,7 +136,7 @@ export function TerkEditor({ draft, onClose, onSaved }: { draft: Draft | null; o
           </div>
         </div>
         <div className="flex flex-wrap items-center justify-between gap-3 sm:flex-nowrap pt-2">
-          <span className={`text-sm ${blocker ? "text-primary" : "text-emerald-700"}`}>{blocker ?? `${filled.length} реда · ${filled.filter(l => l.side === "D").length} Должи, ${filled.filter(l => l.side === "P").length} Побарува`}</span>
+          <span className={`text-sm ${blocker ? "text-amber-700" : "text-emerald-700"}`}>{blocker ?? `${filled.length} реда · ${filled.filter(l => l.side === "D").length} Должи, ${filled.filter(l => l.side === "P").length} Побарува`}</span>
           <div className="flex gap-2">
             <Button variant="outline" onClick={onClose}>Откажи</Button>
             <Button disabled={!!blocker || save.isPending}

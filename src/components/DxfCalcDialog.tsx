@@ -129,10 +129,10 @@ export default function DxfCalcDialog({ open, onOpenChange, materials, onAdd }: 
               </div>
               {stats && (
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-sm">
-                  <div className="rounded-lg border p-2"><p className="text-[11px] text-gray-500">Должина на сечење</p><p className="font-semibold">{fmt(stats.cutLength / 1000, 3)} m</p></div>
-                  <div className="rounded-lg border p-2"><p className="text-[11px] text-gray-500">Пробивања</p><p className="font-semibold">{stats.pierces}</p><p className="text-[10px] text-gray-400">{stats.closedContours} контури{stats.openPaths ? ` + ${stats.openPaths} отворени` : ""}</p></div>
-                  <div className="rounded-lg border p-2"><p className="text-[11px] text-gray-500">Габарит</p><p className="font-semibold">{fmt(stats.bbox.width, 1)} × {fmt(stats.bbox.height, 1)} mm</p></div>
-                  <div className="rounded-lg border p-2"><p className="text-[11px] text-gray-500">Нето површина</p><p className="font-semibold">{fmt(stats.netArea / 1e6, 4)} m²</p></div>
+                  <div className="rounded-lg border p-2"><p className="text-xs text-gray-500">Должина на сечење</p><p className="font-semibold">{fmt(stats.cutLength / 1000, 3)} m</p></div>
+                  <div className="rounded-lg border p-2"><p className="text-xs text-gray-500">Пробивања</p><p className="font-semibold">{stats.pierces}</p><p className="text-[11px] text-gray-400">{stats.closedContours} контури{stats.openPaths ? ` + ${stats.openPaths} отворени` : ""}</p></div>
+                  <div className="rounded-lg border p-2"><p className="text-xs text-gray-500">Габарит</p><p className="font-semibold">{fmt(stats.bbox.width, 1)} × {fmt(stats.bbox.height, 1)} mm</p></div>
+                  <div className="rounded-lg border p-2"><p className="text-xs text-gray-500">Нето површина</p><p className="font-semibold">{fmt(stats.netArea / 1e6, 4)} m²</p></div>
                 </div>
               )}
               {res.layers.length > 1 && (
@@ -149,7 +149,7 @@ export default function DxfCalcDialog({ open, onOpenChange, materials, onAdd }: 
                 </div>
               )}
               {(res.warnings.length > 0 || Object.keys(res.skipped).length > 0) && (
-                <p className="text-xs text-gray-500 flex items-start gap-1"><AlertTriangle className="h-3.5 w-3.5 text-primary shrink-0 mt-0.5" />
+                <p className="text-xs text-gray-500 flex items-start gap-1"><AlertTriangle className="h-3.5 w-3.5 text-amber-600 shrink-0 mt-0.5" />
                   {[...res.warnings, Object.keys(res.skipped).length ? `Прескокнато (не се сече): ${Object.entries(res.skipped).map(([k, v]) => `${k} ${v}`).join(", ")}` : ""].filter(Boolean).join(" · ")}
                 </p>
               )}
@@ -162,7 +162,7 @@ export default function DxfCalcDialog({ open, onOpenChange, materials, onAdd }: 
                   <SelectContent>{(materials ?? []).filter((m: any) => /sheet|лим/i.test(`${m.type} ${m.name}`)).map((m: any) => <SelectItem key={m.id} value={String(m.id)}>{m.name}</SelectItem>)}</SelectContent>
                 </Select>
               </div>
-              <div className="grid grid-cols-3 gap-2">
+              <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
                 <div className="space-y-1"><Label className="text-xs">Дебелина mm</Label><Input className="h-9" value={thickness} onChange={(e) => setThickness(e.target.value)} /></div>
                 <div className="space-y-1 col-span-2"><Label className="text-xs">Вид</Label>
                   <Select value={densityKey} onValueChange={setDensityKey}><SelectTrigger className="h-9"><SelectValue /></SelectTrigger>
@@ -170,7 +170,7 @@ export default function DxfCalcDialog({ open, onOpenChange, materials, onAdd }: 
                 </div>
               </div>
               <div className="grid grid-cols-2 gap-2">
-                <div className="space-y-1"><Label className="text-xs">Цена материјал ден/кг</Label><Input className={`h-9 ${!(parseFloat(pricePerKg) > 0) ? "border-primary/50" : ""}`} value={pricePerKg} onChange={(e) => setPricePerKg(e.target.value)} /></div>
+                <div className="space-y-1"><Label className="text-xs">Цена материјал ден/кг</Label><Input className={`h-9 ${!(parseFloat(pricePerKg) > 0) ? "border-amber-400" : ""}`} value={pricePerKg} onChange={(e) => setPricePerKg(e.target.value)} /></div>
                 <div className="space-y-1"><Label className="text-xs">Материјал се наплаќа по</Label>
                   <Select value={basis} onValueChange={(v) => setBasis(v as any)}><SelectTrigger className="h-9"><SelectValue /></SelectTrigger>
                     <SelectContent><SelectItem value="bbox">габарит + раб</SelectItem><SelectItem value="net">нето (без отвори)</SelectItem></SelectContent></Select>
@@ -179,14 +179,14 @@ export default function DxfCalcDialog({ open, onOpenChange, materials, onAdd }: 
               <div className="space-y-1"><Label className="text-xs">Машина</Label>
                 <Select value={machineId} onValueChange={setMachineId}><SelectTrigger className="h-9"><SelectValue placeholder="Избери машина" /></SelectTrigger>
                   <SelectContent>{(st?.machines ?? []).map((m) => <SelectItem key={m.id} value={String(m.id)}>{m.name} · {fmt(m.perHour, 0)} ден/ч{m.perMeter ? ` + ${fmt(m.perMeter)} ден/m` : ""}</SelectItem>)}</SelectContent></Select>
-                {st && !st.machines.length && <p className="text-[11px] text-primary">Внеси машина со цена по час во Каталог → Машини.</p>}
-                {machine && !machine.perHour && !machine.perMeter && <p className="text-[11px] text-primary">Машината нема цена по час — пресметај ја во Каталог → Машини (амортизација, струја, гас, сервис), инаку сечењето излегува 0.</p>}
+                {st && !st.machines.length && <p className="text-xs text-amber-700">Внеси машина со цена по час во Каталог → Машини.</p>}
+                {machine && !machine.perHour && !machine.perMeter && <p className="text-xs text-amber-700">Машината нема цена по час — пресметај ја во Каталог → Машини (амортизација, струја, гас, сервис), инаку сечењето излегува 0.</p>}
               </div>
               <div className="grid grid-cols-2 gap-2">
                 <div className="space-y-1"><Label className="text-xs">Брзина m/min</Label><Input className="h-9" value={speed} onChange={(e) => { setSpeed(e.target.value); setSpeedTouched(true); }} /></div>
                 <div className="space-y-1"><Label className="text-xs">Пробивање сек.</Label><Input className="h-9" value={pierce} onChange={(e) => { setPierce(e.target.value); setSpeedTouched(true); }} /></div>
               </div>
-              <div className="grid grid-cols-4 gap-2">
+              <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
                 <div className="space-y-1"><Label className="text-xs">Парчиња</Label><Input className="h-9" value={qty} onChange={(e) => setQty(e.target.value)} /></div>
                 <div className="space-y-1"><Label className="text-xs">Маржа %</Label><Input className="h-9" value={margin} onChange={(e) => setMargin(e.target.value)} /></div>
                 <div className="space-y-1"><Label className="text-xs">Раб mm</Label><Input className="h-9" value={edge} onChange={(e) => setEdge(e.target.value)} /></div>
@@ -220,7 +220,7 @@ export default function DxfCalcDialog({ open, onOpenChange, materials, onAdd }: 
                       machineId: machineId ? Number(machineId) : null, margin: parseFloat(margin) || 0, edge: parseFloat(edge) || 0, setupMin: parseFloat(setupMin) || 0, materialBasis: basis,
                     })}>Зачувај како стандард</Button>
                   </div>
-                  <p className="text-[11px] text-gray-500">Почетните вредности се типични за фибер ласер и црн челик — внеси ги вистинските од вашата машина.</p>
+                  <p className="text-xs text-gray-500">Почетните вредности се типични за фибер ласер и црн челик — внеси ги вистинските од вашата машина.</p>
                 </div>
               )}
             </div>

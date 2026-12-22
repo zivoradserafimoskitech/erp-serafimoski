@@ -16,7 +16,7 @@ export const DOWNTIME_REASONS: Record<string, string> = {
 };
 const ymd = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 const pct = (v: number | null) => (v === null ? "—" : `${Math.round(v * 100)}%`);
-const tone = (v: number | null) => (v === null ? "text-gray-400" : v >= 0.85 ? "text-emerald-700" : v >= 0.6 ? "text-primary" : "text-red-600");
+const tone = (v: number | null) => (v === null ? "text-gray-400" : v >= 0.85 ? "text-emerald-700" : v >= 0.6 ? "text-amber-700" : "text-red-600");
 
 /** Застои на машините и OEE по машина (достапност × учинок × квалитет). */
 export default function OeeTab() {
@@ -85,8 +85,8 @@ export default function OeeTab() {
             <tbody>
               {(oee ?? []).map((m) => (
                 <tr key={m.machineId} className="border-b border-gray-100">
-                  <td className="py-2 font-medium">{m.machine}<div className="text-[11px] text-gray-400 font-normal">{m.opsCompleted} операции · {m.estHours} ч норма / {m.actualHours} ч вистински{m.qualityIssues ? ` · ${m.qualityIssues} неусогл.` : ""}</div></td>
-                  <td className="text-right tabular-nums">{m.plannedHours}{m.excludedHours ? <div className="text-[11px] text-gray-400">−{m.excludedHours} план./нема работа</div> : null}</td>
+                  <td className="py-2 font-medium">{m.machine}<div className="text-xs text-gray-400 font-normal">{m.opsCompleted} операции · {m.estHours} ч норма / {m.actualHours} ч вистински{m.qualityIssues ? ` · ${m.qualityIssues} неусогл.` : ""}</div></td>
+                  <td className="text-right tabular-nums">{m.plannedHours}{m.excludedHours ? <div className="text-xs text-gray-400">−{m.excludedHours} план./нема работа</div> : null}</td>
                   <td className="text-right tabular-nums">{m.downtimeHours}</td>
                   <td className={`text-right tabular-nums ${tone(m.availability)}`}>{pct(m.availability)}</td>
                   <td className={`text-right tabular-nums ${tone(m.performance)}`}>{pct(m.performance)}</td>

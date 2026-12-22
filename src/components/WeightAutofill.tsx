@@ -91,7 +91,7 @@ export function WeightAutofill({ onDone }: { onDone: () => void }) {
       </Button>
 
       <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent className="max-w-4xl max-h-[92vh] flex flex-col">
+        <DialogContent className="sm:max-w-4xl max-h-[92vh] flex flex-col">
           <DialogHeader>
             <DialogTitle>Автоматско пополнување на тежини</DialogTitle>
           </DialogHeader>
@@ -100,22 +100,22 @@ export function WeightAutofill({ onDone }: { onDone: () => void }) {
             <div className="py-16 text-center text-gray-400">Се читаат материјалите...</div>
           ) : !data ? null : (
             <>
-              <div className="grid grid-cols-4 gap-3 text-center">
+              <div className="grid grid-cols-2 gap-3 text-center sm:grid-cols-4">
                 <div className="rounded-lg bg-emerald-50 border border-emerald-200 py-2">
                   <div className="text-xl font-bold text-emerald-700">{data.totals.recognized}</div>
-                  <div className="text-[11px] text-emerald-700">препознаени</div>
+                  <div className="text-xs text-emerald-700">препознаени</div>
                 </div>
-                <div className="rounded-lg bg-primary/10 border border-primary/20 py-2">
-                  <div className="text-xl font-bold text-primary">{data.totals.medium}</div>
-                  <div className="text-[11px] text-primary">за проверка</div>
+                <div className="rounded-lg bg-amber-50 border border-amber-200 py-2">
+                  <div className="text-xl font-bold text-amber-700">{data.totals.medium}</div>
+                  <div className="text-xs text-amber-700">за проверка</div>
                 </div>
                 <div className="rounded-lg bg-gray-50 border border-gray-200 py-2">
                   <div className="text-xl font-bold text-gray-600">{data.totals.unparsed}</div>
-                  <div className="text-[11px] text-gray-500">непрепознаени</div>
+                  <div className="text-xs text-gray-500">непрепознаени</div>
                 </div>
                 <div className="rounded-lg bg-blue-50 border border-blue-200 py-2">
                   <div className="text-xl font-bold text-blue-700">{data.totals.alreadyFilled}</div>
-                  <div className="text-[11px] text-blue-700">веќе пополнети</div>
+                  <div className="text-xs text-blue-700">веќе пополнети</div>
                 </div>
               </div>
 
@@ -167,27 +167,27 @@ export function WeightAutofill({ onDone }: { onDone: () => void }) {
                         Нема што да се пополни
                       </TableCell></TableRow>
                     ) : filtered.map((r: any) => (
-                      <TableRow key={r.id} className={r.confidence === "medium" ? "bg-primary/10" : ""}>
+                      <TableRow key={r.id} className={r.confidence === "medium" ? "bg-amber-50" : ""}>
                         <TableCell>
                           <input type="checkbox" checked={!!checked[r.id]}
                             onChange={(e) => setChecked({ ...checked, [r.id]: e.target.checked })} />
                         </TableCell>
                         <TableCell>
                           <div className="text-sm leading-tight">{r.name}</div>
-                          <div className="text-[11px] text-gray-400 font-mono">{r.code}</div>
+                          <div className="text-xs text-gray-400 font-mono">{r.code}</div>
                         </TableCell>
                         <TableCell>
                           <div className="text-xs font-medium">{r.shape}</div>
-                          <div className="text-[11px] text-gray-500">{r.dims}</div>
+                          <div className="text-xs text-gray-500">{r.dims}</div>
                           {r.note && !matOverride[r.id] && (
-                            <div className="text-[11px] text-primary flex items-start gap-1 mt-0.5">
+                            <div className="text-xs text-amber-700 flex items-start gap-1 mt-0.5">
                               <AlertTriangle className="h-3 w-3 mt-0.5 shrink-0" />{r.note}
                             </div>
                           )}
                         </TableCell>
                         <TableCell>
                           {r.unit === "kg" ? (
-                            <span className="text-[11px] text-gray-400">—</span>
+                            <span className="text-xs text-gray-400">—</span>
                           ) : (
                             <>
                               <Select
@@ -205,7 +205,7 @@ export function WeightAutofill({ onDone }: { onDone: () => void }) {
                                 </SelectContent>
                               </Select>
                               {r.materialFromField && (
-                                <div className="text-[10px] text-gray-400 mt-0.5">од картонот</div>
+                                <div className="text-[11px] text-gray-400 mt-0.5">од картонот</div>
                               )}
                             </>
                           )}
@@ -218,14 +218,14 @@ export function WeightAutofill({ onDone }: { onDone: () => void }) {
                                 <span className={`font-bold ${e.changed ? "text-orange-700" : ""}`}>
                                   {e.weight.toFixed(3)}
                                 </span>
-                                <span className="text-[11px] text-gray-400 ml-1">кг/{UNIT_MK[r.unit] ?? r.unit}</span>
+                                <span className="text-xs text-gray-400 ml-1">кг/{UNIT_MK[r.unit] ?? r.unit}</span>
                                 {e.changed && (
-                                  <div className="text-[11px] text-gray-400">
+                                  <div className="text-xs text-gray-400">
                                     беше {r.weightPerUnit.toFixed(3)} за {r.material.toLowerCase()}
                                   </div>
                                 )}
                                 {r.currentWeight > 0 && !e.changed && (
-                                  <div className="text-[11px] text-blue-600">
+                                  <div className="text-xs text-blue-600">
                                     беше {Number(r.currentWeight).toFixed(3)}
                                   </div>
                                 )}
@@ -240,7 +240,7 @@ export function WeightAutofill({ onDone }: { onDone: () => void }) {
               </div>
 
               <div className="flex items-center justify-between gap-3 pt-1">
-                <p className="text-[11px] text-gray-400 max-w-md leading-relaxed">
+                <p className="text-xs text-gray-400 max-w-md leading-relaxed">
                   Пресметките се теоретски — без радиуси на аглите и толеранции. Отстапувањето
                   од каталошката тежина е обично под 2%.
                 </p>

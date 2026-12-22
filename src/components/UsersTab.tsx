@@ -116,7 +116,7 @@ export default function UsersTab() {
   if (!isAdmin) {
     return (
       <div className="py-16 text-center space-y-2">
-        <ShieldAlert className="h-10 w-10 text-primary mx-auto" />
+        <ShieldAlert className="h-10 w-10 text-amber-600 mx-auto" />
         <p className="font-medium">Само администратор може да ги менува корисниците</p>
         <p className="text-sm text-gray-500">
           Твојата улога е {ROLES[(me?.role ?? "viewer") as Role]?.label}.
@@ -174,10 +174,10 @@ export default function UsersTab() {
                   Нема корисници. Додека нема ниту еден, сите влегуваат со главната лозинка како администратор.
                 </TableCell></TableRow>
               ) : users.map((u: any) => (
-                <TableRow key={u.id} className={u.isActive !== "active" ? "opacity-50" : ""}>
+                <TableRow key={u.id} className={u.isActive !== "active" ? "is-off" : ""}>
                   <TableCell>
                     <div className="font-medium text-sm">{u.name}</div>
-                    {u.note && <div className="text-[11px] text-gray-400">{u.note}</div>}
+                    {u.note && <div className="text-xs text-gray-400">{u.note}</div>}
                   </TableCell>
                   <TableCell>
                     <Badge variant="outline" className={
@@ -196,7 +196,7 @@ export default function UsersTab() {
                       <KeyRound className="h-3.5 w-3.5" />
                     </button>
                     {u.sessions > 0 && (
-                      <button className="block text-[11px] text-gray-500 hover:text-red-600"
+                      <button className="block text-xs text-gray-500 hover:text-red-600"
                         onClick={() => { if (confirm(`Да се одјави ${u.name} од сите уреди (${u.sessions})?`)) revoke.mutate({ id: u.id }); }}
                         title="Одјави од сите уреди">
                         најавен на {u.sessions} {u.sessions === 1 ? "уред" : "уреди"} · одјави
@@ -246,7 +246,7 @@ export default function UsersTab() {
       </p>
 
       <Dialog open={!!shownCode} onOpenChange={(o) => !o && setShownCode(null)}>
-        <DialogContent className="max-w-sm">
+        <DialogContent className="sm:max-w-sm">
           <DialogHeader><DialogTitle>Нов код за {shownCode?.name}</DialogTitle></DialogHeader>
           <p className="text-center font-mono text-3xl tracking-widest py-2">{shownCode?.code}</p>
           <p className="text-xs text-gray-500">Запиши го и дај му го на корисникот — по затворањето не може повторно да се види.</p>
@@ -255,7 +255,7 @@ export default function UsersTab() {
       </Dialog>
 
       <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
-        <DialogContent className="max-w-md">
+        <DialogContent className="sm:max-w-md">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
               <UserPlus className="h-5 w-5 text-primary" />
@@ -277,7 +277,7 @@ export default function UsersTab() {
                 <Button type="button" variant="outline"
                   onClick={() => setForm({ ...form, passcode: randomCode() })}>Нов</Button>
               </div>
-              <p className="text-[11px] text-gray-400">
+              <p className="text-xs text-gray-400">
                 Најмалку 4 знака. Шестцифрен број е практичен за куцање на телефон.
               </p>
             </div>
@@ -291,7 +291,7 @@ export default function UsersTab() {
                   ))}
                 </SelectContent>
               </Select>
-              <p className="text-[11px] text-gray-500">{ROLES[form.role].description}</p>
+              <p className="text-xs text-gray-500">{ROLES[form.role].description}</p>
             </div>
             <div className="space-y-2">
               <Label>Забелешка</Label>

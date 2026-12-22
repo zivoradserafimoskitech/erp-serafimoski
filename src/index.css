@@ -1,124 +1,133 @@
+@import "@fontsource-variable/ibm-plex-sans/wght.css";
+@import "@fontsource-variable/exo-2/wght.css";
+@import "@fontsource/ibm-plex-mono/400.css";
+@import "@fontsource/ibm-plex-mono/600.css";
+
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
 
 /*
-  Serafimoski Tech design tokens
-  Brand: industrial warm amber on slate surfaces (matches existing logo / CTAs).
-  All interactive "primary" chrome should read hsl(var(--primary)).
+  Изглед на Serafimoski Tech (опис: docs/THEME.md).
+  Мастилото и сината се од логото; скалите на бои се во tailwind.palette.cjs.
+  Сите вредности се "R G B" за да работат проѕирностите (bg-primary/10).
 */
 @layer base {
   :root {
-    /* Surfaces */
-    --background: 40 20% 98%;
-    --foreground: 222 47% 11%;
-    --card: 0 0% 100%;
-    --card-foreground: 222 47% 11%;
-    --popover: 0 0% 100%;
-    --popover-foreground: 222 47% 11%;
+    --radius: 0.5rem;
 
-    /* Brand primary ≈ amber-600 (readable white text) */
-    --primary: 32 95% 44%;
-    --primary-foreground: 0 0% 100%;
+    /* Површини: лист хартија врз челична маса */
+    --background: 242 240 244;
+    --foreground: 34 14 34;
+    --card: 255 255 255;
+    --card-foreground: 34 14 34;
+    --popover: 255 255 255;
+    --popover-foreground: 34 14 34;
 
-    --secondary: 215 20% 94%;
-    --secondary-foreground: 222 47% 11%;
-    --muted: 40 14% 94%;
-    --muted-foreground: 215 16% 40%;
-    --accent: 40 30% 94%;
-    --accent-foreground: 222 47% 11%;
+    /* Сината од логото: копчиња, врски, избрано */
+    --primary: 61 113 184;
+    --primary-hover: 44 92 157;
+    --primary-foreground: 255 255 255;
+    --primary-ink: var(--ink-blue-600);
 
-    --destructive: 0 72% 51%;
-    --destructive-foreground: 0 0% 100%;
+    --secondary: 235 232 237;
+    --secondary-foreground: 34 14 34;
+    --muted: 238 236 240;
+    --muted-foreground: var(--ink-steel-500);
+    --accent: 235 232 237;
+    --accent-foreground: 34 14 34;
 
-    --success: 152 60% 36%;
-    --success-foreground: 0 0% 100%;
-    --warning: 38 92% 45%;
-    --warning-foreground: 222 47% 11%;
-    --info: 199 89% 40%;
-    --info-foreground: 0 0% 100%;
+    /* Значење: само за состојби, никогаш за украс */
+    --destructive: var(--bg-red-600);
+    --destructive-foreground: 255 255 255;
+    --destructive-ink: var(--ink-red-600);
+    --success: var(--bg-green-600);
+    --success-foreground: 255 255 255;
+    --success-ink: var(--ink-green-700);
+    --warning: var(--bg-straw-400);
+    --warning-foreground: 34 14 34;
+    --warning-ink: var(--ink-straw-700);
+    --info: var(--bg-blue-600);
+    --info-foreground: 255 255 255;
+    --info-ink: var(--ink-blue-600);
 
-    --border: 214 20% 88%;
-    --input: 214 20% 88%;
-    --ring: 32 95% 44%;
-    --radius: 0.625rem;
+    --border: var(--line-steel-200);
+    --input: 196 191 199;
+    --ring: var(--bg-blue-500);
 
-    /* App chrome */
-    --sidebar-background: 222 47% 11%;
-    --sidebar-foreground: 210 20% 90%;
-    --sidebar-primary: 32 95% 44%;
-    --sidebar-primary-foreground: 222 47% 11%;
-    --sidebar-accent: 217 33% 17%;
-    --sidebar-accent-foreground: 210 20% 96%;
-    --sidebar-border: 217 33% 20%;
-    --sidebar-ring: 32 95% 44%;
-    --sidebar-muted: 215 16% 55%;
-
-    --header-background: 0 0% 100%;
-    --header-foreground: 222 47% 11%;
+    /* Мени: мастилото од логото */
+    --sidebar-background: 34 14 34;
+    --sidebar-foreground: 216 209 218;
+    --sidebar-primary: 242 240 244;
+    --sidebar-primary-foreground: 34 14 34;
+    --sidebar-accent: 55 33 56;
+    --sidebar-accent-foreground: 255 255 255;
+    --sidebar-border: 60 40 61;
+    --sidebar-ring: var(--bg-blue-300);
+    --sidebar-muted: 166 153 169;
   }
 
   .dark {
-    --background: 222 47% 7%;
-    --foreground: 210 20% 96%;
-    --card: 222 40% 10%;
-    --card-foreground: 210 20% 96%;
-    --popover: 222 40% 10%;
-    --popover-foreground: 210 20% 96%;
+    --background: 17 13 20;
+    --foreground: var(--ink-steel-900);
+    --card: 27 23 30;
+    --card-foreground: var(--ink-steel-900);
+    --popover: 33 28 36;
+    --popover-foreground: var(--ink-steel-900);
 
-    --primary: 36 95% 52%;
-    --primary-foreground: 222 47% 11%;
+    --secondary: var(--bg-steel-100);
+    --secondary-foreground: var(--ink-steel-900);
+    --muted: 37 32 40;
+    --accent: 46 40 50;
+    --accent-foreground: var(--ink-steel-900);
 
-    --secondary: 217 33% 16%;
-    --secondary-foreground: 210 20% 96%;
-    --muted: 217 33% 14%;
-    --muted-foreground: 215 16% 65%;
-    --accent: 217 33% 16%;
-    --accent-foreground: 210 20% 96%;
+    --input: 78 71 83;
 
-    --destructive: 0 72% 45%;
-    --destructive-foreground: 0 0% 100%;
-
-    --success: 152 55% 42%;
-    --success-foreground: 0 0% 100%;
-    --warning: 38 92% 50%;
-    --warning-foreground: 222 47% 11%;
-    --info: 199 80% 48%;
-    --info-foreground: 0 0% 100%;
-
-    --border: 217 33% 18%;
-    --input: 217 33% 18%;
-    --ring: 36 95% 52%;
-
-    --sidebar-background: 222 47% 8%;
-    --sidebar-foreground: 210 20% 90%;
-    --sidebar-primary: 36 95% 52%;
-    --sidebar-primary-foreground: 222 47% 11%;
-    --sidebar-accent: 217 33% 14%;
-    --sidebar-accent-foreground: 210 20% 96%;
-    --sidebar-border: 217 33% 16%;
-    --sidebar-ring: 36 95% 52%;
-    --sidebar-muted: 215 16% 55%;
-
-    --header-background: 222 40% 10%;
-    --header-foreground: 210 20% 96%;
+    --sidebar-background: 13 7 14;
+    --sidebar-primary: 47 39 49;
+    --sidebar-primary-foreground: 255 255 255;
+    --sidebar-accent: 34 27 36;
+    --sidebar-border: 38 30 40;
   }
-}
 
-@layer base {
   * {
     @apply border-border;
   }
+  html {
+    -webkit-text-size-adjust: 100%;
+    text-size-adjust: 100%;
+    scrollbar-color: rgb(var(--line-steel-400)) transparent;
+  }
   body {
-    @apply bg-background text-foreground antialiased;
+    @apply bg-background font-sans text-foreground antialiased;
+  }
+  h1,
+  h2,
+  h3 {
+    text-wrap: balance;
+  }
+  ::selection {
+    background: rgb(var(--primary) / 0.24);
+  }
+  input[type="checkbox"],
+  input[type="radio"] {
+    accent-color: rgb(var(--primary));
+  }
+  /* Избор под натпис во форма е широк колку полињата до него */
+  :is(.space-y-1, .space-y-1\.5, .space-y-2) > [data-slot="select-trigger"].w-fit {
+    width: 100%;
+  }
+  /* Обичните копчиња и врски што немаат свој стил за фокус од тастатура */
+  :where(a, button, summary, input, select, textarea, [tabindex]):focus-visible {
+    outline: 2px solid rgb(var(--ring));
+    outline-offset: 2px;
   }
 }
 
-@layer utilities {
-  .surface-page {
-    @apply bg-background text-foreground;
-  }
-  .surface-card {
-    @apply bg-card text-card-foreground border border-border rounded-xl shadow-xs;
+@layer components {
+  /* Неактивен ред (исклучен, поништен, потрошен): без боја, но сè уште читлив. */
+  .is-off {
+    color: rgb(var(--ink-steel-500));
+    filter: grayscale(1);
   }
 }

@@ -110,22 +110,21 @@ export default function PurchaseOrderCreateDialog({ open, onOpenChange, onCreate
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-4xl p-0 gap-0 overflow-hidden max-h-[94vh] flex flex-col [&>button]:hidden">
         {/* Заглавие */}
-        <div className="flex items-start gap-3 px-6 py-5 bg-gradient-to-r from-primary/10 to-white border-b">
-          <div className="h-11 w-11 rounded-xl bg-primary text-white flex items-center justify-center shadow-sm shrink-0"><ShoppingCart className="h-5 w-5" /></div>
-          <div className="flex-1 min-w-0">
-            <DialogTitle className="text-lg font-semibold text-gray-900">Нова набавна нарачка</DialogTitle>
+        <div className="relative flex flex-wrap items-start gap-3 border-b px-6 pb-4 pt-5 sm:flex-nowrap">
+          <div className="min-w-0 basis-full pr-8 sm:flex-1 sm:basis-0 sm:pr-0">
+            <DialogTitle>Нова набавна нарачка</DialogTitle>
             <DialogDescription className="text-sm text-gray-500 mt-0.5">Нарачка до добавувач — при прием се прави приемница и залихата се зголемува</DialogDescription>
           </div>
-          <div className="text-right">
+          <div className="flex items-center gap-3 sm:block sm:text-right">
             <div className="relative">
               <Hash className="absolute left-2 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-gray-400" />
               <Input value={poNumber} onChange={(e) => setPoNumber(e.target.value)} required
                 className={`h-9 w-40 pl-7 font-mono text-sm font-semibold ${numberTaken ? "border-red-400 text-red-700" : ""}`} />
             </div>
-            {poNumber && <div className={`mt-1 text-[11px] flex items-center justify-end gap-1 ${numberTaken ? "text-red-600" : "text-emerald-600"}`}>
+            {poNumber && <div className={`flex items-center gap-1 text-xs sm:mt-1 sm:justify-end ${numberTaken ? "text-red-600" : "text-emerald-600"}`}>
               {numberTaken ? <><AlertTriangle className="h-3 w-3" />Бројот е зафатен</> : <><Check className="h-3 w-3" />Слободен број</>}</div>}
           </div>
-          <button type="button" onClick={() => onOpenChange(false)} className="text-gray-400 hover:text-gray-600 -mr-2 -mt-1 p-1" aria-label="Затвори"><X className="h-4 w-4" /></button>
+          <button type="button" onClick={() => onOpenChange(false)} className="absolute right-4 top-4 p-1 text-gray-400 hover:text-gray-600 sm:static sm:-mr-2 sm:-mt-1" aria-label="Затвори"><X className="h-4 w-4" /></button>
         </div>
 
         <form onSubmit={submit} className="flex-1 overflow-y-auto flex flex-col">
@@ -197,7 +196,7 @@ export default function PurchaseOrderCreateDialog({ open, onOpenChange, onCreate
                 </div>
               </div>
               <div className="overflow-x-auto">
-                <table className="w-full text-sm min-w-[720px]">
+                <table className="w-full min-w-[52rem] text-sm">
                   <thead>
                     <tr className="text-xs text-gray-500 border-b">
                       <th className="text-left font-medium px-3 py-2 w-8">#</th>
@@ -221,7 +220,7 @@ export default function PurchaseOrderCreateDialog({ open, onOpenChange, onCreate
                           <td className="px-2 py-2">
                             <MaterialPicker materials={materials as any} value={r.materialId} onSelect={(mm) => pickMaterial(r.key, mm)} placeholder="Избери материјал…" />
                             {m && (
-                              <div className={`mt-1 text-[11px] ${isLowStock(m) ? "text-red-600" : "text-gray-400"}`}>
+                              <div className={`mt-1 text-xs ${isLowStock(m) ? "text-red-600" : "text-gray-400"}`}>
                                 На залиха {parseFloat(m.currentStock) || 0} {unit}{parseFloat(m.minStock) > 0 ? ` · мин. ${parseFloat(m.minStock)}` : ""}
                                 {parseFloat(m.lastPurchasePrice) > 0 && <> · последна цена {money(parseFloat(m.lastPurchasePrice))}</>}
                               </div>
@@ -236,7 +235,7 @@ export default function PurchaseOrderCreateDialog({ open, onOpenChange, onCreate
                             </div>
                           </td>
                           <td className="px-2 py-2"><Input type="number" step="0.01" min="0" inputMode="decimal" value={r.unitPrice} onChange={(e) => setRow(r.key, { unitPrice: e.target.value })} className="text-right tabular-nums" placeholder="0.00" /></td>
-                          <td className="px-2 py-2.5 text-right tabular-nums font-medium text-gray-800">{line ? money(line) : <span className="text-gray-300">—</span>}</td>
+                          <td className="px-2 py-2.5 text-right tabular-nums font-medium text-gray-800">{line ? money(line) : <span className="text-gray-400">—</span>}</td>
                           <td className="px-1 py-2 text-center">
                             <button type="button" aria-label="Отстрани" className="p-1.5 rounded text-gray-400 hover:text-red-600 hover:bg-red-50"
                               onClick={() => setRows(rs => rs.length > 1 ? rs.filter(x => x.key !== r.key) : [emptyRow()])}><Trash2 className="h-4 w-4" /></button>
@@ -268,7 +267,7 @@ export default function PurchaseOrderCreateDialog({ open, onOpenChange, onCreate
 
           {/* Подножје */}
           <div className="sticky bottom-0 flex flex-wrap items-center justify-between gap-3 border-t bg-white px-6 py-4">
-            <span className={`text-sm flex items-center gap-1.5 ${blocker ? "text-primary" : "text-emerald-700"}`}>
+            <span className={`text-sm flex items-center gap-1.5 ${blocker ? "text-amber-700" : "text-emerald-700"}`}>
               {blocker ? <><AlertTriangle className="h-4 w-4" />{blocker}</> : <><Check className="h-4 w-4" />Спремно · {filled.length} {filled.length === 1 ? "ставка" : "ставки"}</>}
             </span>
             <div className="flex gap-2">

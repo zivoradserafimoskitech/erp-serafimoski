@@ -5,6 +5,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Card, CardContent } from "@/components/ui/card";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { PlainTable } from "@/components/ui/plain-table";
 import { toast } from "sonner";
 import { saveBlob } from "@/lib/xlsx";
 import { formatDateTime, todayIso } from "@/lib/utils";
@@ -81,20 +82,20 @@ export default function NestingTab() {
         <div className="flex flex-wrap gap-1.5">
           {open.map((w: any) => (
             <button key={w.id} type="button" onClick={() => setSel(sel.includes(w.id) ? sel.filter((x) => x !== w.id) : [...sel, w.id])}
-              className={`rounded-full border px-2.5 py-1 text-xs ${sel.includes(w.id) ? "bg-warning/15 border-primary/50" : "bg-white hover:border-primary/40"}`}>{w.woNumber}</button>
+              className={`rounded-full border px-2.5 py-1 text-xs ${sel.includes(w.id) ? "bg-primary border-primary text-white" : "bg-white hover:border-primary/40"}`}>{w.woNumber}</button>
           ))}
           {!open.length && <span className="text-sm text-gray-400">Нема отворени налози</span>}
         </div>
         {parts && (
           parts.parts.length ? (
             <>
-              <table className="w-full text-sm">
+              <PlainTable>
                 <thead><tr className="text-xs text-gray-500 border-b"><th className="text-left font-medium py-1.5">Дел</th><th className="text-right font-medium">Кол.</th><th className="text-left font-medium pl-3">Материјал</th><th className="text-right font-medium">mm</th><th className="text-right font-medium">Габарит</th><th className="text-left font-medium pl-3">Налог</th></tr></thead>
                 <tbody>{parts.parts.map((p, i) => (
                   <tr key={i} className="border-b border-gray-100"><td className="py-1.5">{p.part}</td><td className="text-right">{p.quantity}</td><td className="pl-3">{p.material || "—"}</td><td className="text-right">{p.thickness}</td>
                     <td className="text-right text-xs text-gray-500">{p.widthMm ? `${p.widthMm}×${p.heightMm}` : "—"}</td><td className="pl-3 font-mono text-xs">{p.workOrder}</td></tr>
                 ))}</tbody>
-              </table>
+              </PlainTable>
               <div className="flex gap-2">
                 <Button size="sm" variant="outline" onClick={exportCsv}><Download className="h-3.5 w-3.5 mr-1.5" />Список (CSV)</Button>
                 <Button size="sm" variant="outline" onClick={exportZip}><FileArchive className="h-3.5 w-3.5 mr-1.5" />DXF цртежи (ZIP)</Button>
@@ -116,7 +117,7 @@ export default function NestingTab() {
           <Button size="sm" variant="outline" className="h-9" onClick={() => fileRef.current?.click()}>Вчитај CSV</Button>
         </div>
         <div className="overflow-x-auto"><div className="min-w-[48rem] space-y-1.5">
-          <div className="grid grid-cols-[1fr_4rem_4.5rem_5rem_5rem_4.5rem_5rem_5rem_3.5rem] gap-1.5 text-[11px] text-gray-500"><span>Материјал (лим)</span><span>Табли</span><span>Деб. mm</span><span>Шир. mm</span><span>Долж. mm</span><span>Искор. %</span><span>Ост. шир.</span><span>Ост. долж.</span><span>Бр.</span></div>
+          <div className="grid grid-cols-[1fr_4rem_4.5rem_5rem_5rem_4.5rem_5rem_5rem_3.5rem] gap-1.5 text-xs text-gray-500"><span>Материјал (лим)</span><span>Табли</span><span>Деб. mm</span><span>Шир. mm</span><span>Долж. mm</span><span>Искор. %</span><span>Ост. шир.</span><span>Ост. долж.</span><span>Бр.</span></div>
           {rows.map((r, i) => {
             const u = (p: Partial<SheetRow>) => setRows(rows.map((x, j) => (j === i ? { ...x, ...p } : x)));
             return (

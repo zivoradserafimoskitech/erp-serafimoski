@@ -92,7 +92,7 @@ export default function WarehousesDialog({ open, onOpenChange, onCreated }: {
         <div className="space-y-2">
           {isLoading && <p className="py-4 text-center text-sm text-muted-foreground">Вчитувам...</p>}
           {list?.map((w) => (
-            <div key={w.id} className={`flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border p-3 ${w.active ? "" : "opacity-60"}`}>
+            <div key={w.id} className={`flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border p-3 ${w.active ? "" : "is-off"}`}>
               <div className="min-w-0 flex-1 basis-48">
                 <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                   <span className="text-sm font-medium">{w.name}</span>

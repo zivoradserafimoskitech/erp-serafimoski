@@ -4,7 +4,7 @@ import { BrowserRouter } from 'react-router'
 import './index.css'
 import { TRPCProvider } from "@/providers/trpc"
 import App from './App.tsx'
-import { Toaster } from 'sonner'
+import { Toaster } from '@/components/ThemedToaster'
 import { PasswordGate } from '@/components/PasswordGate'
 import { installStaleChunkGuard } from '@/lib/stale-chunk'
 
@@ -17,7 +17,7 @@ createRoot(document.getElementById('root')!).render(
         <PasswordGate>
         <App />
         </PasswordGate>
-        <Toaster richColors position="top-right" />
+        <Toaster />
       </TRPCProvider>
     </BrowserRouter>
   </StrictMode>,

@@ -7,6 +7,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { DateInput } from "@/components/ui/date-input";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { PlainTable } from "@/components/ui/plain-table";
 import { toast } from "sonner";
 import { Ruler, ClipboardCheck, Award, Plus, Trash2, Pencil, AlertTriangle } from "lucide-react";
 
@@ -47,7 +48,7 @@ function Instruments() {
   return (
     <div className="space-y-3">
       {(overdue.length > 0 || soon.length > 0) && (
-        <div className="rounded-lg border border-primary/40 bg-primary/10 px-3 py-2 text-sm text-warning-foreground flex items-start gap-2">
+        <div className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900 flex items-start gap-2">
           <AlertTriangle className="h-4 w-4 mt-0.5 shrink-0" />
           <span>{overdue.length ? `Истечена калибрација: ${overdue.map((i) => i.name).join(", ")} — мерењата со нив не се примаат. ` : ""}{soon.length ? `Во следните 30 дена: ${soon.map((i) => `${i.name} (${fmtD(i.nextDue)})`).join(", ")}.` : ""}</span>
         </div>
@@ -58,10 +59,10 @@ function Instruments() {
       </div>
       <Card><CardContent className="p-0">
         {!data?.length ? <p className="py-8 text-center text-sm text-gray-400">Нема внесени инструменти</p> : data.map((i) => (
-          <div key={i.id} className={`flex flex-wrap items-center gap-3 border-b last:border-b-0 px-4 py-2 text-sm ${i.status !== "active" ? "opacity-60" : ""}`}>
+          <div key={i.id} className={`flex flex-wrap items-center gap-3 border-b last:border-b-0 px-4 py-2 text-sm ${i.status !== "active" ? "is-off" : ""}`}>
             <span className="font-mono text-xs w-20">{i.code ?? ""}</span>
             <span className="flex-1 min-w-[12rem]"><b>{i.name}</b> <span className="text-xs text-gray-500">{[i.serialNo && `сер. ${i.serialNo}`, i.range, i.location].filter(Boolean).join(" · ")}</span></span>
-            <span className="text-xs w-44">калибриран {fmtD(i.lastCalibration)}<br /><span className={i.overdue ? "text-red-600 font-semibold" : i.dueSoon ? "text-primary" : "text-gray-500"}>следна {fmtD(i.nextDue)}</span></span>
+            <span className="text-xs w-44">калибриран {fmtD(i.lastCalibration)}<br /><span className={i.overdue ? "text-red-600 font-semibold" : i.dueSoon ? "text-amber-700" : "text-gray-500"}>следна {fmtD(i.nextDue)}</span></span>
             <span className="text-xs w-28 text-gray-500">{ST[i.status]}</span>
             <Button size="sm" variant="outline" className="h-7" onClick={() => setCalFor(i)}>Калибрација</Button>
             <Button size="sm" variant="ghost" className="h-7 w-7 p-0" onClick={() => setForm({ id: i.id, name: i.name, code: i.code ?? "", serialNo: i.serialNo ?? "", range: i.range ?? "", location: i.location ?? "", intervalMonths: String(i.intervalMonths), lastCalibration: i.lastCalibration ?? "", status: i.status, notes: i.notes ?? "" })}><Pencil className="h-3.5 w-3.5" /></Button>
@@ -155,7 +156,7 @@ function InspectionPlan() {
         <p className="text-xs text-gray-500 flex-1">Што се мери, номинална мерка со толеранција и со кој инструмент. На работниот налог мерењата се внесуваат во „Контрола“ и резултатот (во ред / не) се пресметува сам.</p>
       </div>
       <div className="overflow-x-auto"><div className="min-w-[52rem] space-y-1.5">
-        <div className="grid grid-cols-[1fr_6rem_6rem_6rem_4rem_10rem_8rem_1.5rem] gap-1.5 text-[11px] text-gray-500"><span>Карактеристика</span><span>Номинал</span><span>+ толер.</span><span>− толер.</span><span>ЕМ</span><span>Инструмент</span><span>Колку често</span><span /></div>
+        <div className="grid grid-cols-[1fr_6rem_6rem_6rem_4rem_10rem_8rem_1.5rem] gap-1.5 text-xs text-gray-500"><span>Карактеристика</span><span>Номинал</span><span>+ толер.</span><span>− толер.</span><span>ЕМ</span><span>Инструмент</span><span>Колку често</span><span /></div>
         {rows.map((r, i) => (
           <div key={i} className="grid grid-cols-[1fr_6rem_6rem_6rem_4rem_10rem_8rem_1.5rem] gap-1.5">
             <Input className="h-8 text-xs" value={r.characteristic} placeholder="на пр. Должина, Агол на виткање, Визуелно — завар" onChange={(e) => upd(i, { characteristic: e.target.value })} />
@@ -186,7 +187,7 @@ function SupplierRating() {
   const [from, setFrom] = useState(`${new Date().getFullYear()}-01-01`);
   const [to, setTo] = useState(ymd(new Date()));
   const { data } = trpc.mfg.supplierRating.useQuery({ from, to });
-  const GR: Record<string, string> = { A: "bg-emerald-100 text-emerald-800", B: "bg-lime-100 text-lime-800", C: "bg-warning/15 text-foreground/80", D: "bg-red-100 text-red-700" };
+  const GR: Record<string, string> = { A: "bg-emerald-100 text-emerald-800", B: "bg-lime-100 text-lime-800", C: "bg-amber-100 text-amber-800", D: "bg-red-100 text-red-700" };
   return (
     <Card><CardContent className="p-4 space-y-3">
       <div className="flex flex-wrap items-end justify-between gap-2">
@@ -196,21 +197,21 @@ function SupplierRating() {
           <div className="space-y-1"><Label className="text-xs">До</Label><DateInput className="h-9 w-40" value={to} onChange={(e) => setTo(e.target.value)} /></div>
         </div>
       </div>
-      <table className="w-full text-sm">
+      <PlainTable>
         <thead><tr className="text-xs text-gray-500 border-b"><th className="text-left font-medium py-2">Добавувач</th><th className="text-right font-medium">Приеми</th><th className="text-right font-medium">Навреме</th><th className="text-right font-medium">Неусогл.</th><th className="text-right font-medium">Цена</th><th className="text-right font-medium">Оценка</th></tr></thead>
         <tbody>
           {!data?.length ? <tr><td colSpan={6} className="py-8 text-center text-gray-400">Нема приеми во периодот</td></tr> : data.map((r) => (
             <tr key={r.supplierId} className="border-b border-gray-100">
               <td className="py-2 font-medium">{r.supplier}</td>
               <td className="text-right tabular-nums">{r.receipts}</td>
-              <td className="text-right tabular-nums">{pct(r.delivery)}{r.withDate ? <span className="text-[11px] text-gray-400"> ({r.onTime}/{r.withDate})</span> : null}</td>
+              <td className="text-right tabular-nums">{pct(r.delivery)}{r.withDate ? <span className="text-xs text-gray-400"> ({r.onTime}/{r.withDate})</span> : null}</td>
               <td className="text-right tabular-nums">{r.issues}</td>
               <td className="text-right tabular-nums">{r.priceDeviation === null ? "—" : `${r.priceDeviation >= 0 ? "+" : ""}${(r.priceDeviation * 100).toFixed(1)}%`}</td>
               <td className="text-right">{r.grade ? <span className={`rounded px-2 py-0.5 font-bold ${GR[r.grade]}`}>{r.grade} · {pct(r.score)}</span> : "—"}</td>
             </tr>
           ))}
         </tbody>
-      </table>
+      </PlainTable>
     </CardContent></Card>
   );
 }

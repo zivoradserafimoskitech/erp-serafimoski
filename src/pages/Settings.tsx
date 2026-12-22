@@ -16,6 +16,7 @@ import BackupTab from "@/components/BackupTab";
 import { Textarea } from "@/components/ui/textarea";
 import { Badge } from "@/components/ui/badge";
 import RemindersCard from "@/components/RemindersCard";
+import { PageTitle } from "@/components/layout/PageHeader";
 
 export default function SettingsPage() {
   const utils = trpc.useUtils();
@@ -89,10 +90,10 @@ export default function SettingsPage() {
   const mailTest = trpc.mail.mailTest.useMutation({ onSuccess: () => toast.success("Тест пораката е пратена"), onError: (e) => toast.error(e.message) });
 
   return (
-    <div className="space-y-4">
-      <h1 className="text-2xl font-bold text-gray-900">Подесувања</h1>
+    <div className="space-y-6">
+      <PageTitle title="Подесувања" description="Податоци за фирмата, единици, сертификати, корисници и бекап" />
       <Tabs defaultValue={new URLSearchParams(window.location.search).get("tab") || "company"}>
-        <TabsList className="bg-emerald-50">
+        <TabsList>
           <TabsTrigger value="company"><Building2 className="h-4 w-4 mr-1" /> Фирма</TabsTrigger>
           <TabsTrigger value="units"><Ruler className="h-4 w-4 mr-1" /> Единици</TabsTrigger>
           <TabsTrigger value="conversions"><ArrowRightLeft className="h-4 w-4 mr-1" /> Конверзии</TabsTrigger>
@@ -110,16 +111,16 @@ export default function SettingsPage() {
                 <div className="space-y-1"><Label>ЕДБ *</Label><Input value={form.edb} onChange={e => setForm({ ...form, edb: e.target.value })} /></div>
               </div>
               <div className="space-y-1"><Label>Адреса</Label><Input value={form.address} onChange={e => setForm({ ...form, address: e.target.value })} /></div>
-              <div className="grid grid-cols-3 gap-3">
+              <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
                 <div className="space-y-1"><Label>ЕМБС</Label><Input value={form.embs} onChange={e => setForm({ ...form, embs: e.target.value })} /></div>
                 <div className="space-y-1"><Label>Банка</Label><Input value={form.bankName} onChange={e => setForm({ ...form, bankName: e.target.value })} /></div>
                 <div className="space-y-1"><Label>Жиро сметка</Label><Input value={form.bankAccount} onChange={e => setForm({ ...form, bankAccount: e.target.value })} /></div>
               </div>
               <div className="grid grid-cols-2 gap-3">
                 <div className="space-y-1"><Label>Телефон</Label><Input value={form.phone} onChange={e => setForm({ ...form, phone: e.target.value })} /></div>
-                <div className="space-y-1"><Label>Е-маил</Label><Input type="email" value={form.email} onChange={e => setForm({ ...form, email: e.target.value })} /></div>
+                <div className="space-y-1"><Label>Е-пошта</Label><Input type="email" value={form.email} onChange={e => setForm({ ...form, email: e.target.value })} /></div>
               </div>
-              <div className="grid grid-cols-3 gap-3">
+              <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
                 <div className="space-y-1"><Label>ДДВ %</Label><Input value={form.defaultVatRate} onChange={e => setForm({ ...form, defaultVatRate: e.target.value })} /></div>
                 <div className="space-y-1"><Label>Валута</Label><Input value={form.currency} onChange={e => setForm({ ...form, currency: e.target.value })} /></div>
                 <div className="space-y-1"><Label>Вреднување</Label>
@@ -132,7 +133,7 @@ export default function SettingsPage() {
                   </Select>
                 </div>
               </div>
-              <Button onClick={handleSave} disabled={upsertMutation.isPending} className="bg-emerald-700 hover:bg-emerald-800"><Save className="h-4 w-4 mr-1" /> Зачувај</Button>
+              <Button onClick={handleSave} disabled={upsertMutation.isPending}><Save className="h-4 w-4 mr-1" /> Зачувај</Button>
             </CardContent>
           </Card>
           <Card>
@@ -153,7 +154,7 @@ export default function SettingsPage() {
                 <div className="space-y-1"><Label>Назив на фирма (латиница)</Label><Input value={form.nameEn} onChange={e => setForm({ ...form, nameEn: e.target.value })} placeholder="Serafimoski Tech DOOEL" /></div>
                 <div className="space-y-1"><Label>Адреса (на англиски)</Label><Input value={form.addressEn} onChange={e => setForm({ ...form, addressEn: e.target.value })} /></div>
               </div>
-              <Button onClick={handleSave} disabled={upsertMutation.isPending} className="bg-emerald-700 hover:bg-emerald-800"><Save className="h-4 w-4 mr-1" /> Зачувај</Button>
+              <Button onClick={handleSave} disabled={upsertMutation.isPending}><Save className="h-4 w-4 mr-1" /> Зачувај</Button>
             </CardContent>
           </Card>
           <Card>
@@ -175,7 +176,7 @@ export default function SettingsPage() {
               <div className="space-y-1"><Label>Е-пошта на сметководителот</Label><Input type="email" value={form.accountantEmail} onChange={e => setForm({ ...form, accountantEmail: e.target.value })} placeholder="smetkovoditel@primer.mk" />
                 <p className="text-xs text-gray-500">Тука оди „Прати до сметководител“ од Фактури → Извештај за сметководител.</p></div>
               <div className="flex flex-wrap gap-2">
-                <Button onClick={handleSave} disabled={upsertMutation.isPending} className="bg-emerald-700 hover:bg-emerald-800"><Save className="h-4 w-4 mr-1" /> Зачувај</Button>
+                <Button onClick={handleSave} disabled={upsertMutation.isPending}><Save className="h-4 w-4 mr-1" /> Зачувај</Button>
                 <Input className="w-64" placeholder="Тест до: moj@email.com" value={testTo} onChange={e => setTestTo(e.target.value)} />
                 <Button variant="outline" disabled={!testTo || mailTest.isPending} onClick={() => mailTest.mutate({ to: testTo })}>Прати тест</Button>
               </div>
@@ -188,11 +189,11 @@ export default function SettingsPage() {
           <Card>
             <CardHeader><CardTitle>Единици мерка</CardTitle></CardHeader>
             <CardContent className="space-y-4">
-              <div className="grid grid-cols-4 gap-2">
+              <div className="grid grid-cols-2 gap-2 md:grid-cols-4">
                 <Input placeholder="Код" value={unitForm.code} onChange={e => setUnitForm({ ...unitForm, code: e.target.value })} />
                 <Input placeholder="Назив" value={unitForm.name} onChange={e => setUnitForm({ ...unitForm, name: e.target.value })} />
                 <Select value={unitForm.category} onValueChange={v => setUnitForm({ ...unitForm, category: v })}>
-                  <SelectTrigger><SelectValue /></SelectTrigger>
+                  <SelectTrigger className="w-full"><SelectValue /></SelectTrigger>
                   <SelectContent>
                     <SelectItem value="weight">Тежина</SelectItem><SelectItem value="length">Должина</SelectItem>
                     <SelectItem value="area">Површина</SelectItem><SelectItem value="volume">Волумен</SelectItem>
@@ -220,18 +221,18 @@ export default function SettingsPage() {
           <Card>
             <CardHeader><CardTitle>Фактори на конверзија</CardTitle></CardHeader>
             <CardContent className="space-y-4">
-              <div className="grid grid-cols-5 gap-2">
+              <div className="grid grid-cols-2 gap-2 md:grid-cols-5">
                 <Select value={convForm.fromUnitId} onValueChange={v => setConvForm({ ...convForm, fromUnitId: v })}>
-                  <SelectTrigger><SelectValue placeholder="Од" /></SelectTrigger>
+                  <SelectTrigger className="w-full"><SelectValue placeholder="Од" /></SelectTrigger>
                   <SelectContent>{unitsData?.map((u: any) => <SelectItem key={u.id} value={u.id.toString()}>{u.code}</SelectItem>)}</SelectContent>
                 </Select>
                 <Select value={convForm.toUnitId} onValueChange={v => setConvForm({ ...convForm, toUnitId: v })}>
-                  <SelectTrigger><SelectValue placeholder="Во" /></SelectTrigger>
+                  <SelectTrigger className="w-full"><SelectValue placeholder="Во" /></SelectTrigger>
                   <SelectContent>{unitsData?.map((u: any) => <SelectItem key={u.id} value={u.id.toString()}>{u.code}</SelectItem>)}</SelectContent>
                 </Select>
                 <Input placeholder="Фактор" value={convForm.factor} onChange={e => setConvForm({ ...convForm, factor: e.target.value })} />
                 <Input placeholder="Тип материјал" value={convForm.materialType} onChange={e => setConvForm({ ...convForm, materialType: e.target.value })} />
-                <Button variant="outline" disabled={!convForm.fromUnitId || !convForm.toUnitId || !(parseFloat(convForm.factor) > 0) || convCreate.isPending} title="Избери единици и фактор" onClick={() => convCreate.mutate({ ...convForm, fromUnitId: parseInt(convForm.fromUnitId), toUnitId: parseInt(convForm.toUnitId), factor: convForm.factor })}>Додади</Button>
+                <Button variant="outline" className="col-span-2 md:col-span-1" disabled={!convForm.fromUnitId || !convForm.toUnitId || !(parseFloat(convForm.factor) > 0) || convCreate.isPending} title="Избери единици и фактор" onClick={() => convCreate.mutate({ ...convForm, fromUnitId: parseInt(convForm.fromUnitId), toUnitId: parseInt(convForm.toUnitId), factor: convForm.factor })}>Додади</Button>
               </div>
               <Table>
                 <TableHeader><TableRow><TableHead>Од</TableHead><TableHead>Во</TableHead><TableHead>Фактор</TableHead><TableHead>Материјал</TableHead><TableHead className="w-20"></TableHead></TableRow></TableHeader>
@@ -305,7 +306,7 @@ export default function SettingsPage() {
                     <Input value={certForm.serialNumber} onChange={e => setCertForm({ ...certForm, serialNumber: e.target.value })} />
                   </div>
                 </div>
-                <div className="grid grid-cols-3 gap-3">
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                   <div className="space-y-1">
                     <Label>Важи од</Label>
                     <DateInput value={certForm.validFrom} onChange={e => setCertForm({ ...certForm, validFrom: e.target.value })} />
@@ -349,7 +350,6 @@ export default function SettingsPage() {
                 <Button
                   onClick={() => certStoreMutation.mutate(certForm)}
                   disabled={certStoreMutation.isPending || !certForm.name || !certForm.certificatePem}
-                  className="bg-emerald-700 hover:bg-emerald-800"
                 >
                   <Save className="h-4 w-4 mr-1" />
                   {certStoreMutation.isPending ? "Зачувување..." : "Зачувај сертификат"}

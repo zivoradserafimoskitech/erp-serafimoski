@@ -24,7 +24,7 @@ import { ArrowLeft, ArrowLeftRight, ArrowRight, CheckCircle2, Pencil, Plus, Prin
 import { toast } from "sonner";
 
 const STATUS: Record<string, { label: string; cls: string }> = {
-  draft: { label: "Нацрт", cls: "bg-warning/15 text-primary" },
+  draft: { label: "Нацрт", cls: "bg-amber-100 text-amber-700" },
   confirmed: { label: "Потврден", cls: "bg-emerald-100 text-emerald-700" },
   cancelled: { label: "Откажан", cls: "bg-muted text-muted-foreground" },
   reversed: { label: "Сторниран", cls: "bg-red-100 text-red-700" },
@@ -165,8 +165,8 @@ function TransferForm({ edit, onClose, onSaved }: { edit?: EditTransfer; onClose
                     onClick={() => setLines((ls) => (ls.length > 1 ? ls.filter((x) => x.key !== l.key) : [newLine()]))}><Trash2 className="h-4 w-4" /></Button>
                 </div>
                 {l.materialId && stock && (
-                  qty > have + EPS ? <p className="mt-1 px-1 text-xs text-red-600 dark:text-red-400">Во магацинот има само {fmt(have)} {unit}.</p>
-                  : eats > EPS ? <p className="mt-1 px-1 text-xs text-amber-700 dark:text-amber-400">{fmt(eats)} {unit} од ова се потребни за отворени работни налози, а тие издаваат од овој магацин.</p>
+                  qty > have + EPS ? <p className="mt-1 px-1 text-xs text-red-600">Во магацинот има само {fmt(have)} {unit}.</p>
+                  : eats > EPS ? <p className="mt-1 px-1 text-xs text-amber-700">{fmt(eats)} {unit} од ова се потребни за отворени работни налози, а тие издаваат од овој магацин.</p>
                   : <p className="mt-1 px-1 text-xs text-muted-foreground">Има {fmt(have)} {unit}
                     {Math.abs(qty - have) > EPS && <> · <button type="button" className="text-primary hover:underline" onClick={() => setLine(l.key, { quantity: String(have) })}>пренеси сè</button></>}</p>
                 )}
@@ -247,7 +247,7 @@ function TransferDetail({ id, onBack }: { id: number; onBack: () => void }) {
           <div className="flex flex-wrap gap-2">
             <Button variant="outline" onClick={() => printStockTransfer(t, settings)}><Printer className="h-4 w-4 mr-2" />Печати</Button>
             {isDraft && <Button variant="outline" onClick={() => setEditOpen(true)}><Pencil className="h-4 w-4 mr-2" />Уреди</Button>}
-            <Button variant="outline" className="text-red-600 hover:text-red-700 dark:text-red-400 dark:hover:text-red-300" onClick={() => setCancelOpen(true)}>
+            <Button variant="outline" className="text-red-600 hover:text-red-700" onClick={() => setCancelOpen(true)}>
               {isDraft ? <><XCircle className="h-4 w-4 mr-2" />Откажи</> : <><Undo2 className="h-4 w-4 mr-2" />Сторнирај</>}
             </Button>
             {isDraft && (
@@ -276,11 +276,11 @@ function TransferDetail({ id, onBack }: { id: number; onBack: () => void }) {
                 <TableRow key={i.id}>
                   <TableCell className="whitespace-normal">
                     <div className="text-sm font-medium">{i.materialName}</div>
-                    <div className="font-mono text-[11px] text-muted-foreground">{i.materialCode}</div>
+                    <div className="font-mono text-xs text-muted-foreground">{i.materialCode}</div>
                   </TableCell>
                   <TableCell className="text-right text-sm whitespace-nowrap">{fmt(i.quantity)} {unitMk(i.unit)}</TableCell>
                   {isDraft ? (
-                    <TableCell className={`text-right text-sm whitespace-nowrap ${stock && haveOf(i.materialId) < i.quantity - EPS ? "font-semibold text-red-600 dark:text-red-400" : "text-muted-foreground"}`}>
+                    <TableCell className={`text-right text-sm whitespace-nowrap ${stock && haveOf(i.materialId) < i.quantity - EPS ? "font-semibold text-red-600" : "text-muted-foreground"}`}>
                       {stock ? `${fmt(haveOf(i.materialId))} ${unitMk(i.unit)}` : "…"}
                     </TableCell>
                   ) : <>

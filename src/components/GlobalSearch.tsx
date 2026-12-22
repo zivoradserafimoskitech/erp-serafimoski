@@ -58,7 +58,7 @@ export default function GlobalSearch({ open, onOpenChange }: { open: boolean; on
                   <div className="text-sm font-medium text-gray-800 truncate">{h.title}</div>
                   {h.subtitle && <div className="text-xs text-gray-500 truncate">{h.subtitle}</div>}
                 </div>
-                <span className="text-[10px] uppercase tracking-wider text-gray-400 shrink-0">{h.type}</span>
+                <span className="text-xs text-gray-500 shrink-0">{h.type}</span>
               </button>
             );
           })}

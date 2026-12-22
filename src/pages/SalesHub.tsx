@@ -2,11 +2,12 @@ import { Link } from "react-router";
 import { trpc } from "@/providers/trpc";
 import { todayIso } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent } from "@/components/ui/card";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import PageHeader from "@/components/layout/PageHeader";
+import StatStrip from "@/components/StatStrip";
+import LinkGrid from "@/components/LinkGrid";
 import {
-  Target, FileText, Users, Workflow, Truck, Calculator, Tags, BarChart3,
-  ShoppingBag, ExternalLink, Info, RotateCcw,
+  Target, FileText, Users, Workflow, Truck, Calculator, Tags, BarChart3, RotateCcw,
 } from "lucide-react";
 
 const fmt = (n: number) => n.toLocaleString("mk-MK", { maximumFractionDigits: 0 });
@@ -21,15 +22,15 @@ export default function SalesHub() {
   const weighted = (stats?.pipeline ?? []).reduce((s, p) => s + p.weighted, 0);
 
   const tiles = [
-    { to: "/crm", title: "Потенцијални продажби", desc: "Барања пред понуда, задачи, успешност", icon: Target, color: "text-sky-700 bg-sky-50" },
-    { to: "/ponudi", title: "Понуди", desc: "Направи, испрати, претвори во нарачка", icon: FileText, color: "text-violet-700 bg-violet-50" },
-    { to: "/klienti", title: "Клиенти и нарачки", desc: "Нарачки од клиенти и контакти", icon: Users, color: "text-teal-700 bg-teal-50" },
-    { to: "/tek", title: "Тек на нарачки", desc: "Секоја нарачка од понуда до наплата", icon: Workflow, color: "text-amber-700 bg-amber-50" },
-    { to: "/ispratnici", title: "Испратници", desc: "Испорака и атести", icon: Truck, color: "text-orange-700 bg-orange-50" },
-    { to: "/smetkovodstvo", title: "Фактури", desc: "Про-фактура, фактура, книжно одобрување", icon: Calculator, color: "text-emerald-700 bg-emerald-50" },
-    { to: "/smetkovodstvo?tab=returns", title: "Поврати", desc: "Вратена роба, книжно одобрување, залиха", icon: RotateCcw, color: "text-rose-700 bg-rose-50" },
-    { to: "/cenovnici", title: "Ценовници", desc: "Попуст и цени по клиент", icon: Tags, color: "text-indigo-700 bg-indigo-50" },
-    { to: "/izvestai?view=salesSummary&r=sales-summary", title: "Извештаи", desc: "Продажба по купувач/продавач", icon: BarChart3, color: "text-rose-700 bg-rose-50" },
+    { to: "/crm", title: "Потенцијални продажби", desc: "Барања пред понуда, задачи, успешност", icon: Target },
+    { to: "/ponudi", title: "Понуди", desc: "Направи, испрати, претвори во нарачка", icon: FileText },
+    { to: "/klienti", title: "Клиенти и нарачки", desc: "Нарачки од клиенти и контакти", icon: Users },
+    { to: "/tek", title: "Тек на нарачки", desc: "Секоја нарачка од понуда до наплата", icon: Workflow },
+    { to: "/ispratnici", title: "Испратници", desc: "Испорака и атести", icon: Truck },
+    { to: "/smetkovodstvo", title: "Фактури", desc: "Про-фактура, фактура, книжно одобрување", icon: Calculator },
+    { to: "/smetkovodstvo?tab=returns", title: "Поврати", desc: "Вратена роба, книжно одобрување, залиха", icon: RotateCcw },
+    { to: "/cenovnici", title: "Ценовници", desc: "Попуст и цени по клиент", icon: Tags },
+    { to: "/izvestai?view=salesSummary&r=sales-summary", title: "Извештаи", desc: "Продажба по купувач/продавач", icon: BarChart3 },
   ];
 
   return (
@@ -37,50 +38,32 @@ export default function SalesHub() {
       <PageHeader
         title="Преглед на продажба"
         description="Работно место за комерцијала — од потенцијална продажба до наплата. Секоја нарачка чекор по чекор е во „Тек на нарачки“."
-        icon={<ShoppingBag className="h-6 w-6 text-amber-600" />}
         actions={
           <div className="flex flex-wrap gap-2">
-            <Button asChild className="bg-amber-500 hover:bg-amber-600"><Link to="/crm">Нова потенцијална продажба</Link></Button>
+            <Button asChild variant="outline"><Link to="/tek">Отвори тек</Link></Button>
             <Button asChild variant="outline"><Link to="/ponudi">Нова понуда</Link></Button>
-            <Button asChild variant="outline"><Link to="/tek">Отвори тек →</Link></Button>
+            <Button asChild><Link to="/crm">Нова потенцијална продажба</Link></Button>
           </div>
         }
       />
 
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-        <Card><CardContent className="p-4"><p className="text-[11px] uppercase text-gray-400 font-semibold">Очекувана вредност во тек</p><p className="text-2xl font-bold">{fmt(weighted)} <span className="text-sm">ден</span></p>
-          <p className="text-[11px] text-gray-400 mt-0.5">вредност × веројатност, во денари{stats?.noRate ? ` · ${stats.noRate} без курс` : ""}</p></CardContent></Card>
-        <Card><CardContent className="p-4"><p className="text-[11px] uppercase text-gray-400 font-semibold">Добиени понуди</p><p className="text-2xl font-bold text-emerald-700">{stats?.quotes.won ?? 0}<span className="text-sm text-gray-400"> / {stats?.quotes.total ?? 0}</span></p></CardContent></Card>
-        <Card><CardContent className="p-4"><p className="text-[11px] uppercase text-gray-400 font-semibold">Успешност на понуди</p><p className="text-2xl font-bold">{stats?.quotes.winRate == null ? "—" : `${Math.round(stats.quotes.winRate * 100)}%`}</p></CardContent></Card>
-        <Card><CardContent className="p-4"><p className="text-[11px] uppercase text-gray-400 font-semibold">Нарачки во тек</p><p className="text-2xl font-bold">{openDeals}</p></CardContent></Card>
-      </div>
+      <StatStrip items={[
+        { label: "Очекувана вредност во тек", value: fmt(weighted), unit: "ден", to: "/crm", hint: `вредност × веројатност, во денари${stats?.noRate ? ` · ${stats.noRate} без курс` : ""}` },
+        { label: "Добиени понуди", value: stats?.quotes.won ?? 0, unit: `од ${stats?.quotes.total ?? 0}`, to: "/ponudi", hint: "од почетокот на годината" },
+        { label: "Успешност на понуди", value: stats?.quotes.winRate == null ? "—" : `${Math.round(stats.quotes.winRate * 100)}%`, to: "/ponudi" },
+        { label: "Нарачки во тек", value: openDeals, to: "/tek" },
+      ]} />
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3">
-        {tiles.map((t) => {
-          const Icon = t.icon;
-          return (
-            <Link key={t.to} to={t.to} className="rounded-xl border bg-white p-4 hover:border-amber-300 hover:shadow-sm transition-all">
-              <div className={`h-9 w-9 rounded-lg flex items-center justify-center ${t.color}`}><Icon className="h-5 w-5" /></div>
-              <p className="mt-3 font-semibold text-gray-800 text-sm">{t.title}</p>
-              <p className="text-xs text-gray-500 mt-0.5">{t.desc}</p>
-            </Link>
-          );
-        })}
-      </div>
+      <LinkGrid items={tiles.map((t) => ({ key: t.to, to: t.to, title: t.title, description: t.desc, icon: t.icon }))} />
 
-      <Card className="border-dashed">
-        <CardContent className="p-4 flex gap-3 text-sm text-gray-600">
-          <Info className="h-5 w-5 text-amber-600 shrink-0 mt-0.5" />
-          <div>
-            <p className="font-medium text-gray-800">УЈП е-фактура</p>
-            <p className="text-xs mt-1">
-              Е-фактурите се во Фактури → „УЈП е-фактури“. Испраќањето е подготвено за тест-околината на УЈП;
-              пред вистинска употреба треба да се провери со УЈП (дигитален сертификат и потврда на форматот).
-            </p>
-            <Link to="/smetkovodstvo?tab=einvoice" className="inline-flex items-center gap-1 text-amber-700 hover:underline text-xs mt-2">
-              Отвори УЈП таб <ExternalLink className="h-3 w-3" />
-            </Link>
-          </div>
+      <Card>
+        <CardHeader><CardTitle>УЈП е-фактура</CardTitle></CardHeader>
+        <CardContent className="text-sm text-muted-foreground">
+          <p className="max-w-[80ch]">
+            Е-фактурите се во Фактури → „УЈП е-фактури“. Испраќањето е подготвено за тест-околината на УЈП;
+            пред вистинска употреба треба да се провери со УЈП (дигитален сертификат и потврда на форматот).
+          </p>
+          <Link to="/smetkovodstvo?tab=einvoice" className="mt-2 inline-block font-medium text-primary hover:underline">Отвори УЈП е-фактури</Link>
         </CardContent>
       </Card>
     </div>

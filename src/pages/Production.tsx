@@ -15,16 +15,19 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { toast } from "sonner";
 import ListLimitNote from "@/components/ListLimitNote";
 import { printWorkOrder, printRequisition } from "@/lib/print-documents";
-import { Search, Plus, Trash2, Eye, Package, Layers, ArrowDownLeft, FileText, Printer, ClipboardList, Truck, Clock, ShieldAlert, ClipboardCheck, Route } from "lucide-react";
+import { Search, Plus, Trash2, Eye, Package, Layers, ArrowDownLeft, FileText, Printer, ClipboardList, Truck, Clock, ShieldAlert, ClipboardCheck, Route, CalendarDays, LayoutGrid } from "lucide-react";
 import { MaterialPicker } from "@/components/MaterialPicker";
 import ScheduleBoard from "@/components/ScheduleBoard";
 import WorkOrderCreateDialog from "@/components/WorkOrderCreateDialog";
 import { useSearchParams, useNavigate } from "react-router";
+import { PageTitle } from "@/components/layout/PageHeader";
+import PageTabs from "@/components/layout/PageTabs";
+import StatStrip from "@/components/StatStrip";
 
 const statusCfg: Record<string, { label: string; cls: string }> = {
   pending: { label: "На чекање", cls: "bg-gray-100 text-gray-700" },
   in_progress: { label: "Во тек", cls: "bg-blue-100 text-blue-700" },
-  on_hold: { label: "Паузиран", cls: "bg-warning/15 text-primary" },
+  on_hold: { label: "Паузиран", cls: "bg-amber-100 text-amber-700" },
   completed: { label: "Завршено", cls: "bg-emerald-100 text-emerald-700" },
   cancelled: { label: "Откажано", cls: "bg-red-100 text-red-700" },
 };
@@ -98,7 +101,7 @@ export default function Production() {
   const updateMut = trpc.production.workOrderUpdate.useMutation({
     onSuccess: (data: any) => {
       utils.production.workOrderList.invalidate(); utils.production.productionStats.invalidate(); utils.production.workOrderById.invalidate(); utils.accounting.finishedGoodsList.invalidate();
-      if (data?.finishedGoodsRegistered) toast.success("Налогот е завршен — готовиот производ е заведен во магацинот ГЛ-ПРОД 📦");
+      if (data?.finishedGoodsRegistered) toast.success("Налогот е завршен — готовиот производ е заведен во магацинот ГЛ-ПРОД");
     },
     onError: (e) => toast.error(e.message),
   });
@@ -176,35 +179,32 @@ export default function Production() {
   return (
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-        <div>
-          <h2 className="text-2xl font-bold text-gray-800">Производство</h2>
-          <p className="text-gray-500 mt-1">Работни налози, операции и материјали</p>
-        </div>
+        <PageTitle title="Производство" description="Работни налози, операции и материјали" />
         <Button onClick={() => setDialogOpen(true)}><Plus className="h-4 w-4 mr-2" />Нов работен налог</Button>
         <WorkOrderCreateDialog open={dialogOpen} onOpenChange={setDialogOpen} onCreated={(id) => { setSelWO(id); setDetailOpen(true); }} />
       </div>
 
-      <div className="inline-flex rounded-lg bg-gray-100 p-1">
-        <button className={`px-4 py-1.5 text-sm rounded-md ${view === "list" ? "bg-white shadow-sm font-medium" : "text-gray-500"}`} onClick={() => setView("list")}>Работни налози</button>
-        <button className={`px-4 py-1.5 text-sm rounded-md ${view === "schedule" ? "bg-white shadow-sm font-medium" : "text-gray-500"}`} onClick={() => setView("schedule")}>Распоред по машини</button>
-        <button className={`px-4 py-1.5 text-sm rounded-md ${view === "nesting" ? "bg-white shadow-sm font-medium" : "text-gray-500"}`} onClick={() => setView("nesting")}>Нестинг</button>
-      </div>
+      <PageTabs
+        value={view}
+        onChange={setView}
+        tabs={[
+          { key: "list", label: "Работни налози", icon: ClipboardList },
+          { key: "schedule", label: "Распоред по машини", icon: CalendarDays },
+          { key: "nesting", label: "Нестинг", icon: LayoutGrid },
+        ]}
+      />
 
       {view === "schedule" && <ScheduleBoard />}
       {view === "nesting" && <NestingTab />}
 
       {view === "list" && (<>
-      <div className="grid grid-cols-2 sm:grid-cols-5 gap-4">
-        {[
-          { label: "Вкупно", value: stats?.total ?? 0, cls: "text-gray-700" },
-          { label: "На чекање", value: stats?.pending ?? 0, cls: "text-gray-600" },
-          { label: "Во тек", value: stats?.inProgress ?? 0, cls: "text-blue-600" },
-          { label: "Паузирани", value: stats?.onHold ?? 0, cls: "text-primary" },
-          { label: "Завршени", value: stats?.completed ?? 0, cls: "text-emerald-600" },
-        ].map((s) => (
-          <Card key={s.label}><CardContent className="p-4"><p className="text-sm text-gray-500">{s.label}</p><p className={`text-2xl font-bold ${s.cls}`}>{s.value}</p></CardContent></Card>
-        ))}
-      </div>
+      <StatStrip items={[
+        { label: "Вкупно", value: stats?.total ?? 0 },
+        { label: "На чекање", value: stats?.pending ?? 0 },
+        { label: "Во тек", value: stats?.inProgress ?? 0 },
+        { label: "Паузирани", value: stats?.onHold ?? 0, tone: stats?.onHold ? "warn" : undefined },
+        { label: "Завршени", value: stats?.completed ?? 0 },
+      ]} />
 
       <div className="flex flex-col sm:flex-row gap-3">
         <div className="relative flex-1"><Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-gray-400" /><Input placeholder="Пребарувај работни налози..." value={search} onChange={(e) => setSearch(e.target.value)} className="pl-9" /></div>
@@ -255,7 +255,7 @@ export default function Production() {
 
       {/* Дијалог за завршување на налог — произведена количина */}
       <Dialog open={!!completeWO} onOpenChange={(o) => { if (!o) setCompleteWO(null); }}>
-        <DialogContent className="max-w-sm">
+        <DialogContent className="sm:max-w-sm">
           <DialogHeader><DialogTitle>Заврши налог {completeWO?.woNumber}</DialogTitle></DialogHeader>
           <p className="text-sm text-gray-500">Произведеното автоматски влегува во магацинот за готови производи (ГЛ-ПРОД).</p>
           <div className="grid grid-cols-[1fr_6rem] gap-3">
@@ -277,11 +277,11 @@ export default function Production() {
       <Dialog open={detailOpen} onOpenChange={setDetailOpen}>
         <DialogContent className="sm:max-w-5xl w-[96vw] max-h-[92vh] overflow-y-auto overflow-x-hidden p-0 gap-0">
           {/* Заглавие */}
-          <div className="sticky top-0 z-10 bg-gradient-to-b from-gray-50 to-white border-b px-6 pt-6 pb-4">
+          <div className="sticky top-0 z-10 bg-card border-b px-6 pt-6 pb-4">
             <DialogHeader className="p-0 space-y-2 text-left">
               <div className="flex flex-wrap items-start justify-between gap-3 pr-8">
                 <div className="min-w-0">
-                  <DialogTitle className="text-2xl font-bold tracking-tight text-gray-900">
+                  <DialogTitle className="text-2xl">
                     Работен налог <span className="font-mono text-primary">{woDetail?.woNumber}</span>
                   </DialogTitle>
                   <p className="text-sm text-gray-500 mt-1 truncate">
@@ -342,18 +342,18 @@ export default function Production() {
             <div className="space-y-6 px-6 py-5">
               {/* Преглед */}
               <div className="grid grid-cols-1 md:grid-cols-[1.4fr_1fr_1fr] gap-3">
-                <div className="rounded-xl border border-primary/20 bg-primary/10 px-5 py-4">
-                  <p className="text-[11px] uppercase tracking-wider text-primary/80 font-semibold">Цена на налог</p>
-                  <p className="text-3xl font-bold text-primary tracking-tight mt-1">{den(parseFloat(woDetail.costAmount ?? "0"))} <span className="text-base font-semibold">ден</span></p>
+                <div className="rounded-lg border bg-gray-50 px-5 py-4">
+                  <p className="text-xs text-gray-500 font-semibold">Цена на налог</p>
+                  <p className="text-3xl font-semibold tracking-tight mt-1">{den(parseFloat(woDetail.costAmount ?? "0"))} <span className="text-base font-semibold">ден</span></p>
                   <div className="flex items-center justify-between gap-2 mt-2">
-                    <p className="text-xs text-foreground/80/70">Материјали {den(matsCost)} · Операции {den(opsCost)}</p>
-                    <Button size="sm" variant="ghost" className="h-7 px-2 text-xs text-foreground/80 hover:bg-warning/15" onClick={() => costUpdateMut.mutate({ id: woDetail.id })} disabled={costUpdateMut.isPending}>
+                    <p className="text-xs text-gray-500">Материјали {den(matsCost)} · Операции {den(opsCost)}</p>
+                    <Button size="sm" variant="ghost" className="h-7 px-2 text-xs" onClick={() => costUpdateMut.mutate({ id: woDetail.id })} disabled={costUpdateMut.isPending}>
                       Пресметај
                     </Button>
                   </div>
                 </div>
                 <div className="rounded-xl border px-5 py-4">
-                  <p className="text-[11px] uppercase tracking-wider text-gray-400 font-semibold">Напредок</p>
+                  <p className="text-xs text-gray-500 font-semibold">Напредок</p>
                   <p className="text-2xl font-bold text-gray-800 mt-1">{doneOps}<span className="text-gray-400 text-base font-medium"> / {ops.length} операции</span></p>
                   <div className="h-1.5 rounded-full bg-gray-100 mt-3 overflow-hidden">
                     <div className="h-full rounded-full bg-emerald-500 transition-all" style={{ width: `${pct}%` }} />
@@ -383,16 +383,16 @@ export default function Production() {
               )}
 
               <Tabs defaultValue="operations">
-                <TabsList className="bg-gray-100">
+                <TabsList variant="plate">
                   <TabsTrigger value="operations"><Layers className="h-4 w-4 mr-1.5" />Операции <span className="ml-1.5 text-xs text-gray-400">{ops.length}</span></TabsTrigger>
                   <TabsTrigger value="materials"><Package className="h-4 w-4 mr-1.5" />Материјали <span className="ml-1.5 text-xs text-gray-400">{mats.length}</span></TabsTrigger>
                   <TabsTrigger value="timelogs"><Clock className="h-4 w-4 mr-1.5" />Сесии <span className="ml-1.5 text-xs text-gray-400">{logs.length}</span></TabsTrigger>
                   <TabsTrigger value="inspection"><ClipboardCheck className="h-4 w-4 mr-1.5" />Контрола</TabsTrigger>
                 </TabsList>
-                <TabsContent value="inspection" className="mt-4"><WoInspection workOrderId={woDetail.id} /></TabsContent>
+                <TabsContent value="inspection"><WoInspection workOrderId={woDetail.id} /></TabsContent>
 
                 {/* ОПЕРАЦИИ */}
-                <TabsContent value="operations" className="space-y-4 mt-4">
+                <TabsContent value="operations" className="space-y-4">
                   {ops.length === 0 ? (
                     <div className="rounded-xl border border-dashed px-3 py-8 text-center">
                       <Layers className="h-8 w-8 text-gray-300 mx-auto mb-2" />
@@ -402,12 +402,12 @@ export default function Production() {
                     </div>
                   ) : (
                     <div className="rounded-xl border overflow-hidden">
-                      <div className="hidden md:grid grid-cols-[2.5rem_1fr_6rem_11rem_6.5rem_8rem] gap-3 px-4 py-2 bg-gray-50 text-[11px] uppercase tracking-wider text-gray-400 font-semibold">
+                      <div className="hidden md:grid grid-cols-[2.5rem_1fr_6rem_11rem_6.5rem_8rem] gap-3 px-4 py-2 bg-gray-50 text-xs text-gray-500 font-semibold">
                         <span>#</span><span>Операција</span><span className="text-right">План</span><span className="text-center">Реално ч × ден/ч</span><span className="text-right">Цена</span><span>Статус</span>
                       </div>
                       {ops.map((op: any) => (
                         <div key={op.id} className="grid grid-cols-1 md:grid-cols-[2.5rem_1fr_6rem_11rem_6.5rem_8rem] gap-3 items-center px-4 py-3 border-t first:border-t-0 md:first:border-t">
-                          <span className="h-7 w-7 rounded-full bg-warning/15 text-primary text-xs font-bold flex items-center justify-center">{op.sequence}</span>
+                          <span className="h-7 w-7 rounded-full bg-gray-100 text-gray-700 text-xs font-semibold flex items-center justify-center">{op.sequence}</span>
                           <div className="min-w-0">
                             <p className="font-medium text-sm text-gray-800">{opList[op.operation] || op.operation}</p>
                             {op.description && <p className="text-xs text-gray-400 truncate">{op.description}</p>}
@@ -419,7 +419,7 @@ export default function Production() {
                               </span>
                             )}
                             {!op.openLog && op.timeFromScan && (
-                              <p className="text-[11px] text-gray-400">скенирано · {op.sessionCount} {op.sessionCount === 1 ? "сесија" : "сесии"}{op.operators?.length > 0 && ` · ${op.operators.join(", ")}`}</p>
+                              <p className="text-xs text-gray-400">скенирано · {op.sessionCount} {op.sessionCount === 1 ? "сесија" : "сесии"}{op.operators?.length > 0 && ` · ${op.operators.join(", ")}`}</p>
                             )}
                           </div>
                           <span className="text-sm text-gray-500 md:text-right">{op.estimatedTime ? `${parseFloat(op.estimatedTime)} ч` : "—"}</span>
@@ -442,7 +442,7 @@ export default function Production() {
                               defaultValue={op.costRate && parseFloat(op.costRate) > 0 ? parseFloat(op.costRate) : ""}
                               onBlur={(e) => { const v = e.target.value; if (v !== String(op.costRate ?? "")) opUpdateMut.mutate({ id: op.id, costRate: v || "0" } as any); }} />
                           </div>
-                          <span className="text-sm font-semibold text-primary md:text-right whitespace-nowrap">{den(parseFloat(op.costAmount ?? "0"))} ден</span>
+                          <span className="text-sm font-semibold md:text-right whitespace-nowrap">{den(parseFloat(op.costAmount ?? "0"))} ден</span>
                           <Select value={op.status} onValueChange={(v) => opUpdateMut.mutate({ id: op.id, status: v as any })}>
                             <SelectTrigger className={`h-8 text-xs border-0 ${opStatus[op.status] ?? opStatus.pending}`}><SelectValue /></SelectTrigger>
                             <SelectContent><SelectItem value="pending">На чекање</SelectItem><SelectItem value="in_progress">Во тек</SelectItem><SelectItem value="completed">Завршено</SelectItem><SelectItem value="skipped">Прескокнато</SelectItem></SelectContent>
@@ -452,7 +452,7 @@ export default function Production() {
                     </div>
                   )}
 
-                  <form onSubmit={handleOpSubmit} className="rounded-xl border border-dashed border-primary/40 bg-primary/10 p-4">
+                  <form onSubmit={handleOpSubmit} className="rounded-xl border border-dashed bg-gray-50 p-4">
                     <p className="text-sm font-semibold text-foreground/80 mb-3 flex items-center gap-1.5"><Plus className="h-4 w-4" />Нова операција</p>
                     <div className="grid grid-cols-2 md:grid-cols-[4rem_1.3fr_1.5fr_7rem_7rem_auto] gap-3 items-end">
                       <div className="space-y-1"><Label className="text-xs text-gray-500">Ред. бр.</Label>
@@ -474,7 +474,7 @@ export default function Production() {
                 </TabsContent>
 
                 {/* СЕСИИ */}
-                <TabsContent value="timelogs" className="space-y-3 mt-4">
+                <TabsContent value="timelogs" className="space-y-3">
                   {logs.length === 0 ? (
                     <div className="rounded-xl border border-dashed py-8 text-center">
                       <Clock className="h-8 w-8 text-gray-300 mx-auto mb-2" />
@@ -507,19 +507,19 @@ export default function Production() {
                 </TabsContent>
 
                 {/* МАТЕРИЈАЛИ */}
-                <TabsContent value="materials" className="space-y-4 mt-4">
+                <TabsContent value="materials" className="space-y-4">
                   {woDetail.weightSummary && (woDetail.weightSummary.plannedKg > 0 || woDetail.weightSummary.actualKg > 0) && (
-                    <div className="grid grid-cols-3 gap-3">
+                    <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
                       <div className="rounded-xl border bg-gray-50 px-4 py-3">
-                        <div className="text-[11px] uppercase tracking-wider text-gray-400 font-semibold">Планирано</div>
+                        <div className="text-xs text-gray-500 font-semibold">Планирано</div>
                         <div className="text-lg font-bold">{woDetail.weightSummary.plannedKg.toLocaleString("mk-MK")} <span className="text-xs text-gray-400">кг</span></div>
                       </div>
                       <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3">
-                        <div className="text-[11px] uppercase tracking-wider text-emerald-700 font-semibold">Реално потрошено</div>
+                        <div className="text-xs text-emerald-700 font-semibold">Реално потрошено</div>
                         <div className="text-lg font-bold text-emerald-800">{woDetail.weightSummary.actualKg.toLocaleString("mk-MK")} <span className="text-xs text-emerald-600">кг</span></div>
                       </div>
                       <div className={`rounded-xl border px-4 py-3 ${woDetail.weightSummary.diffKg > 0 ? "border-red-200 bg-red-50" : woDetail.weightSummary.diffKg < 0 ? "border-blue-200 bg-blue-50" : "bg-gray-50"}`}>
-                        <div className="text-[11px] uppercase tracking-wider text-gray-400 font-semibold">Разлика</div>
+                        <div className="text-xs text-gray-500 font-semibold">Разлика</div>
                         <div className={`text-lg font-bold ${woDetail.weightSummary.diffKg > 0 ? "text-red-700" : woDetail.weightSummary.diffKg < 0 ? "text-blue-700" : ""}`}>
                           {woDetail.weightSummary.diffKg > 0 ? "+" : ""}{woDetail.weightSummary.diffKg.toLocaleString("mk-MK")} <span className="text-xs text-gray-400">кг</span>
                         </div>
@@ -534,7 +534,7 @@ export default function Production() {
                     </div>
                   ) : (
                     <div className="rounded-xl border overflow-hidden">
-                      <div className="hidden md:grid grid-cols-[1fr_7rem_6rem_7rem_6rem_7.5rem_2.5rem] gap-3 px-4 py-2 bg-gray-50 text-[11px] uppercase tracking-wider text-gray-400 font-semibold">
+                      <div className="hidden md:grid grid-cols-[1fr_7rem_6rem_7rem_6rem_7.5rem_2.5rem] gap-3 px-4 py-2 bg-gray-50 text-xs text-gray-500 font-semibold">
                         <span>Материјал</span><span className="text-right">Количина</span><span className="text-right">Цена</span><span className="text-right">Вкупно</span><span>Статус</span><span /><span />
                       </div>
                       {mats.map((wm: any) => (
@@ -561,7 +561,7 @@ export default function Production() {
                       ))}
                     </div>
                   )}
-                  <form onSubmit={handleMatSubmit} className="rounded-xl border border-dashed border-primary/40 bg-primary/10 p-4">
+                  <form onSubmit={handleMatSubmit} className="rounded-xl border border-dashed bg-gray-50 p-4">
                     <p className="text-sm font-semibold text-foreground/80 mb-3 flex items-center gap-1.5"><Plus className="h-4 w-4" />Нов материјал</p>
                     <div className="grid grid-cols-1 sm:grid-cols-[1fr_8rem_auto] gap-3 items-end">
                       <div className="space-y-1"><Label className="text-xs text-gray-500">Материјал</Label>

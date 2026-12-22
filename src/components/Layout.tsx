@@ -1,11 +1,11 @@
 import { trpc } from "@/providers/trpc";
+import { cn } from "@/lib/utils";
 import { logout as appLogout } from "@/lib/auth";
 import { ROLES, canSeeMenu, type Role } from "@contracts/roles";
 import { useEffect, useState } from "react";
 import GlobalSearch from "@/components/GlobalSearch";
 import { Link, useLocation, useNavigate } from "react-router";
 import { useAuth } from "@/hooks/useAuth";
-import { Button } from "@/components/ui/button";
 import ThemeToggle from "@/components/ThemeToggle";
 import {
   LayoutDashboard, Warehouse, Factory, Users, ShoppingCart, LogOut, Menu, X,
@@ -79,6 +79,12 @@ const navGroups: NavGroup[] = [
 
 const flatNav = navGroups.flatMap((g) => g.items);
 
+const WEEKDAYS = ["недела", "понеделник", "вторник", "среда", "четврток", "петок", "сабота"];
+const longToday = () => {
+  const d = new Date();
+  return `${WEEKDAYS[d.getDay()]}, ${String(d.getDate()).padStart(2, "0")}.${String(d.getMonth() + 1).padStart(2, "0")}.${d.getFullYear()}`;
+};
+
 export default function Layout({ children }: { children: React.ReactNode }) {
   const { data: me } = trpc.appUsers.appUsersMe.useQuery();
   const [sidebarOpen, setSidebarOpen] = useState(false);
@@ -95,123 +101,126 @@ export default function Layout({ children }: { children: React.ReactNode }) {
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, []);
+  // Јазичето на прелистувачот го кажува делот, за да се распознаваат повеќе отворени прозорци
+  const pageName = flatNav.find((n) => n.path === location.pathname)?.label;
+  useEffect(() => {
+    document.title = pageName ? `${pageName} · Serafimoski Tech` : "Serafimoski Tech ERP";
+  }, [pageName]);
   const { user, logout } = useAuth();
   const role = (me?.role ?? "admin") as string;
+  const userName = me?.name || user?.name || "Корисник";
 
   return (
-    <div className="flex h-screen bg-background">
+    <div className="flex h-screen bg-sidebar supports-[height:100dvh]:h-dvh">
       {sidebarOpen && (
-        <div className="fixed inset-0 bg-black/50 z-40 lg:hidden" onClick={() => setSidebarOpen(false)} />
+        <div className="fixed inset-0 z-40 bg-black/60 lg:hidden" onClick={() => setSidebarOpen(false)} />
       )}
 
       <aside
-        className={`
-          fixed lg:static inset-y-0 left-0 z-50
-          w-64 h-screen lg:h-full shrink-0 bg-sidebar text-sidebar-foreground flex flex-col
-          transform transition-transform duration-200
-          ${sidebarOpen ? "translate-x-0" : "-translate-x-full lg:translate-x-0"}
-        `}
+        className={cn(
+          "fixed inset-y-0 left-0 z-50 flex w-[17rem] shrink-0 flex-col bg-sidebar text-sidebar-foreground transition-transform duration-200 lg:static lg:w-60 lg:translate-x-0",
+          sidebarOpen ? "translate-x-0" : "-translate-x-full",
+        )}
       >
-        <div className="flex items-center justify-between p-4 border-b border-sidebar-border shrink-0">
-          <div className="flex items-center min-w-0 flex-1 mr-2">
-            <img src="/logo.png?v=3" alt="Serafimoski Tech" className="w-full max-w-[180px] h-auto object-contain" />
+        <div className="shrink-0 px-5 pt-5 lg:pt-4">
+          <div className="flex items-center justify-between gap-2 pb-4 lg:pb-3">
+            <img src="/logo.png?v=3" alt="Serafimoski Tech" className="h-auto w-full max-w-[168px] object-contain" />
+            <button
+              className="-mr-2 grid size-10 shrink-0 place-items-center rounded-md text-sidebar-muted hover:text-sidebar-accent-foreground lg:hidden"
+              onClick={() => setSidebarOpen(false)}
+              aria-label="Затвори мени"
+            >
+              <X className="size-5" />
+            </button>
           </div>
-          <button className="lg:hidden text-sidebar-muted hover:text-sidebar-accent-foreground" onClick={() => setSidebarOpen(false)} aria-label="Затвори мени">
-            <X className="h-5 w-5" />
-          </button>
+          <div className="temper h-[3px] rounded-full" />
         </div>
 
-        <div className="px-4 py-3 border-b border-sidebar-border shrink-0">
-          <div className="flex items-center gap-2 text-sm">
-            <ShieldCheck className="h-4 w-4 text-sidebar-primary" />
-            <span className="text-sidebar-foreground/80">{me?.name || user?.name || "Корисник"}</span>
-          </div>
-          <div className="text-xs text-sidebar-muted mt-1 flex items-center justify-between gap-2">
-            <span>Улога: {ROLES[(me?.role ?? "viewer") as Role]?.label ?? "Преглед"}</span>
-            {me?.gate && (
-              <button className="text-slate-400 hover:text-sidebar-primary underline" onClick={() => { void appLogout(); }}>
-                одјави
-              </button>
-            )}
-          </div>
-        </div>
-
-        <nav className="flex-1 min-h-0 overflow-y-auto px-3 py-3 space-y-4 [scrollbar-width:thin] [scrollbar-color:#334155_transparent]">
+        <nav
+          aria-label="Главно мени"
+          className="min-h-0 flex-1 overflow-y-auto px-2 pb-3 pt-3 lg:py-2 [scrollbar-color:rgb(var(--sidebar-border))_transparent] [scrollbar-width:thin]"
+        >
           {navGroups.map((group) => {
             const items = group.items.filter((item) => canSeeMenu(role, item.path));
             if (!items.length) return null;
             return (
-              <div key={group.id}>
+              <div key={group.id} className={group.label ? "mt-3 lg:mt-2.5" : undefined}>
                 {group.label ? (
-                  <p className="px-3 mb-1.5 text-[10px] font-semibold uppercase tracking-wider text-sidebar-muted">
-                    {group.label}
-                  </p>
+                  <p className="px-3 pb-1 font-display text-[13px] lg:pb-0.5 font-semibold text-sidebar-muted lg:text-xs">{group.label}</p>
                 ) : null}
-                <div className="space-y-0.5">
-                  {items.map((item) => {
-                    const Icon = item.icon;
-                    const isActive = location.pathname === item.path;
-                    return (
-                      <Link
-                        key={item.path}
-                        to={item.path}
-                        ref={isActive ? (el) => el?.scrollIntoView({ block: "nearest" }) : undefined}
-                        onClick={() => setSidebarOpen(false)}
-                        className={`
-                          flex items-center gap-3 px-3 py-2 rounded-lg text-sm transition-colors
-                          ${isActive
-                            ? "bg-sidebar-primary text-sidebar-primary-foreground font-medium shadow-sm"
-                            : "text-sidebar-foreground/80 hover:bg-sidebar-accent hover:text-white"}
-                        `}
-                      >
-                        <Icon className="h-4 w-4 shrink-0" />
-                        <span className="flex-1 whitespace-nowrap">{item.label}</span>
-                      </Link>
-                    );
-                  })}
-                </div>
+                {items.map((item) => {
+                  const Icon = item.icon;
+                  const isActive = location.pathname === item.path;
+                  return (
+                    <Link
+                      key={item.path}
+                      to={item.path}
+                      ref={isActive ? (el) => el?.scrollIntoView({ block: "nearest" }) : undefined}
+                      onClick={() => setSidebarOpen(false)}
+                      aria-current={isActive ? "page" : undefined}
+                      className={cn(
+                        "flex h-11 items-center gap-3 rounded-md px-3 text-[15px] transition-colors focus-visible:outline-sidebar-ring lg:h-[29px] lg:gap-2.5 lg:text-[13.5px]",
+                        isActive
+                          ? "bg-sidebar-primary font-semibold text-sidebar-primary-foreground"
+                          : "hover:bg-sidebar-accent hover:text-sidebar-accent-foreground",
+                      )}
+                    >
+                      <Icon className={cn("size-[18px] shrink-0 lg:size-4", isActive ? "text-primary" : "text-sidebar-muted")} strokeWidth={1.75} />
+                      <span className="flex-1 whitespace-nowrap">{item.label}</span>
+                    </Link>
+                  );
+                })}
               </div>
             );
           })}
         </nav>
 
-        <div className="p-3 border-t border-sidebar-border shrink-0">
-          <Button
-            variant="ghost"
-            className="w-full justify-start text-sidebar-muted hover:text-sidebar-accent-foreground hover:bg-sidebar-accent"
+        <div className="flex shrink-0 items-center gap-2 border-t border-sidebar-border px-5 py-3 lg:py-2.5">
+          <div className="min-w-0 flex-1">
+            <p className="truncate text-[13px] font-medium text-sidebar-accent-foreground">{userName}</p>
+            <p className="truncate text-xs text-sidebar-muted">{ROLES[(me?.role ?? "viewer") as Role]?.label ?? "Преглед"}</p>
+          </div>
+          <button
+            type="button"
+            className="-mr-2 flex h-9 shrink-0 items-center gap-1.5 rounded-md px-2 text-[13px] text-sidebar-foreground transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
             onClick={() => { if (me?.gate) void appLogout(); else logout(); }}
           >
-            <LogOut className="h-5 w-5 mr-2" />
+            <LogOut className="size-4" strokeWidth={1.75} />
             Одјава
-          </Button>
+          </button>
         </div>
       </aside>
 
-      <div className="flex-1 min-w-0 flex flex-col overflow-hidden">
-        <header className="bg-header text-header-foreground border-b border-border px-4 py-3 flex items-center gap-3">
-          <button className="lg:hidden text-muted-foreground hover:text-foreground" onClick={() => setSidebarOpen(true)} aria-label="Отвори мени">
-            <Menu className="h-6 w-6" />
-          </button>
-          <h1 className="text-lg font-semibold text-foreground truncate">
-            {flatNav.find((n) => n.path === location.pathname)?.label || "ERP Систем"}
-          </h1>
-          <button
-            onClick={() => setSearchOpen(true)}
-            className="ml-auto flex items-center gap-2 h-9 w-full max-w-xs rounded-lg border border-border bg-muted/60 px-3 text-sm text-muted-foreground hover:bg-muted"
-          >
-            <Search className="h-4 w-4" />
-            <span className="flex-1 text-left truncate">Пребарај сè...</span>
-            <kbd className="hidden sm:inline text-[10px] font-mono border rounded px-1.5 py-0.5 bg-card text-muted-foreground">Ctrl K</kbd>
-          </button>
-          <ThemeToggle className="shrink-0 text-muted-foreground" />
+      <div className="flex min-w-0 flex-1 flex-col overflow-hidden bg-background lg:my-2 lg:mr-2 lg:rounded-xl">
+        <header className="shrink-0 bg-sidebar text-sidebar-foreground lg:bg-transparent lg:text-foreground">
+          <div className="flex h-14 items-center gap-1 px-2 lg:h-[4.25rem] lg:gap-4 lg:px-6">
+            <button className="grid size-11 shrink-0 place-items-center rounded-md lg:hidden" onClick={() => setSidebarOpen(true)} aria-label="Отвори мени">
+              <Menu className="size-6" strokeWidth={1.75} />
+            </button>
+            <Link to="/" className="min-w-0 lg:hidden" aria-label="Контролна табла">
+              <img src="/logo.png?v=3" alt="Serafimoski Tech" className="h-[22px] w-auto object-contain" />
+            </Link>
+            <button
+              onClick={() => setSearchOpen(true)}
+              aria-label="Пребарај сè"
+              className="ml-auto grid size-11 shrink-0 place-items-center rounded-md lg:ml-0 lg:flex lg:h-10 lg:w-full lg:max-w-md lg:shrink lg:gap-2.5 lg:border lg:border-input lg:bg-card lg:px-3 lg:text-sm lg:text-muted-foreground lg:transition-colors lg:hover:border-gray-400"
+            >
+              <Search className="size-5 lg:size-4" strokeWidth={1.75} />
+              <span className="hidden min-w-0 flex-1 truncate text-left lg:block">Пребарај клиент, понуда, фактура, материјал…</span>
+              <kbd className="hidden rounded border bg-muted px-1.5 py-0.5 font-sans text-xs text-muted-foreground lg:block">Ctrl K</kbd>
+            </button>
+            <span className="ml-auto hidden whitespace-nowrap text-[13px] text-muted-foreground lg:block">{longToday()}</span>
+            <ThemeToggle className="size-11 shrink-0 text-inherit hover:bg-sidebar-accent hover:text-sidebar-accent-foreground lg:size-9 lg:text-muted-foreground lg:hover:bg-accent lg:hover:text-foreground" />
+          </div>
+          <div className="temper h-[3px] lg:hidden" />
         </header>
 
-        <main className="flex-1 overflow-auto p-4 lg:p-6">
+        <main className="flex-1 overflow-auto p-4 lg:px-6 lg:pb-8 lg:pt-1">
           {me && me.gate === false && me.role === "admin" && (
-            <div className="mb-4 flex flex-wrap items-center gap-2 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-900">
-              <ShieldCheck className="h-4 w-4 shrink-0" />
-              <span className="flex-1 min-w-[12rem]">Апликацијата е <b>отворена за секој што ја има адресата</b> — без најава. Додај администратор со код.</span>
-              <button className="rounded-md border border-red-300 bg-white px-2.5 py-1 text-xs font-medium hover:bg-red-100" onClick={() => navigate("/podesuvanja?tab=users")}>Додај администратор</button>
+            <div className="mb-5 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border border-red-200 bg-red-50 py-2 pl-3.5 pr-2 text-sm text-red-900">
+              <ShieldCheck className="size-4 shrink-0" />
+              <span className="min-w-[12rem] flex-1">Апликацијата е <b>отворена за секој што ја има адресата</b> — без најава. Додај администратор со код.</span>
+              <button className="h-8 rounded-md border border-red-300 bg-white px-3 text-[13px] font-medium transition-colors hover:bg-red-100" onClick={() => navigate("/podesuvanja?tab=users")}>Додај администратор</button>
             </div>
           )}
           {children}

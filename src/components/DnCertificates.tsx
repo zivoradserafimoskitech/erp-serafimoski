@@ -92,7 +92,7 @@ export function DnCertificates({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-3xl max-h-[90vh] flex flex-col">
+      <DialogContent className="sm:max-w-3xl max-h-[90vh] flex flex-col">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <ShieldCheck className="h-5 w-5 text-blue-600" />
@@ -104,7 +104,7 @@ export function DnCertificates({
           <div className="py-16 text-center text-gray-400">Се бараат партии...</div>
         ) : lots.length === 0 ? (
           <div className="py-12 text-center space-y-2">
-            <AlertTriangle className="h-8 w-8 text-primary mx-auto" />
+            <AlertTriangle className="h-8 w-8 text-amber-600 mx-auto" />
             <p className="text-sm text-gray-600">
               Нема партии со внесена шаржа за материјалите од оваа испорака.
             </p>
@@ -141,7 +141,7 @@ export function DnCertificates({
                       </TableCell>
                       <TableCell>
                         <div className="text-sm leading-tight">{l.materialName}</div>
-                        <div className="text-[11px] text-gray-400 font-mono">
+                        <div className="text-xs text-gray-400 font-mono">
                           {l.materialCode}{l.receiptNumber ? ` · ${l.receiptNumber}` : ""}
                         </div>
                       </TableCell>
@@ -151,10 +151,10 @@ export function DnCertificates({
                       <TableCell className="text-xs">{l.certNumber ?? "—"}</TableCell>
                       <TableCell>
                         {l.certStandard ? (
-                          <Badge variant="outline" className="text-[10px] border-blue-200 text-blue-700">
+                          <Badge variant="outline" className="text-[11px] border-blue-200 text-blue-700">
                             {l.certStandard}
                           </Badge>
-                        ) : <span className="text-gray-300 text-xs">—</span>}
+                        ) : <span className="text-gray-400 text-xs">—</span>}
                       </TableCell>
                       <TableCell className="text-right text-xs">
                         {Number(l.quantity).toLocaleString("mk-MK")}

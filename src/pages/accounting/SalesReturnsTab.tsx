@@ -151,7 +151,7 @@ export default function SalesReturnsTab() {
         </p>
         <Dialog open={open} onOpenChange={(v) => { setOpen(v); if (!v) setLines([emptyLine()]); }}>
           <DialogTrigger asChild><Button><Plus className="h-4 w-4 mr-1" />Нов поврат</Button></DialogTrigger>
-          <DialogContent className="max-w-2xl max-h-[92vh] overflow-y-auto">
+          <DialogContent className="sm:max-w-2xl max-h-[92vh] overflow-y-auto">
             <DialogHeader><DialogTitle>Поврат / рекламација</DialogTitle></DialogHeader>
             <form onSubmit={(e) => { try { submit(e); } catch (err: any) { e.preventDefault(); toast.error(err.message); } }} className="space-y-3">
               <div className="grid grid-cols-2 gap-3">
@@ -218,9 +218,9 @@ export default function SalesReturnsTab() {
                     <div className="col-span-3 space-y-1 min-w-0 sm:col-span-1">
                       <Input className="h-8 text-xs" placeholder="Опис" value={l.description} onChange={(e) => updateLine(l.key, { description: e.target.value })} />
                       {l.returnable != null && (
-                        <p className="text-[10px] text-muted-foreground">макс. {l.returnable}{l.productId ? ` · продукт #${l.productId}` : ""}</p>
+                        <p className="text-[11px] text-muted-foreground">макс. {l.returnable}{l.productId ? ` · продукт #${l.productId}` : ""}</p>
                       )}
-                      <label className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
+                      <label className="flex items-center gap-1.5 text-xs text-muted-foreground">
                         <input type="checkbox" checked={l.restock} disabled={!l.productId} onChange={(e) => updateLine(l.key, { restock: e.target.checked })} />
                         Врати на залиха на готови производи
                       </label>

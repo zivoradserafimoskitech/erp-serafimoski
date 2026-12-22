@@ -8,7 +8,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import SearchPick from "@/components/SearchPick";
 import PageHeader from "@/components/layout/PageHeader";
 import { toast } from "sonner";
-import { Tags, Trash2 } from "lucide-react";
+import { Trash2 } from "lucide-react";
 
 const fmt = (n: number) => n.toLocaleString("mk-MK", { maximumFractionDigits: 2 });
 
@@ -41,7 +41,7 @@ export default function PriceLists() {
 
   return (
     <div className="space-y-6">
-      <PageHeader title="Ценовници" description="Општ попуст, кредитен лимит и посебни цени по клиент (ист извор како CRM дијалогот)." icon={<Tags className="h-6 w-6 text-amber-600" />} />
+      <PageHeader title="Ценовници" description="Општ попуст, кредитен лимит и посебни цени по клиент (ист извор како CRM дијалогот)." />
       <Card><CardContent className="p-4 space-y-4">
         <div className="max-w-md space-y-1"><Label className="text-xs">Клиент</Label><SearchPick items={custItems} value={customerId} onChange={(v) => setCustomerId(v)} placeholder="Избери клиент" /></div>
         {!customerId ? <p className="text-sm text-gray-400">Избери клиент за да ги видиш условите и цените.</p> : (

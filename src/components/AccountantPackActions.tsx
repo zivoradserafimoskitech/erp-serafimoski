@@ -156,7 +156,7 @@ function SendDialog({ open, onOpenChange, from, to, report, settings, mailReady,
         <div className="space-y-3">
           <div className="space-y-1"><Label>До</Label>
             <Input value={toAddr} onChange={(e) => setTo(e.target.value)} placeholder="smetkovoditel@primer.mk" />
-            {!settings?.accountantEmail && <p className="text-[11px] text-gray-500">Адресата ќе се запомни за следниот пат.</p>}</div>
+            {!settings?.accountantEmail && <p className="text-xs text-gray-500">Адресата ќе се запомни за следниот пат.</p>}</div>
           <div className="space-y-1"><Label>Копија (cc)</Label><Input value={cc} onChange={(e) => setCc(e.target.value)} placeholder="не е задолжително" /></div>
           <div className="space-y-1"><Label>Наслов</Label><Input value={subject} onChange={(e) => setSubject(e.target.value)} /></div>
           <div className="space-y-1"><Label>Порака</Label><Textarea rows={9} value={body} onChange={(e) => setBody(e.target.value)} className="text-sm" /></div>
@@ -166,7 +166,7 @@ function SendDialog({ open, onOpenChange, from, to, report, settings, mailReady,
           </label>
         </div>
         <div className="flex items-center justify-between gap-3 pt-2">
-          <span className={`text-sm ${blocker ? "text-primary" : "text-gray-500"}`}>{step || blocker || ""}</span>
+          <span className={`text-sm ${blocker ? "text-amber-700" : "text-gray-500"}`}>{step || blocker || ""}</span>
           <div className="flex gap-2">
             <Button variant="outline" disabled={!!step} onClick={() => onOpenChange(false)}>Откажи</Button>
             <Button className="min-w-[110px]" disabled={!!blocker || !!step} onClick={go}>

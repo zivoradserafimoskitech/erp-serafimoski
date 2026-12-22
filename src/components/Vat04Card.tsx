@@ -53,7 +53,7 @@ export default function Vat04Card({ from, to }: { from: string; to: string }) {
         </tr></thead>
         <tbody>
           {lines.map((l) => {
-            const head = l.side !== lastSide ? (lastSide = l.side, <tr key={l.side + "_h"} className="bg-gray-50"><td colSpan={4} className="px-3 py-1 text-[11px] uppercase tracking-wider text-gray-500 font-semibold">{SIDE[l.side]}</td></tr>) : null;
+            const head = l.side !== lastSide ? (lastSide = l.side, <tr key={l.side + "_h"} className="bg-gray-50"><td colSpan={4} className="px-3 py-1 text-xs text-gray-500 font-semibold">{SIDE[l.side]}</td></tr>) : null;
             const empty = l.side !== "total" && !l.count;
             return [head, (
               <tr key={l.key} className={`${l.key === "t_pay" ? "bg-primary/10 font-bold" : l.side === "total" ? "font-semibold" : ""} ${empty ? "text-gray-400" : ""} border-b border-gray-100`}>

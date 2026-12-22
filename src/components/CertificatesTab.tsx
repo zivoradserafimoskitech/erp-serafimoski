@@ -14,7 +14,8 @@ import {
 import {
   Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
 } from "@/components/ui/table";
-import { Search, Pencil, FileCheck2, FileWarning, ExternalLink, ShieldCheck } from "lucide-react";
+import { Search, Pencil, ExternalLink } from "lucide-react";
+import StatStrip from "@/components/StatStrip";
 
 const UNIT_MK: Record<string, string> = { kg: "кг", m: "м", m2: "м²", pcs: "ком", l: "л", sheet: "табла" };
 
@@ -43,24 +44,12 @@ export default function CertificatesTab() {
 
   return (
     <div className="space-y-5">
-      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
-        <Card><CardContent className="p-4 flex items-center gap-3">
-          <div className="bg-blue-50 p-2.5 rounded-lg"><ShieldCheck className="h-5 w-5 text-blue-600" /></div>
-          <div><p className="text-sm text-gray-500">Партии вкупно</p><p className="text-xl font-bold">{stats?.total ?? 0}</p></div>
-        </CardContent></Card>
-        <Card><CardContent className="p-4 flex items-center gap-3">
-          <div className="bg-emerald-50 p-2.5 rounded-lg"><FileCheck2 className="h-5 w-5 text-emerald-600" /></div>
-          <div><p className="text-sm text-gray-500">Со шаржа / атест</p><p className="text-xl font-bold text-emerald-700">{stats?.withCert ?? 0}</p></div>
-        </CardContent></Card>
-        <Card><CardContent className="p-4 flex items-center gap-3">
-          <div className="bg-primary/10 p-2.5 rounded-lg"><FileWarning className="h-5 w-5 text-primary" /></div>
-          <div><p className="text-sm text-gray-500">Без податок</p><p className="text-xl font-bold text-primary">{stats?.missing ?? 0}</p></div>
-        </CardContent></Card>
-        <Card><CardContent className="p-4 flex items-center gap-3">
-          <div className="bg-red-50 p-2.5 rounded-lg"><FileWarning className="h-5 w-5 text-red-600" /></div>
-          <div><p className="text-sm text-gray-500">Без податок, на залиха</p><p className="text-xl font-bold text-red-600">{stats?.inStockMissing ?? 0}</p></div>
-        </CardContent></Card>
-      </div>
+      <StatStrip items={[
+        { label: "Партии вкупно", value: stats?.total ?? 0 },
+        { label: "Со шаржа / атест", value: stats?.withCert ?? 0 },
+        { label: "Без податок", value: stats?.missing ?? 0, tone: stats?.missing ? "warn" : undefined },
+        { label: "Без податок, на залиха", value: stats?.inStockMissing ?? 0, tone: stats?.inStockMissing ? "bad" : undefined },
+      ]} />
 
       <div className="flex flex-col sm:flex-row gap-3">
         <div className="relative flex-1">
@@ -100,17 +89,17 @@ export default function CertificatesTab() {
                   Нема партии. Партиите се создаваат кога ќе потврдиш приемница.
                 </TableCell></TableRow>
               ) : lots.map((l: any) => (
-                <TableRow key={l.id} className={!l.hasCert ? "bg-primary/10" : ""}>
+                <TableRow key={l.id} className={!l.hasCert ? "bg-amber-50" : ""}>
                   <TableCell>
                     <div className="text-sm font-medium leading-tight">{l.materialName ?? "—"}</div>
-                    <div className="text-[11px] text-gray-400 font-mono">
+                    <div className="text-xs text-gray-400 font-mono">
                       {l.materialCode}{l.receiptNumber ? ` · ${l.receiptNumber}` : ""}
                     </div>
                   </TableCell>
                   <TableCell>
                     {l.heatNumber ? (
                       <span className="font-mono text-xs font-semibold text-blue-800">{l.heatNumber}</span>
-                    ) : <span className="text-gray-300">—</span>}
+                    ) : <span className="text-gray-400">—</span>}
                   </TableCell>
                   <TableCell className="text-xs">
                     {l.certNumber ? (
@@ -122,17 +111,17 @@ export default function CertificatesTab() {
                           </a>
                         )}
                       </span>
-                    ) : <span className="text-gray-300">—</span>}
+                    ) : <span className="text-gray-400">—</span>}
                   </TableCell>
                   <TableCell className="text-xs">
                     {l.certStandard ? (
-                      <Badge variant="outline" className="text-[10px] border-blue-200 text-blue-700">{l.certStandard}</Badge>
-                    ) : <span className="text-gray-300">—</span>}
+                      <Badge variant="outline" className="text-[11px] border-blue-200 text-blue-700">{l.certStandard}</Badge>
+                    ) : <span className="text-gray-400">—</span>}
                   </TableCell>
                   <TableCell className="text-right text-sm">
                     {Number(l.quantity).toLocaleString("mk-MK")}
-                    <span className="text-[11px] text-gray-400 ml-1">{UNIT_MK[l.materialUnit] ?? l.materialUnit}</span>
-                    <div className="text-[11px] text-gray-400">
+                    <span className="text-xs text-gray-400 ml-1">{UNIT_MK[l.materialUnit] ?? l.materialUnit}</span>
+                    <div className="text-xs text-gray-400">
                       остаток {Number(l.remainingQty).toLocaleString("mk-MK")}
                     </div>
                   </TableCell>
@@ -151,7 +140,7 @@ export default function CertificatesTab() {
       </Card>
 
       <Dialog open={editOpen} onOpenChange={setEditOpen}>
-        <DialogContent className="max-w-md">
+        <DialogContent className="sm:max-w-md">
           <DialogHeader><DialogTitle>Шаржа и атест</DialogTitle></DialogHeader>
           {editForm && (
             <div className="space-y-4">
@@ -183,7 +172,7 @@ export default function CertificatesTab() {
                 <Label>Линк до PDF на атестот</Label>
                 <Input value={editForm.certUrl ?? ""} placeholder="https://…"
                   onChange={(e) => setEditForm({ ...editForm, certUrl: e.target.value })} />
-                <p className="text-[11px] text-gray-400">
+                <p className="text-xs text-gray-400">
                   Систем не чува файлови — стави линк од Drive, Dropbox или мејл архива.
                 </p>
               </div>

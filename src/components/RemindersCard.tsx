@@ -49,7 +49,7 @@ export default function RemindersCard() {
             <p className="font-medium">1. Доцнење на плаќање → до клиентот</p>
             <Switch checked={s.overdueToCustomer} onCheckedChange={(v) => set("overdueToCustomer", v)} />
           </div>
-          <div className="flex items-center gap-2 text-sm text-gray-600">Повтори најмногу на секои <Input type="number" className="w-16 h-8" value={s.overdueEveryDays} onChange={(e) => set("overdueEveryDays", parseInt(e.target.value) || 7)} /> дена. Копија до шефот.</div>
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-gray-600">Повтори најмногу на секои <Input type="number" className="h-8 w-16 shrink-0" value={s.overdueEveryDays} onChange={(e) => set("overdueEveryDays", parseInt(e.target.value) || 7)} /> дена. Копија до шефот.</div>
           <p className="text-xs text-gray-500">Сега: {preview?.overdue.length ?? 0} фактури по рок, {overdueDue.length} за потсетник{noEmail ? `, ${noEmail} клиенти без е-пошта` : ""}.</p>
           {overdueDue.slice(0, 4).map((o: any) => <p key={o.id} className="text-xs text-gray-600">• {o.number} {o.customer} — {money(o.open, o.currency)}, доцни {o.daysLate} дена {o.email ? "" : "(нема е-пошта)"}</p>)}
           <Button size="sm" variant="outline" disabled={!overdueDue.length || send.isPending} onClick={() => { if (confirm(`Да се пратат ${overdueDue.length} потсетници до клиентите сега?`)) send.mutate({ kind: "overdue" }); }}><Send className="h-3.5 w-3.5 mr-1.5" />Прати сега</Button>
@@ -60,7 +60,7 @@ export default function RemindersCard() {
             <p className="font-medium">2. Понуди без одговор → до шефот</p>
             <Switch checked={s.quoteFollowup} onCheckedChange={(v) => set("quoteFollowup", v)} />
           </div>
-          <div className="flex items-center gap-2 text-sm text-gray-600">По <Input type="number" className="w-16 h-8" value={s.quoteFollowupDays} onChange={(e) => set("quoteFollowupDays", parseInt(e.target.value) || 7)} /> дена без прифаќање. Секоја понуда се јавува само еднаш.</div>
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-gray-600">По <Input type="number" className="h-8 w-16 shrink-0" value={s.quoteFollowupDays} onChange={(e) => set("quoteFollowupDays", parseInt(e.target.value) || 7)} /> дена без прифаќање. Секоја понуда се јавува само еднаш.</div>
           <p className="text-xs text-gray-500">Сега: {preview?.quotes.length ?? 0} понуди.</p>
           <Button size="sm" variant="outline" disabled={!preview?.quotes.length || send.isPending} onClick={() => send.mutate({ kind: "quotes" })}><Send className="h-3.5 w-3.5 mr-1.5" />Прати сега</Button>
         </div>
@@ -70,7 +70,7 @@ export default function RemindersCard() {
             <p className="font-medium">3. Неделен извештај → до шефот</p>
             <Switch checked={s.weekly} onCheckedChange={(v) => set("weekly", v)} />
           </div>
-          <div className="flex items-center gap-2 text-sm text-gray-600">Секој
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-gray-600">Секој
             <select className="h-8 rounded border px-2 bg-white" value={s.weeklyWeekday} onChange={(e) => set("weeklyWeekday", parseInt(e.target.value))}>
               {DAYS.map((d, i) => <option key={i} value={i}>{d}</option>)}
             </select>
@@ -79,7 +79,7 @@ export default function RemindersCard() {
           <Button size="sm" variant="outline" disabled={send.isPending} onClick={() => send.mutate({ kind: "weekly" })}><Send className="h-3.5 w-3.5 mr-1.5" />Прати пробен извештај</Button>
         </div>
 
-        <Button className="bg-emerald-700 hover:bg-emerald-800" disabled={save.isPending} onClick={() => save.mutate(s)}><Save className="h-4 w-4 mr-1" /> Зачувај потсетници</Button>
+        <Button disabled={save.isPending} onClick={() => save.mutate(s)}><Save className="h-4 w-4 mr-1" /> Зачувај потсетници</Button>
       </CardContent>
     </Card>
   );

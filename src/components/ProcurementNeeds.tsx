@@ -11,7 +11,8 @@ import {
 import {
   Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
 } from "@/components/ui/table";
-import { AlertTriangle, ShoppingCart, Package, Coins, Info } from "lucide-react";
+import { ShoppingCart } from "lucide-react";
+import StatStrip from "@/components/StatStrip";
 
 const UNIT_MK: Record<string, string> = { kg: "кг", m: "м", m2: "м²", pcs: "ком", l: "л", sheet: "табла" };
 
@@ -83,28 +84,12 @@ export default function ProcurementNeeds() {
 
   return (
     <div className="space-y-4">
-      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
-        <Card><CardContent className="p-4 flex items-center gap-3">
-          <div className="bg-red-50 p-2.5 rounded-lg"><AlertTriangle className="h-5 w-5 text-red-600" /></div>
-          <div><p className="text-sm text-gray-500">Материјали што недостигаат</p>
-            <p className="text-xl font-bold text-red-600">{data?.totals.count ?? 0}</p></div>
-        </CardContent></Card>
-        <Card><CardContent className="p-4 flex items-center gap-3">
-          <div className="bg-primary/10 p-2.5 rounded-lg"><Package className="h-5 w-5 text-primary" /></div>
-          <div><p className="text-sm text-gray-500">Бараат отворени налози</p>
-            <p className="text-xl font-bold">{data?.totals.fromWorkOrders ?? 0}</p></div>
-        </CardContent></Card>
-        <Card><CardContent className="p-4 flex items-center gap-3">
-          <div className="bg-emerald-50 p-2.5 rounded-lg"><Coins className="h-5 w-5 text-emerald-600" /></div>
-          <div><p className="text-sm text-gray-500">Проценета вредност</p>
-            <p className="text-xl font-bold">{(data?.totals.estCost ?? 0).toLocaleString("mk-MK")} <span className="text-sm text-gray-400">ден</span></p></div>
-        </CardContent></Card>
-        <Card><CardContent className="p-4 flex items-center gap-3">
-          <div className="bg-gray-100 p-2.5 rounded-lg"><Info className="h-5 w-5 text-gray-500" /></div>
-          <div><p className="text-sm text-gray-500">Без добавувач</p>
-            <p className="text-xl font-bold text-gray-600">{data?.totals.noSupplier ?? 0}</p></div>
-        </CardContent></Card>
-      </div>
+      <StatStrip items={[
+        { label: "Материјали што недостигаат", value: data?.totals.count ?? 0, tone: data?.totals.count ? "bad" : undefined },
+        { label: "Бараат отворени налози", value: data?.totals.fromWorkOrders ?? 0 },
+        { label: "Проценета вредност", value: (data?.totals.estCost ?? 0).toLocaleString("mk-MK"), unit: "ден" },
+        { label: "Без добавувач", value: data?.totals.noSupplier ?? 0 },
+      ]} />
 
       {result && (
         <div className="flex items-center justify-between bg-emerald-50 border border-emerald-200 text-emerald-800 text-sm rounded-lg px-4 py-2.5">
@@ -165,9 +150,9 @@ export default function ProcurementNeeds() {
                     </TableCell>
                     <TableCell>
                       <div className="text-sm font-medium leading-tight">{r.name}</div>
-                      <div className="text-[11px] text-gray-400 font-mono">{r.code}</div>
+                      <div className="text-xs text-gray-400 font-mono">{r.code}</div>
                       {r.workOrders.length > 0 && (
-                        <div className="text-[11px] text-primary mt-0.5">
+                        <div className="text-xs text-gray-500 mt-0.5">
                           {r.workOrders.slice(0, 3).join(", ")}
                           {r.workOrders.length > 3 ? ` +${r.workOrders.length - 3}` : ""}
                         </div>
@@ -175,32 +160,32 @@ export default function ProcurementNeeds() {
                     </TableCell>
                     <TableCell className="text-right text-sm">
                       {r.currentStock.toLocaleString("mk-MK")}
-                      <span className="text-[11px] text-gray-400 ml-1">{UNIT_MK[r.unit] ?? r.unit}</span>
+                      <span className="text-xs text-gray-400 ml-1">{UNIT_MK[r.unit] ?? r.unit}</span>
                       {r.minStock > 0 && (
-                        <div className="text-[11px] text-gray-400">мин. {r.minStock}</div>
+                        <div className="text-xs text-gray-400">мин. {r.minStock}</div>
                       )}
                     </TableCell>
                     <TableCell className="text-right text-sm">
                       {r.reservedQty > 0 ? (
-                        <span className="font-medium text-primary">{r.reservedQty.toLocaleString("mk-MK")}</span>
-                      ) : <span className="text-gray-300">—</span>}
+                        <span className="font-medium text-amber-700">{r.reservedQty.toLocaleString("mk-MK")}</span>
+                      ) : <span className="text-gray-400">—</span>}
                     </TableCell>
                     <TableCell className="text-right text-sm">
                       {r.orderQty > 0 ? (
                         <span className="font-medium text-violet-700" title={r.orders.join(", ")}>{r.orderQty.toLocaleString("mk-MK")}</span>
-                      ) : <span className="text-gray-300">—</span>}
-                      {r.orders?.length > 0 && <div className="text-[11px] text-violet-600">{r.orders.slice(0, 2).join(", ")}{r.orders.length > 2 ? ` +${r.orders.length - 2}` : ""}</div>}
+                      ) : <span className="text-gray-400">—</span>}
+                      {r.orders?.length > 0 && <div className="text-xs text-violet-600">{r.orders.slice(0, 2).join(", ")}{r.orders.length > 2 ? ` +${r.orders.length - 2}` : ""}</div>}
                     </TableCell>
                     <TableCell className="text-sm">
                       {r.orderBy ? (
                         <span className={r.urgent ? "font-semibold text-red-600" : "text-gray-700"}>{r.urgent ? "итно" : `${r.orderBy.slice(8, 10)}.${r.orderBy.slice(5, 7)}.`}</span>
-                      ) : <span className="text-gray-300">—</span>}
-                      {r.needDate && <div className="text-[11px] text-gray-400">потребно {r.needDate.slice(8, 10)}.{r.needDate.slice(5, 7)} · рок {r.leadTimeDays} д.</div>}
+                      ) : <span className="text-gray-400">—</span>}
+                      {r.needDate && <div className="text-xs text-gray-400">потребно {r.needDate.slice(8, 10)}.{r.needDate.slice(5, 7)} · рок {r.leadTimeDays} д.</div>}
                     </TableCell>
                     <TableCell className="text-right text-sm">
                       {r.incoming > 0 ? (
                         <span className="font-medium text-blue-600">{r.incoming.toLocaleString("mk-MK")}</span>
-                      ) : <span className="text-gray-300">—</span>}
+                      ) : <span className="text-gray-400">—</span>}
                     </TableCell>
                     <TableCell className="text-right">
                       <Input className="h-8 text-xs text-right" type="number" step="0.001"
@@ -210,7 +195,7 @@ export default function ProcurementNeeds() {
                           setChecked({ ...checked, [r.id]: true });
                         }} />
                       {r.weightPerUnit > 0 && (
-                        <div className="text-[11px] text-gray-400 mt-0.5">
+                        <div className="text-xs text-gray-400 mt-0.5">
                           ≈ {((Number(qty) || 0) * r.weightPerUnit).toFixed(0)} кг
                         </div>
                       )}
@@ -236,11 +221,11 @@ export default function ProcurementNeeds() {
                           <span className="font-medium">
                             {((Number(qty) || 0) * r.lastPrice).toLocaleString("mk-MK", { maximumFractionDigits: 0 })}
                           </span>
-                          <div className="text-[11px] text-gray-400">
+                          <div className="text-xs text-gray-400">
                             {r.lastPrice.toLocaleString("mk-MK")} ден/{UNIT_MK[r.unit] ?? r.unit}
                           </div>
                         </>
-                      ) : <Badge variant="outline" className="text-[10px] text-gray-400">нема цена</Badge>}
+                      ) : <Badge variant="outline" className="text-[11px] text-gray-400">нема цена</Badge>}
                     </TableCell>
                   </TableRow>
                 );

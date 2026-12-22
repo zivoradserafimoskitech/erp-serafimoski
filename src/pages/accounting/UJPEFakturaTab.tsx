@@ -11,7 +11,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Badge } from "@/components/ui/badge";
 import { formatDate } from "@/lib/utils";
 import { toast } from "sonner";
-import { Search, FileText, Download, Radio, RefreshCw, Send, SearchIcon } from "lucide-react";
+import { Search, FileText, Download, RefreshCw, Send, SearchIcon } from "lucide-react";
 
 // е-Фактура (УЈП): сертификати и праќање
 export default function UJPEFakturaTab() {
@@ -114,30 +114,24 @@ export default function UJPEFakturaTab() {
         Форматот (XML/JSON, шифри за статус и ДДВ) е направен според јавни описи и <b>не е проверен со УЈП</b> — потврди го пред прво вистинско праќање.
       </div>
 
-      {/* Info Card */}
+      {/* Технички податоци */}
       <Card>
-        <CardContent className="p-6">
-          <div className="flex items-center gap-2 mb-4">
-            <Radio className="h-5 w-5 text-blue-600" />
-            <h3 className="text-lg font-semibold">УЈП е-Фактура Интеграција</h3>
-          </div>
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-sm">
-            <div className="bg-blue-50 p-3 rounded-lg">
-              <h4 className="font-semibold text-blue-800 mb-1">API Ендпоинт</h4>
-              <p className="text-blue-700 text-xs">efakturatest.ujp.gov.mk</p>
-              <p className="text-blue-600 text-xs mt-1">/JSONReceiver/sales-invoices/send</p>
+        <CardContent>
+          <h3 className="font-display text-[17px] font-semibold">Технички податоци за е-фактура</h3>
+          <dl className="mt-3 grid grid-cols-1 gap-x-8 gap-y-4 text-sm md:grid-cols-3">
+            <div className="min-w-0">
+              <dt className="font-medium">Адреса за праќање (тест)</dt>
+              <dd className="mt-0.5 break-all font-mono text-xs leading-5 text-gray-600">efakturatest.ujp.gov.mk /JSONReceiver/sales-invoices/send</dd>
             </div>
-            <div className="bg-emerald-50 p-3 rounded-lg">
-              <h4 className="font-semibold text-emerald-800 mb-1">Формат</h4>
-              <p className="text-emerald-700 text-xs">JSON со JWS потпис</p>
-              <p className="text-emerald-600 text-xs mt-1">UBL 2.1 Invoice (ISO 20022)</p>
+            <div>
+              <dt className="font-medium">Формат</dt>
+              <dd className="mt-0.5 text-gray-600">JSON со JWS потпис, UBL 2.1 Invoice (ISO 20022)</dd>
             </div>
-            <div className="bg-primary/10 p-3 rounded-lg">
-              <h4 className="font-semibold text-foreground/80 mb-1">Статуси</h4>
-              <p className="text-primary text-xs">00=Нацрт, 01=Поднесена</p>
-              <p className="text-primary text-xs">03=Прифатена, 05=Одбиена, 07=Анулирана</p>
+            <div>
+              <dt className="font-medium">Шифри за статус</dt>
+              <dd className="mt-0.5 text-gray-600">00 нацрт, 01 поднесена, 03 прифатена, 05 одбиена, 07 анулирана</dd>
             </div>
-          </div>
+          </dl>
         </CardContent>
       </Card>
 
@@ -216,7 +210,7 @@ export default function UJPEFakturaTab() {
 
       {/* Send Dialog */}
       <Dialog open={sendDialog} onOpenChange={setSendDialog}>
-        <DialogContent className="max-w-lg max-h-[90vh] overflow-y-auto">
+        <DialogContent className="sm:max-w-lg max-h-[90vh] overflow-y-auto">
           <DialogHeader><DialogTitle>Испрати {selNumber} до УЈП</DialogTitle></DialogHeader>
           <form onSubmit={handleSend} className="space-y-3">
             <div className="bg-blue-50 p-3 rounded-lg text-sm text-blue-700 mb-2">
@@ -257,24 +251,24 @@ export default function UJPEFakturaTab() {
                 </SelectTrigger>
                 <SelectContent>
                   <SelectItem value="test">
-                    🧪 Тест режим (без правна важност)
+                    Тест режим (без правна важност)
                   </SelectItem>
                   {certificates?.map(cert => (
                     <SelectItem key={cert.id} value={cert.id.toString()}>
-                      🔐 {cert.name} ({cert.issuer}) - до {cert.validTo ? formatDate(cert.validTo) : "?"}
+                      {cert.name} ({cert.issuer}) - до {cert.validTo ? formatDate(cert.validTo) : "?"}
                     </SelectItem>
                   ))}
                 </SelectContent>
               </Select>
               {certificates && certificates.length === 0 && (
-                <p className="text-xs text-primary bg-primary/10 p-2 rounded">
+                <p className="text-xs text-amber-800 bg-amber-50 p-2 rounded">
                   Нема зачувани сертификати. За да испраќате фактури со правна важност,
                   додадете квалификуван дигитален сертификат во Подесувања → Сертификати.
                 </p>
               )}
             </div>
 
-            <Button type="submit" className="w-full bg-blue-500 hover:bg-blue-600" disabled={sendMutation.isPending}>
+            <Button type="submit" className="w-full" disabled={sendMutation.isPending}>
               {sendMutation.isPending ? "Испраќање..." : selectedCertId && selectedCertId !== "test" ? "Испрати до УЈП (Потпишано)" : "Испрати до УЈП (Тест режим)"}
             </Button>
             {sendMutation.data && ((sendMutation.data as any).simulated ? (
@@ -295,7 +289,7 @@ export default function UJPEFakturaTab() {
 
       {/* Status Dialog */}
       <Dialog open={statusDialog} onOpenChange={setStatusDialog}>
-        <DialogContent className="max-w-md">
+        <DialogContent className="sm:max-w-md">
           <DialogHeader><DialogTitle>Проверка статус на УЈП фактура</DialogTitle></DialogHeader>
           <div className="space-y-4">
             <div className="flex gap-2">

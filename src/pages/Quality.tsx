@@ -17,6 +17,8 @@ import { ShieldAlert, Wrench, Plus, CheckCircle2, Trash2, History, Gauge, Clipbo
 import OeeTab from "@/components/mfg/OeeTab";
 import QualitySystemTab from "@/components/mfg/QualitySystemTab";
 import { todayIso } from "@/lib/utils";
+import { PageTitle } from "@/components/layout/PageHeader";
+import StatStrip from "@/components/StatStrip";
 
 const today = () => todayIso();
 const fmtDate = (d?: string | null) => (d ? `${d.slice(8, 10)}.${d.slice(5, 7)}.${d.slice(0, 4)}` : "—");
@@ -28,7 +30,7 @@ const KIND: Record<string, { label: string; cls: string }> = {
   supplier: { label: "Проблем со добавувач", cls: "bg-purple-100 text-purple-700" },
 };
 const STATUS: Record<string, { label: string; cls: string }> = {
-  open: { label: "Отворена", cls: "bg-warning/15 text-foreground/80" },
+  open: { label: "Отворена", cls: "bg-amber-100 text-amber-800" },
   in_progress: { label: "Во решавање", cls: "bg-blue-100 text-blue-700" },
   closed: { label: "Затворена", cls: "bg-emerald-100 text-emerald-700" },
 };
@@ -59,11 +61,11 @@ function QualityTab() {
 
   return (
     <div className="space-y-4">
-      <div className="grid grid-cols-3 gap-3">
-        <Card><CardContent className="p-4"><p className="text-[11px] uppercase tracking-wider text-gray-400 font-semibold">Отворени</p><p className="text-2xl font-bold text-primary">{stats?.open ?? 0}</p></CardContent></Card>
-        <Card><CardContent className="p-4"><p className="text-[11px] uppercase tracking-wider text-gray-400 font-semibold">Рекламации оваа година</p><p className="text-2xl font-bold text-red-600">{stats?.complaintsYear ?? 0}</p></CardContent></Card>
-        <Card><CardContent className="p-4"><p className="text-[11px] uppercase tracking-wider text-gray-400 font-semibold">Трошок на грешки (год.)</p><p className="text-2xl font-bold">{fmt(stats?.costYear ?? 0)} <span className="text-sm">ден</span></p></CardContent></Card>
-      </div>
+      <StatStrip items={[
+        { label: "Отворени", value: stats?.open ?? 0, tone: stats?.open ? "warn" : undefined },
+        { label: "Рекламации оваа година", value: stats?.complaintsYear ?? 0, tone: stats?.complaintsYear ? "bad" : undefined },
+        { label: "Трошок на грешки (год.)", value: fmt(stats?.costYear ?? 0), unit: "ден" },
+      ]} />
       <div className="flex flex-wrap items-center justify-between gap-3">
         <Select value={statusF} onValueChange={setStatusF}>
           <SelectTrigger className="w-48"><SelectValue /></SelectTrigger>
@@ -86,7 +88,7 @@ function QualityTab() {
             <Badge className={KIND[r.kind]?.cls}>{KIND[r.kind]?.label}</Badge>
             <span className="flex-1 min-w-[200px] text-sm font-medium text-gray-800">{r.title}
               <span className="text-xs text-gray-400 font-normal">{[r.woNumber, r.customer, r.supplier].filter(Boolean).map(x => ` · ${x}`).join("")}</span></span>
-            {r.reworkWoNumber && <span className="text-xs rounded-full bg-emerald-50 text-emerald-700 px-2 py-0.5">доработка {r.reworkWoNumber}</span>}
+            {r.reworkWoNumber && <span className="text-xs rounded-sm bg-emerald-50 text-emerald-700 px-1.5 py-0.5">доработка {r.reworkWoNumber}</span>}
             {r.cost > 0 && <span className="text-sm tabular-nums text-red-600">{fmt(r.cost)} ден</span>}
             <Badge className={STATUS[r.status]?.cls}>{STATUS[r.status]?.label}</Badge>
           </button>
@@ -113,7 +115,7 @@ function MaintenanceTab() {
   const createPlan = trpc.ops.maintenancePlanCreate.useMutation({ onSuccess: () => { toast.success("Планот е внесен"); setPlanOpen(false); inv(); }, onError: (e) => toast.error(e.message) });
   const delPlan = trpc.ops.maintenancePlanDelete.useMutation({ onSuccess: inv });
   const createLog = trpc.ops.maintenanceLogCreate.useMutation({ onSuccess: () => { toast.success("Сервисот е забележан"); setLogFor(null); inv(); }, onError: (e) => toast.error(e.message) });
-  const ST: Record<string, string> = { overdue: "border-red-300 bg-red-50", soon: "border-primary/40 bg-primary/10", ok: "" };
+  const ST: Record<string, string> = { overdue: "border-red-300 bg-red-50", soon: "border-amber-300 bg-amber-50", ok: "" };
 
   return (
     <div className="space-y-4">
@@ -121,7 +123,7 @@ function MaintenanceTab() {
         <Button variant="outline" onClick={() => { setL({ date: today(), kind: "breakdown", description: "", cost: "", downtime: "", by: "" }); setLogFor({ machineId: "" }); }}>Пријави дефект / поправка</Button>
         <Button onClick={() => { setP({ machineId: "", title: "", intervalDays: "90", lastDone: "" }); setPlanOpen(true); }}><Plus className="h-4 w-4 mr-1.5" />План за сервис</Button>
       </div>
-      {!machines?.length && <p className="text-sm text-primary">Нема машини — внеси ги во Каталог → Машини.</p>}
+      {!machines?.length && <p className="text-sm text-amber-700">Нема машини — внеси ги во Каталог → Машини.</p>}
       <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
         {plans?.map(pl => (
           <Card key={pl.id} className={ST[pl.state]}><CardContent className="p-4 space-y-2">
@@ -131,7 +133,7 @@ function MaintenanceTab() {
             </div>
             <div className="text-sm">
               <span className="text-gray-500">Последно: </span>{fmtDate(pl.lastDone)} · <span className="text-gray-500">Следно: </span>
-              <b className={pl.state === "overdue" ? "text-red-600" : pl.state === "soon" ? "text-primary" : ""}>{fmtDate(pl.nextDue)}</b>
+              <b className={pl.state === "overdue" ? "text-red-600" : pl.state === "soon" ? "text-amber-700" : ""}>{fmtDate(pl.nextDue)}</b>
               <span className="text-xs text-gray-500"> ({pl.daysLeft < 0 ? `доцни ${-pl.daysLeft} дена` : pl.daysLeft === 0 ? "денес" : `за ${pl.daysLeft} дена`})</span>
             </div>
             <Button size="sm" variant="outline" className="w-full" onClick={() => { setL({ date: today(), kind: "planned", description: "", cost: "", downtime: "", by: "" }); setLogFor({ machineId: String(pl.machineId), planId: pl.id, title: pl.title }); }}>
@@ -190,7 +192,7 @@ function MaintenanceTab() {
                     <SelectContent>{Object.entries(LOGKIND).map(([k, v]) => <SelectItem key={k} value={k}>{v}</SelectItem>)}</SelectContent></Select>
                 </div>
               )}
-              <div className="grid grid-cols-3 gap-3">
+              <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
                 <div className="space-y-1"><Label className="text-xs">Датум</Label><DateInput value={l.date} onChange={(e) => setL({ ...l, date: e.target.value })} /></div>
                 <div className="space-y-1"><Label className="text-xs">Трошок (ден)</Label><Input type="number" value={l.cost} onChange={(e) => setL({ ...l, cost: e.target.value })} /></div>
                 <div className="space-y-1"><Label className="text-xs">Застој (ч)</Label><Input type="number" value={l.downtime} onChange={(e) => setL({ ...l, downtime: e.target.value })} /></div>
@@ -214,21 +216,18 @@ export default function Quality() {
   const calDue = (instruments ?? []).filter((i) => i.overdue || i.dueSoon).length;
   return (
     <div className="space-y-6">
-      <div>
-        <h2 className="text-2xl font-bold text-gray-800">Квалитет и одржување</h2>
-        <p className="text-gray-500 mt-1">Неусогласености и рекламации (со 8D), сервис и застои на машините (OEE), мерни инструменти, план на контрола и оценка на добавувачите</p>
-      </div>
+      <PageTitle title="Квалитет и одржување" description="Неусогласености и рекламации (со 8D), сервис и застои на машините (OEE), мерни инструменти, план на контрола и оценка на добавувачите" />
       <Tabs defaultValue="quality">
-        <TabsList className="bg-primary/10">
+        <TabsList>
           <TabsTrigger value="quality"><ShieldAlert className="h-4 w-4 mr-1.5" />Квалитет</TabsTrigger>
-          <TabsTrigger value="maintenance"><Wrench className="h-4 w-4 mr-1.5" />Одржување{due?.dueSoon ? <Badge className="ml-1.5 bg-red-500 text-white text-[10px] px-1.5">{due.dueSoon}</Badge> : null}</TabsTrigger>
+          <TabsTrigger value="maintenance"><Wrench className="h-4 w-4 mr-1.5" />Одржување{due?.dueSoon ? <Badge className="ml-1.5 bg-red-600 text-white text-[11px] px-1.5">{due.dueSoon}</Badge> : null}</TabsTrigger>
           <TabsTrigger value="oee"><Gauge className="h-4 w-4 mr-1.5" />Застои и ефикасност</TabsTrigger>
-          <TabsTrigger value="iso"><ClipboardCheck className="h-4 w-4 mr-1.5" />ISO: мерења, инструменти, добавувачи{calDue ? <Badge className="ml-1.5 bg-red-500 text-white text-[10px] px-1.5">{calDue}</Badge> : null}</TabsTrigger>
+          <TabsTrigger value="iso"><ClipboardCheck className="h-4 w-4 mr-1.5" />ISO: мерења, инструменти, добавувачи{calDue ? <Badge className="ml-1.5 bg-red-600 text-white text-[11px] px-1.5">{calDue}</Badge> : null}</TabsTrigger>
         </TabsList>
-        <TabsContent value="quality" className="mt-4"><QualityTab /></TabsContent>
-        <TabsContent value="maintenance" className="mt-4"><MaintenanceTab /></TabsContent>
-        <TabsContent value="oee" className="mt-4"><OeeTab /></TabsContent>
-        <TabsContent value="iso" className="mt-4"><QualitySystemTab /></TabsContent>
+        <TabsContent value="quality"><QualityTab /></TabsContent>
+        <TabsContent value="maintenance"><MaintenanceTab /></TabsContent>
+        <TabsContent value="oee"><OeeTab /></TabsContent>
+        <TabsContent value="iso"><QualitySystemTab /></TabsContent>
       </Tabs>
     </div>
   );
