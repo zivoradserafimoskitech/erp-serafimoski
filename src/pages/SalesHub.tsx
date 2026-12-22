@@ -61,7 +61,7 @@ export default function SalesHub() {
         { label: "Понуди и нарачки во тек", loading: !deals, value: openDeals, to: "/tek", hint: "од понуда до наплата" },
       ]} />
 
-      <div className="grid items-start gap-6 lg:grid-cols-2">
+      <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-2">
         <MyTasksWidget limit={5} />
         <Card>
           <CardHeader><CardTitle>Отворени потенцијални продажби</CardTitle></CardHeader>

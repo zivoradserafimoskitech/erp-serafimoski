@@ -64,7 +64,7 @@ export default function Tasks() {
           {mine.error ? <Card><ErrorState message={mine.error.message} onRetry={() => mine.refetch()} /></Card> : !t ? <LoadingBlock /> : none ? (
             <Card><EmptyState title="Нема отворени задачи" description="Задача се додава тука, на клиентот или на картичката во „Потенцијални продажби“." /></Card>
           ) : (
-            <div className="grid items-start gap-5 lg:grid-cols-2">
+            <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-2">
               <div className="min-w-0 space-y-5">
                 {!!t.overdue.length && <Group title="Со поминат рок" late rows={t.overdue} showAssignee={!single} />}
                 <Group title="Денес" rows={t.today} showAssignee={!single} empty="Нема задачи за денес" />

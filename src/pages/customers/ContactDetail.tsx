@@ -32,7 +32,7 @@ export default function ContactDetail() {
             {can("crm.oppSave") && <Button onClick={() => navigate(`/crm?new=1&customerId=${c.customerId}&contactId=${c.id}`)}><Plus className="h-4 w-4 mr-1.5" />Нова потенцијална продажба</Button>}
           </>} />
       </div>
-      <div className="grid gap-5 lg:grid-cols-3">
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-3">
         <div className="min-w-0 space-y-5">
           <Card>
             <CardHeader><CardTitle>Податоци</CardTitle></CardHeader>

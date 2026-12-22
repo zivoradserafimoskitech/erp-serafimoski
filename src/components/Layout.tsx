@@ -225,7 +225,8 @@ export default function Layout({ children }: { children: React.ReactNode }) {
           <div className="temper h-[3px] lg:hidden" />
         </header>
 
-        <main className="flex-1 overflow-auto p-4 lg:px-6 lg:pb-8 lg:pt-1">
+        {/* relative: скриените полиња од паѓачките листи остануваат во површината што се лизга */}
+        <main className="relative flex-1 overflow-auto p-4 lg:px-6 lg:pb-8 lg:pt-1">
           {me && me.gate === false && me.role === "admin" && (
             <div className="mb-5 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border border-red-200 bg-red-50 py-2 pl-3.5 pr-2 text-sm text-red-900">
               <ShieldCheck className="size-4 shrink-0" />

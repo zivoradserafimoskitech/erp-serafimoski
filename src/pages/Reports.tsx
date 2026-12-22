@@ -384,7 +384,7 @@ function SalesResult({ from, to }: { from: string; to: string }) {
           <p className="mt-3 text-xs text-gray-500">Очекувано = износ × веројатност на секоја картичка. Странските валути се по последниот внесен курс{!data.noRate ? "" : data.noRate === 1 ? "; 1 износ без внесен курс не се брои" : `; ${data.noRate} износи без внесен курс не се бројат`}.</p>
         </CardContent>
       </Card>
-      <div className="grid items-start gap-5 lg:grid-cols-2">
+      <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-2">
         <Card>
           <CardHeader><CardTitle>Зошто губиме</CardTitle></CardHeader>
           <CardContent>

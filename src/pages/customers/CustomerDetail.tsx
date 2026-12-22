@@ -90,7 +90,7 @@ export default function CustomerDetail() {
       <PageTabs tabs={tabs} value={tab} onChange={go} />
 
       {tab === "pregled" && (
-        <div className="grid gap-5 lg:grid-cols-3">
+        <div className="grid grid-cols-1 gap-5 lg:grid-cols-3">
           <div className="min-w-0 space-y-5">
             <Card>
               <CardHeader><CardTitle>Податоци</CardTitle></CardHeader>

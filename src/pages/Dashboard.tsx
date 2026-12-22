@@ -52,7 +52,7 @@ export default function Dashboard() {
         { label: "Активни клиенти", value: stats?.customers.active ?? 0, to: "/klienti", hint: `од вкупно ${stats?.customers.total ?? 0} внесени клиенти` },
       ]} />
 
-      <div className="grid gap-5 lg:grid-cols-[minmax(0,7fr)_minmax(0,5fr)]">
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,7fr)_minmax(0,5fr)]">
         <StageCard deals={deals} />
         <AttentionCard
           ready={!!stats}
@@ -77,7 +77,7 @@ export default function Dashboard() {
 
       <Card>
         <CardHeader><CardTitle>Пари</CardTitle></CardHeader>
-        <CardContent className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)]">
+        <CardContent className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)]">
           <Balance
             receivables={Number(k?.receivables ?? 0)}
             payables={Number(k?.payables ?? 0)}
@@ -104,7 +104,7 @@ export default function Dashboard() {
       </Card>
 
       {/* Состојба по оддели: секој ред води до листата */}
-      <div className="grid gap-5 lg:grid-cols-3">
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-3">
         <StatusCard title="Нарачки по статус" footer={`${stats?.orders.cancelled ?? 0} откажани не се прикажани`} rows={[
           { label: "На чекање", value: stats?.orders.pending ?? 0, to: "/tek" },
           { label: "Потврдени", value: stats?.orders.confirmed ?? 0, to: "/tek" },
