@@ -59,14 +59,14 @@ function RfqCreate({ onClose }: { onClose: (id?: number) => void }) {
     <Dialog open onOpenChange={(o) => !o && onClose()}>
       <DialogContent className="sm:max-w-3xl max-h-[92vh] overflow-y-auto">
         <DialogTitle>Ново барање за понуда</DialogTitle>
-        <div className="grid grid-cols-[1fr_11rem] gap-2 text-sm">
+        <div className="grid grid-cols-1 sm:grid-cols-[1fr_11rem] gap-2 text-sm">
           <div className="space-y-1"><Label className="text-xs">Наслов *</Label><Input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="на пр. Лимови за нарачка НАР-012" /></div>
           <div className="space-y-1"><Label className="text-xs">Потребно до</Label><DateInput value={neededBy} onChange={(e) => setNeededBy(e.target.value)} /></div>
         </div>
         <div className="space-y-1.5 text-sm">
           <p className="text-xs font-semibold text-gray-500">Ставки</p>
           {items.map((it, i) => (
-            <div key={i} className="grid grid-cols-[1fr_1fr_6rem_4rem_1.5rem] gap-1.5">
+            <div key={i} className="grid grid-cols-[1fr_4rem_1.5rem] sm:grid-cols-[1fr_1fr_6rem_4rem_1.5rem] gap-1.5 [&>*:nth-child(-n+2)]:col-span-3 sm:[&>*:nth-child(-n+2)]:col-span-1">
               <SearchPick items={matItems} value={it.materialId} onChange={(v) => { const m = (mats ?? []).find((x: any) => x.id === v); setItems(items.map((x, j) => j === i ? { ...x, materialId: v, description: x.description || (m?.name ?? ""), unit: m?.unit ?? x.unit } : x)); }} placeholder="Материјал" />
               <Input className="h-9" placeholder="Опис" value={it.description} onChange={(e) => setItems(items.map((x, j) => j === i ? { ...x, description: e.target.value } : x))} />
               <Input className="h-9" placeholder="Количина" value={it.quantity} onChange={(e) => setItems(items.map((x, j) => j === i ? { ...x, quantity: e.target.value } : x))} />

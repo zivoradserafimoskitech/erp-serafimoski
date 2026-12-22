@@ -135,7 +135,7 @@ export default function Procurement() {
           <h2 className="text-2xl font-bold text-gray-800">Набавка</h2>
           <p className="text-gray-500 mt-1">Добавувачи и набавни нарачки</p>
         </div>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           <Dialog open={supplierDialog} onOpenChange={(o) => { setSupplierDialog(o); if (!o && editingSup) { setEditingSup(null); setSupForm({ name: "", edb: "", bankAccount: "", leadTimeDays: "", contactPerson: "", email: "", phone: "", address: "", city: "", country: "Македонија", materials: "" }); } }}>
             <DialogTrigger asChild>
               <Button variant="outline">

@@ -103,7 +103,7 @@ export default function QualityIssueDetailDialog({ issue, onClose }: { issue: an
                 <Button size="sm" variant="outline" onClick={() => update.mutate({ id: q.id, cost: q.reworkCost })}><Wallet className="h-4 w-4 mr-1.5" />Трошок од доработката ({money(q.reworkCost)} ден)</Button>
               )}
               {canMail && (
-                <Button size="sm" variant="outline" onClick={() => setMailOpen(true)}><Mail className="h-4 w-4 mr-1.5" />{q.kind === "supplier" ? "Прати рекламација до добавувачот" : "Одговор до клиентот"}</Button>
+                <Button size="sm" variant="outline" className="h-auto min-h-8 max-w-full whitespace-normal" onClick={() => setMailOpen(true)}><Mail className="h-4 w-4 mr-1.5" />{q.kind === "supplier" ? "Прати рекламација до добавувачот" : "Одговор до клиентот"}</Button>
               )}
               <Button size="sm" variant="outline" onClick={() => printQualityIssue(q, settings)}><Printer className="h-4 w-4 mr-1.5" />Печати</Button>
             </div>

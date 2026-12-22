@@ -685,7 +685,7 @@ export default function Receipts() {
                         {items.map((it, idx) => {
                           const m = materialsData?.find((x: any) => x.id.toString() === it.materialId);
                           return (
-                            <div key={idx} className="grid grid-cols-[1fr_7rem_6rem_6.5rem_2rem] gap-2 items-center bg-white border rounded-md px-2 py-1.5">
+                            <div key={idx} className="grid grid-cols-[1fr_2rem] md:grid-cols-[1fr_7rem_6rem_6.5rem_2rem] gap-2 items-center bg-white border rounded-md px-2 py-1.5">
                               <span className="text-xs truncate">
                                 <span className="font-mono text-[10px] text-gray-400 mr-1">{m?.code}</span>{m?.name}
                                 {it.heatNumber && (
@@ -694,9 +694,12 @@ export default function Receipts() {
                                   </span>
                                 )}
                               </span>
-                              <span className="flex items-center gap-1"><Input type="number" step="0.001" min="0" className="h-7 text-xs px-1.5 text-right" value={it.quantity} onChange={e => setItemQty(idx, e.target.value)} /><span className="text-[10px] text-gray-400">{it.unit}</span></span>
+                              {/* на телефон: количина, цена и вкупно се во втор ред под материјалот */}
+                              <div className="order-1 col-span-2 flex items-center justify-between gap-2 md:contents">
+                              <span className="flex w-28 items-center gap-1 md:w-auto"><Input type="number" step="0.001" min="0" className="h-7 text-xs px-1.5 text-right" value={it.quantity} onChange={e => setItemQty(idx, e.target.value)} /><span className="text-[10px] text-gray-400">{it.unit}</span></span>
                               <span className="text-xs">{Number(it.unitPrice).toLocaleString("mk-MK")}</span>
                               <span className="text-xs font-medium text-right whitespace-nowrap">{Number(it.totalPrice).toLocaleString("mk-MK")}</span>
+                              </div>
                               <Button size="sm" variant="ghost" className="h-7 w-7 p-0 text-red-500" onClick={() => removeItem(idx)}>
                                 <X className="h-3 w-3" />
                               </Button>

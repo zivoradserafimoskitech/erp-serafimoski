@@ -155,7 +155,7 @@ export default function RemnantsTab() {
   return (
     <div className="space-y-5">
       {/* Статистика */}
-      <div className="grid grid-cols-1 sm:grid-cols-4 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
         <Card><CardContent className="p-4 flex items-center gap-3">
           <div className="bg-primary/10 p-2.5 rounded-lg"><Scissors className="h-5 w-5 text-primary" /></div>
           <div><p className="text-sm text-gray-500">Достапни парчиња</p><p className="text-xl font-bold">{stats?.totalPieces ?? 0}</p></div>

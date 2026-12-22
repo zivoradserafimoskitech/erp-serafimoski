@@ -271,7 +271,7 @@ export default function Storage() {
       )}
 
       {mainTab === "materials" && (<>
-      <div className="grid grid-cols-1 sm:grid-cols-4 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
         <Card><CardContent className="p-4 flex items-center gap-3">
           <div className="bg-blue-50 p-2.5 rounded-lg"><Package className="h-5 w-5 text-blue-600" /></div>
           <div><p className="text-sm text-gray-500">Вкупно материјали</p><p className="text-xl font-bold">{stats?.totalItems ?? 0}</p></div>

@@ -499,12 +499,14 @@ export default function Quotations() {
                         </div>
                         <div className="space-y-1.5">
                           {qItems.map((item, idx) => (
-                            <div key={idx} className="grid grid-cols-[3rem_1fr_5rem_2.5rem_8.5rem_4.5rem_6rem_2rem] gap-2 items-center bg-white border rounded-md px-2 py-1.5">
+                            <div key={idx} className="grid grid-cols-[3rem_1fr_2rem] md:grid-cols-[3rem_1fr_5rem_2.5rem_8.5rem_4.5rem_6rem_2rem] gap-2 items-center bg-white border rounded-md px-2 py-1.5">
                               <Badge variant="outline" className="justify-center text-[10px]">{item.itemType === "material" ? "Мат" : item.itemType === "service" ? "Усл" : "Прд"}</Badge>
                               <Input className="h-8 text-xs min-w-0" value={item.description} onChange={e => updateItem(idx, "description", e.target.value)} />
-                              <Input className="h-8 text-xs" type="number" step="0.001" value={item.quantity} onChange={e => updateItem(idx, "quantity", e.target.value)} />
+                              {/* на телефон: количина, цена и вкупно се во втор ред под описот */}
+                              <div className="order-1 col-span-3 flex flex-wrap items-center gap-2 md:contents">
+                              <Input className="h-8 w-20 text-xs md:w-full" type="number" step="0.001" value={item.quantity} onChange={e => updateItem(idx, "quantity", e.target.value)} />
                               <span className="text-xs text-gray-500 text-center">{item.unit}</span>
-                              <div className="flex items-center gap-1">
+                              <div className="flex min-w-24 flex-1 items-center gap-1">
                                 <div className="flex-1 min-w-0">
                                   <Input className="h-8 text-xs" type="number" step="0.01"
                                     value={item.priceMode === "kg" ? (item.pricePerKg ?? "0") : item.unitPrice}
@@ -532,7 +534,8 @@ export default function Quotations() {
                               <span className="text-[11px] text-right whitespace-nowrap text-gray-500">
                                 {Number(item.weightKg ?? 0) > 0 ? `${Number(item.weightKg).toFixed(1)} кг` : "—"}
                               </span>
-                              <span className="font-medium text-xs text-right whitespace-nowrap">{Number(item.totalPrice).toLocaleString("mk-MK")}</span>
+                              <span className="ml-auto font-medium text-xs text-right whitespace-nowrap">{Number(item.totalPrice).toLocaleString("mk-MK")}</span>
+                              </div>
                               <Button size="sm" variant="ghost" className="h-7 w-7 p-0 text-red-500" onClick={() => removeItem(idx)}>×</Button>
                             </div>
                           ))}
@@ -570,7 +573,7 @@ export default function Quotations() {
                   <DialogContent className="sm:max-w-2xl max-h-[90vh] overflow-y-auto">
                     <DialogHeader><DialogTitle>Custom производ</DialogTitle></DialogHeader>
                     <div className="space-y-3">
-                      <div className="grid grid-cols-[1fr_5rem_5rem_7rem] gap-2">
+                      <div className="grid grid-cols-2 sm:grid-cols-[1fr_5rem_5rem_7rem] gap-2">
                         <div className="space-y-1"><Label className="text-xs">Назив *</Label><Input value={customForm.name} onChange={e => setCustomForm({ ...customForm, name: e.target.value })} /></div>
                         <div className="space-y-1"><Label className="text-xs">ЕМ</Label><Input value={customForm.unit} onChange={e => setCustomForm({ ...customForm, unit: e.target.value })} /></div>
                         <div className="space-y-1"><Label className="text-xs">Кол.</Label><Input type="number" value={customForm.quantity} onChange={e => setCustomForm({ ...customForm, quantity: e.target.value })} /></div>
@@ -578,7 +581,7 @@ export default function Quotations() {
                       </div>
                       <div className="border rounded-lg p-3 bg-blue-50/40 space-y-2">
                         <p className="text-xs font-semibold text-blue-800">Интерна естимација — само за тебе, не влегува во понудата</p>
-                        <div className="grid grid-cols-[1fr_6rem_auto] gap-2 items-end">
+                        <div className="grid grid-cols-[1fr_6rem] sm:grid-cols-[1fr_6rem_auto] gap-2 items-end">
                           <MaterialPicker materials={materialsData as any} value={null} placeholder="+ материјал во естимација…"
                             onSelect={(m: any) => setEstMats([...estMats, { materialId: m.id, name: m.name, quantity: "1", price: Number(m.lastPurchasePrice ?? m.avgCost ?? 0) }])} />
                           <Select onValueChange={v => { const s = servicesData?.find((x: any) => x.id.toString() === v); if (s) setEstSvcs([...estSvcs, { serviceId: s.id, name: s.name, quantity: "1", rate: Number(s.costRate ?? s.saleRate ?? 0) }]); }}>
@@ -588,8 +591,8 @@ export default function Quotations() {
                           <span className="text-xs text-gray-500 pb-2">трошок: <b>{estCost.toLocaleString("mk-MK")}</b> ден</span>
                         </div>
                         {[...estMats.map((m, i) => ({ kind: "m" as const, i, name: m.name, qty: m.quantity, rate: m.price })), ...estSvcs.map((s, i) => ({ kind: "s" as const, i, name: s.name, qty: s.quantity, rate: s.rate }))].map((row, idx) => (
-                          <div key={idx} className="grid grid-cols-[1fr_5rem_6rem_2rem] gap-2 items-center bg-white border rounded px-2 py-1">
-                            <span className="text-xs truncate">{row.kind === "m" ? "🔩" : "⚙️"} {row.name}</span>
+                          <div key={idx} className="grid grid-cols-[1fr_6rem_2rem] sm:grid-cols-[1fr_5rem_6rem_2rem] gap-2 items-center bg-white border rounded px-2 py-1">
+                            <span className="col-span-3 text-xs truncate sm:col-span-1">{row.kind === "m" ? "🔩" : "⚙️"} {row.name}</span>
                             <Input className="h-7 text-xs" type="number" step="0.001" value={row.qty} onChange={e => row.kind === "m" ? setEstMats(estMats.map((m, j) => j === row.i ? { ...m, quantity: e.target.value } : m)) : setEstSvcs(estSvcs.map((s, j) => j === row.i ? { ...s, quantity: e.target.value } : s))} />
                             <span className="text-xs text-right">{(Number(row.qty || 0) * row.rate).toLocaleString("mk-MK")} ден</span>
                             <Button size="sm" variant="ghost" className="h-6 w-6 p-0 text-red-500" onClick={() => row.kind === "m" ? setEstMats(estMats.filter((_, j) => j !== row.i)) : setEstSvcs(estSvcs.filter((_, j) => j !== row.i))}>×</Button>
@@ -783,9 +786,9 @@ export default function Quotations() {
           {qDetail && (
             <>
               {/* Header */}
-              <div className="px-8 pt-7 pb-5 border-b bg-gradient-to-b from-gray-50 to-white">
-                <DialogHeader>
-                  <div className="flex items-start justify-between gap-4">
+              <div className="px-4 sm:px-8 pt-7 pb-5 border-b bg-gradient-to-b from-gray-50 to-white">
+                <DialogHeader className="text-left">
+                  <div className="flex flex-wrap items-start justify-between gap-4 lg:flex-nowrap">
                     <div>
                       <DialogTitle className="text-2xl font-bold text-gray-900 tracking-tight">
                         Понуда {qDetail.quoteNumber}
@@ -796,7 +799,7 @@ export default function Quotations() {
                         <Badge className={`${qStatus[qDetail.status]?.cls} ml-1`}>{qStatus[qDetail.status]?.label}</Badge>
                       </div>
                     </div>
-                    <div className="flex gap-2 shrink-0">
+                    <div className="flex flex-wrap gap-2 lg:shrink-0 lg:flex-nowrap">
                       {qDetail.status !== "converted" && <Button variant="outline" onClick={openEditQ}><Pencil className="h-4 w-4 mr-1.5" />Уреди</Button>}
                       <Button variant="outline" onClick={() => quoToWO.mutate({ quotationId: qDetail.id })} disabled={quoToWO.isPending}>
                         <ArrowRight className="h-4 w-4 mr-1.5" />Налог
@@ -818,10 +821,10 @@ export default function Quotations() {
                 </DialogHeader>
               </div>
 
-              <div className="px-8 py-6 space-y-6">
+              <div className="px-4 sm:px-8 py-6 space-y-6">
                 <DealFlow quotationId={qDetail.id} onProforma={() => openProforma()} />
                 {qDetail.status !== "converted" && Number(qDetail.vatRate) > 0 && isForeign(qDetail.customerId, qDetail.currency ?? "MKD") && (
-                  <div className="flex items-center justify-between gap-4 rounded-lg border border-primary/40 bg-primary/10 px-4 py-3 text-sm">
+                  <div className="flex flex-wrap items-center justify-between gap-4 rounded-lg border border-primary/40 bg-primary/10 px-4 py-3 text-sm sm:flex-nowrap">
                     <span className="text-foreground/80">
                       Понудата е за странство ({qDetail.currency !== "MKD" ? qDetail.currency : "клиент од друга држава"}), а има ДДВ {Number(qDetail.vatRate)}%.
                     </span>
@@ -832,8 +835,8 @@ export default function Quotations() {
                   </div>
                 )}
                 {/* Totals — ВКУПНО dominant */}
-                <div className="rounded-xl bg-primary/10/70 border border-primary/20 p-6 flex items-center justify-between">
-                  <div className="flex gap-10">
+                <div className="rounded-xl bg-primary/10/70 border border-primary/20 p-4 sm:p-6 flex flex-wrap items-center justify-between gap-4">
+                  <div className="flex flex-wrap gap-x-6 gap-y-3 sm:gap-x-10">
                     <div>
                       <div className="text-xs font-medium uppercase tracking-wider text-gray-500 mb-1">Нето</div>
                       <div className="text-xl font-semibold text-gray-800">{Number(qDetail.subtotal).toLocaleString("mk-MK")} <span className="text-sm font-normal text-gray-500">{qDetail.currency}</span></div>
@@ -850,14 +853,14 @@ export default function Quotations() {
                       </div>
                     )}
                   </div>
-                  <div className="text-right">
+                  <div className="sm:text-right">
                     <div className="text-xs font-medium uppercase tracking-wider text-primary/70 mb-1">Вкупно за плаќање</div>
                     <div className="text-3xl font-bold text-primary tracking-tight">{Number(qDetail.totalAmount).toLocaleString("mk-MK")} <span className="text-lg font-semibold">{qDetail.currency}</span></div>
                   </div>
                 </div>
 
                 {/* Meta info with icons */}
-                <div className="grid grid-cols-3 gap-4">
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-3 sm:gap-4">
                   <div className="flex items-center gap-3 rounded-lg border border-gray-200 px-4 py-3">
                     <Truck className="h-5 w-5 text-gray-400 shrink-0" />
                     <div>
@@ -923,7 +926,7 @@ export default function Quotations() {
               </div>
 
               {/* Footer: status + convert */}
-              <div className="px-8 py-4 border-t bg-gray-50 flex items-center gap-3">
+              <div className="px-4 sm:px-8 py-4 border-t bg-gray-50 flex flex-wrap items-center gap-3">
                 <span className="text-sm text-gray-500">Статус:</span>
                 {/* „Претворена“ се добива само со претворање во нарачка; претворената понуда е заклучена */}
                 <Select value={qDetail.status} disabled={qDetail.status === "converted"} onValueChange={v => { if (v === "rejected") setLostFor(qDetail.id); else updateQ.mutate({ id: qDetail.id, status: v as any }); }}>

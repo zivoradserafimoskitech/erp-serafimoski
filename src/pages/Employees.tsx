@@ -193,7 +193,7 @@ function PayrollTab() {
         </CardContent></Card>
         <div className="flex flex-wrap items-center justify-between gap-3">
           <Badge className={posted ? "bg-emerald-100 text-emerald-700" : "bg-gray-100 text-gray-600"}>{posted ? "Книжено во главната книга" : "Нацрт — не е книжено"}</Badge>
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
             <Button variant="outline" onClick={exportCsv}><Download className="h-4 w-4 mr-1.5" />Листа за банка (CSV)</Button>
             <Button variant="outline" onClick={() => void payslipsPdf()}><FileText className="h-4 w-4 mr-1.5" />Платни листи (PDF)</Button>
             <Button variant="outline" onClick={() => void mpin()}><FileCode className="h-4 w-4 mr-1.5" />МПИН (XML)</Button>

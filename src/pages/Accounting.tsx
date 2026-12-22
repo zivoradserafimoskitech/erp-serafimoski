@@ -27,6 +27,7 @@ import InvoiceItemForm from "./accounting/InvoiceItemForm";
 import SalesReturnsTab from "@/pages/accounting/SalesReturnsTab";
 import UJPEFakturaTab from "./accounting/UJPEFakturaTab";
 import EmailInvoicesTab from "./accounting/EmailInvoicesTab";
+import { matUnits } from "./quotations/constants";
 import { Search, Plus, Trash2, Eye, FileText, Download, FileUp, Truck, ArrowUpRight, ArrowDownLeft, Calculator, Upload, Building2, ShieldCheck, Undo2, BarChart3, RotateCcw, ReceiptText, Stamp, ArrowRight, Ban, Pencil } from "lucide-react";
 
 /** Нацрт без број од низата („НАЦРТ-12“) — бројот се доделува при издавање. */
@@ -885,12 +886,12 @@ export default function Accounting(props: { embedTab?: string; section?: "sales"
                 <form onSubmit={(e) => { e.preventDefault(); createDN.mutate({ ...dnForm, customerId: parseInt(dnForm.customerId), orderId: dnForm.orderId ? parseInt(dnForm.orderId) : undefined, issueDate: dnForm.issueDate, deliveryDate: dnForm.deliveryDate || undefined, items: dnItems.map(it => ({ description: it.description, quantity: it.quantity, unit: it.unit, productId: it.productId, materialId: it.materialId, orderItemId: (it as any).orderItemId, itemType: it.itemType, weightKg: ((it.weightPerUnit ?? 0) * (Number(it.quantity) || 0)).toFixed(3) })) } as any); }} className="space-y-3">
                   <div className="grid grid-cols-2 gap-3">
                     <div className="space-y-2"><Label>Број *</Label><Input value={dnForm.dnNumber} onChange={(e) => setDnForm({ ...dnForm, dnNumber: e.target.value })} required /></div>
-                    <div className="space-y-2"><Label>Клиент *</Label><Select value={dnForm.customerId} onValueChange={(v) => setDnForm({ ...dnForm, customerId: v })}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent>{customers?.map((c: any) => <SelectItem key={c.id} value={c.id.toString()}>{c.name}</SelectItem>)}</SelectContent></Select></div>
+                    <div className="space-y-2"><Label>Клиент *</Label><Select value={dnForm.customerId} onValueChange={(v) => setDnForm({ ...dnForm, customerId: v })}><SelectTrigger className="w-full"><SelectValue placeholder="Избери клиент" /></SelectTrigger><SelectContent>{customers?.map((c: any) => <SelectItem key={c.id} value={c.id.toString()}>{c.name}</SelectItem>)}</SelectContent></Select></div>
                   </div>
                   <div className="space-y-2">
                     <Label>Нарачка (може и делумна испорака)</Label>
                     <Select value={dnForm.orderId || "__none"} onValueChange={(v) => setDnForm({ ...dnForm, orderId: v === "__none" ? "" : v })}>
-                      <SelectTrigger><SelectValue placeholder="Опционално — пополни остаток" /></SelectTrigger>
+                      <SelectTrigger className="w-full"><SelectValue placeholder="Опционално — пополни остаток" /></SelectTrigger>
                       <SelectContent>
                         <SelectItem value="__none">— без нарачка —</SelectItem>
                         {(openOrders ?? []).filter((o: any) => o.status !== "cancelled" && o.status !== "delivered").map((o: any) => (
@@ -916,11 +917,11 @@ export default function Accounting(props: { embedTab?: string; section?: "sales"
                         onSelect={(f: any) => setDnItems([...dnItems, { description: f.cleanName ?? f.name, quantity: "1", unit: f.unit ?? "ком", productId: f.id, itemType: "product" }])} />
                     </div>
                     {dnItems.map((it, i) => (
-                      <div key={i} className="grid grid-cols-[1fr_5rem_3rem_2rem] gap-2 items-center bg-white border rounded px-2 py-1">
-                        <span className="text-xs truncate">{it.description}</span>
+                      <div key={i} className="grid grid-cols-[1fr_3rem_2rem] sm:grid-cols-[1fr_5rem_3rem_2rem] gap-2 items-center bg-white border rounded px-2 py-1">
+                        <span className="col-span-3 text-xs truncate sm:col-span-1">{it.description}</span>
                         <Input className="h-7 text-xs" type="number" step="0.001" value={it.quantity} onChange={e => setDnItems(dnItems.map((x, j) => j === i ? { ...x, quantity: e.target.value } : x))} />
                         <span className="text-xs text-gray-500">
-                          {it.unit}
+                          {matUnits[it.unit] ?? it.unit}
                           {(it.weightPerUnit ?? 0) > 0 && (
                             <span className="block text-[10px] text-primary leading-none">
                               {((it.weightPerUnit ?? 0) * (Number(it.quantity) || 0)).toFixed(1)} кг
@@ -1503,7 +1504,7 @@ export default function Accounting(props: { embedTab?: string; section?: "sales"
                 <div><span className="text-gray-500">ДДВ:</span> {incDetail.vatAmount}</div>
                 <div className="col-span-2 flex items-center gap-2"><span className="text-gray-500 shrink-0">Конто:</span>
                   <Select value={(incDetail as any).expenseAccount || "310"} onValueChange={(v) => updIncAccount.mutate({ id: incDetail.id, expenseAccount: v })}>
-                    <SelectTrigger className="h-8 w-full max-w-sm"><SelectValue /></SelectTrigger>
+                    <SelectTrigger className="h-8 w-full min-w-0 max-w-sm"><SelectValue /></SelectTrigger>
                     <SelectContent>{EXPENSE_CHOICES.map(c => <SelectItem key={c.code} value={c.code}><span className="font-mono text-xs mr-1.5">{c.code}</span>{c.label}</SelectItem>)}</SelectContent>
                   </Select>
                 </div>

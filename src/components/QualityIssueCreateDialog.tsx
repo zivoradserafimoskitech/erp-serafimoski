@@ -100,7 +100,7 @@ export default function QualityIssueCreateDialog({ open, onOpenChange, preset, o
             <div className="space-y-1"><Label className="text-xs">Одговорен</Label><Input value={f.responsible} onChange={(e) => set({ responsible: e.target.value })} /></div>
           </div>
         </div>
-        <div className="flex items-center justify-between gap-3 border-t px-6 py-4">
+        <div className="flex flex-wrap items-center justify-between gap-3 sm:flex-nowrap border-t px-6 py-4">
           <span className={`text-sm ${blocker ? "text-primary" : "text-emerald-700"}`}>{blocker ?? "Спремно"}</span>
           <div className="flex gap-2">
             <Button variant="outline" onClick={() => onOpenChange(false)}>Откажи</Button>

@@ -163,7 +163,7 @@ export default function BankTab() {
   return (
     <div className="space-y-5">
       {/* Резиме */}
-      <div className="grid grid-cols-1 sm:grid-cols-4 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
         <Card><CardContent className="p-4 flex items-center gap-3">
           <div className="bg-blue-50 p-2.5 rounded-lg"><Landmark className="h-5 w-5 text-blue-600" /></div>
           <div>
@@ -538,12 +538,12 @@ export default function BankTab() {
                   )}
                 </div>
 
-                <div className="flex items-center justify-between gap-3 shrink-0">
+                <div className="flex flex-wrap items-center justify-between gap-3 sm:flex-nowrap shrink-0">
                   <p className="text-[11px] text-gray-400 max-w-sm">
                     Може да се плати дел од фактура, или една уплата да покрие повеќе фактури.
                     Статусот се пресметува од распределеното.
                   </p>
-                  <div className="flex gap-2">
+                  <div className="flex flex-wrap gap-2 sm:flex-nowrap">
                     <Button variant="outline" onClick={() => setAlloc({})}>Исчисти</Button>
                     <Button
                       disabled={allocated <= 0 || remaining < -0.005 || allocMut.isPending}

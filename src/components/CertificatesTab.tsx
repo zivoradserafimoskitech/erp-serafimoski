@@ -43,7 +43,7 @@ export default function CertificatesTab() {
 
   return (
     <div className="space-y-5">
-      <div className="grid grid-cols-1 sm:grid-cols-4 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
         <Card><CardContent className="p-4 flex items-center gap-3">
           <div className="bg-blue-50 p-2.5 rounded-lg"><ShieldCheck className="h-5 w-5 text-blue-600" /></div>
           <div><p className="text-sm text-gray-500">Партии вкупно</p><p className="text-xl font-bold">{stats?.total ?? 0}</p></div>

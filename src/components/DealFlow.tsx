@@ -67,19 +67,19 @@ export default function DealFlow({ quotationId, orderId, onProforma, compact = f
 
   return (
     <div className="rounded-xl border bg-white">
-      <div className={`grid grid-cols-4 md:grid-cols-8 ${compact ? "" : "border-b"}`}>
+      <div className={`grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 ${compact ? "" : "border-b"}`}>
         {deal.stages.map((s, i) => {
           const done = s.status === "done", cur = s.status === "current", skip = s.status === "skipped";
           return (
             <button key={s.key} onClick={() => s.href && navigate(s.href)} disabled={!s.href}
-              className={`relative text-left px-3 py-2.5 border-r last:border-r-0 ${cur ? "bg-primary/10" : ""} ${s.href ? "hover:bg-gray-50" : "cursor-default"}`}
+              className={`relative text-left px-3 lg:px-2 py-2.5 border-r last:border-r-0 ${cur ? "bg-primary/10" : ""} ${s.href ? "hover:bg-gray-50" : "cursor-default"}`}
               title={s.detail}>
-              <div className="flex items-start gap-1.5">
+              <div className="flex items-start gap-1.5 lg:gap-1">
                 <span className={`h-5 w-5 shrink-0 rounded-full flex items-center justify-center text-[10px] font-bold
                   ${done ? "bg-emerald-500 text-white" : cur ? "bg-primary text-white" : skip ? "bg-gray-100 text-gray-300" : "bg-gray-200 text-gray-500"}`}>
                   {done ? <Check className="h-3 w-3" /> : skip ? <Minus className="h-3 w-3" /> : i + 1}
                 </span>
-                <span className={`text-[11.5px] font-semibold leading-tight ${skip ? "text-gray-300" : cur ? "text-foreground/80" : done ? "text-gray-700" : "text-gray-400"}`}>{s.label}</span>
+                <span className={`text-[11.5px] font-semibold leading-tight tracking-tight ${skip ? "text-gray-300" : cur ? "text-foreground/80" : done ? "text-gray-700" : "text-gray-400"}`}>{s.label}</span>
               </div>
               {!compact && <p className={`text-[10.5px] mt-1 leading-tight line-clamp-2 ${skip ? "text-gray-300" : "text-gray-500"}`}>{s.detail}</p>}
             </button>
@@ -93,7 +93,7 @@ export default function DealFlow({ quotationId, orderId, onProforma, compact = f
           ) : current ? (
             <p className="text-sm text-gray-600">Следен чекор: <b className="text-gray-900">{current.label}</b> <span className="text-gray-400">— {current.detail}</span></p>
           ) : <span />}
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
             {current?.action && (
               <Button size="sm" disabled={busy} onClick={() => run(current)}>
                 {busy ? <Loader2 className="h-4 w-4 mr-1.5 animate-spin" /> : <ChevronRight className="h-4 w-4 mr-1" />}{current.actionLabel}

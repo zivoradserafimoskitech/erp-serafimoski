@@ -26,7 +26,7 @@ export function PaymentTermsEditor({ value, onChange, total, currency }: {
         ))}
       </div>
       {value.map((row, i) => (
-        <div key={i} className="flex items-center gap-2">
+        <div key={i} className="flex flex-wrap items-center gap-2">
           <div className="relative w-20 shrink-0">
             <Input type="number" min={0} max={100} step="any" value={row.percent}
               onChange={e => set(i, { percent: parseFloat(e.target.value) || 0 })} className="pr-6" />
@@ -37,11 +37,11 @@ export function PaymentTermsEditor({ value, onChange, total, currency }: {
               onChange={e => set(i, { days: parseInt(e.target.value) || 0 })} />
           )}
           <Select value={row.when} onValueChange={v => set(i, { when: v as PaymentWhen, days: needsDays(v as PaymentWhen) ? (row.days ?? 30) : undefined })}>
-            <SelectTrigger className="flex-1"><SelectValue /></SelectTrigger>
+            <SelectTrigger className="min-w-36 flex-1"><SelectValue /></SelectTrigger>
             <SelectContent>{WHEN_OPTIONS.map(o => <SelectItem key={o.value} value={o.value}>{o.mk}</SelectItem>)}</SelectContent>
           </Select>
           {total !== undefined && (
-            <span className="text-xs text-gray-500 w-28 text-right whitespace-nowrap">
+            <span className="text-xs text-gray-500 text-right whitespace-nowrap sm:w-28">
               {(total * (row.percent || 0) / 100).toLocaleString("mk-MK", { maximumFractionDigits: 2 })} {currency}
             </span>
           )}

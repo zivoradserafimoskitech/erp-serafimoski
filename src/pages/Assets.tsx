@@ -134,7 +134,7 @@ export default function Assets() {
           <h2 className="text-2xl font-bold text-gray-800">Основни средства</h2>
           <p className="text-gray-500 mt-1">Регистар, амортизација и расход</p>
         </div>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           <Button variant="outline" onClick={() => { setRunYear(thisYear); setRunOpen(true); }}>
             <Calculator className="h-4 w-4 mr-2" />Годишна амортизација
           </Button>
@@ -144,7 +144,7 @@ export default function Assets() {
         </div>
       </div>
 
-      <div className="grid grid-cols-1 sm:grid-cols-4 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
         <Card><CardContent className="p-4 flex items-center gap-3">
           <div className="bg-blue-50 p-2.5 rounded-lg"><Building2 className="h-5 w-5 text-blue-600" /></div>
           <div><p className="text-sm text-gray-500">Средства во употреба</p><p className="text-xl font-bold">{stats?.count ?? 0}</p></div>
@@ -503,11 +503,11 @@ export default function Assets() {
               </TableBody>
             </Table>
 
-            <div className="flex justify-between items-center">
+            <div className="flex flex-wrap justify-between items-center gap-2 sm:flex-nowrap">
               <p className="text-[11px] text-gray-400 max-w-md">
                 Проведувањето ја запишува пресметката за таа година. Веќе проведените не се повторуваат.
               </p>
-              <div className="flex gap-2">
+              <div className="flex flex-wrap gap-2 sm:flex-nowrap">
                 <Button variant="outline"
                   onClick={() => { if (confirm(`Поништи ги записите за ${runYear}?`)) unpostMut.mutate({ year: runYear }); }}>
                   Поништи година

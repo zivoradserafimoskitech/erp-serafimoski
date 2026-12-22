@@ -166,14 +166,14 @@ export function DnCertificates({
               </Table>
             </div>
 
-            <div className="flex items-center justify-between gap-3 pt-1">
+            <div className="flex flex-wrap items-center justify-between gap-3 sm:flex-nowrap pt-1">
               <div className="text-xs text-gray-500">
                 {selected.length > 0
                   ? <><b>{selected.length}</b> {selected.length === 1 ? "шаржа означена" : "шаржи означени"}
                       {saved && <span className="text-emerald-600 ml-2">· зачувано</span>}</>
                   : "Ниту една шаржа не е означена"}
               </div>
-              <div className="flex gap-2">
+              <div className="flex flex-wrap gap-2 sm:flex-nowrap">
                 <Button variant="outline" onClick={() => onOpenChange(false)}>Затвори</Button>
                 <Button variant="outline" disabled={selected.length === 0 && (attached ?? []).length === 0}
                   onClick={print}>

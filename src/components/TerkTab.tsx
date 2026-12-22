@@ -135,7 +135,7 @@ export function TerkEditor({ draft, onClose, onSaved }: { draft: Draft | null; o
             <Button type="button" size="sm" variant="outline" onClick={() => setD({ ...d, lines: [...d.lines, { account: "", side: "P", note: "" }] })}><Plus className="h-3.5 w-3.5 mr-1" />Ред на Побарува</Button>
           </div>
         </div>
-        <div className="flex items-center justify-between gap-3 pt-2">
+        <div className="flex flex-wrap items-center justify-between gap-3 sm:flex-nowrap pt-2">
           <span className={`text-sm ${blocker ? "text-primary" : "text-emerald-700"}`}>{blocker ?? `${filled.length} реда · ${filled.filter(l => l.side === "D").length} Должи, ${filled.filter(l => l.side === "P").length} Побарува`}</span>
           <div className="flex gap-2">
             <Button variant="outline" onClick={onClose}>Откажи</Button>

@@ -156,7 +156,7 @@ function JournalTab() {
     <div className="space-y-4">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <PeriodPicker from={from} to={to} onChange={(f, t) => { setFrom(f); setTo(t); setPage(0); }} />
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           <Input placeholder="Пребарај..." className="h-9 w-48" value={search} onChange={(e) => { setSearch(e.target.value); setPage(0); }} />
           <Button size="sm" variant="outline" className="h-9" onClick={() => sync.mutate()} disabled={sync.isPending || !canPost}><RefreshCw className={`h-3.5 w-3.5 mr-1.5 ${sync.isPending ? "animate-spin" : ""}`} />Книжи документи</Button>
           <Button size="sm" className="h-9" onClick={() => setManualOpen(true)}><Plus className="h-3.5 w-3.5 mr-1.5" />Нов налог</Button>
@@ -253,12 +253,12 @@ function JournalTab() {
               <div className="space-y-1"><Label className="text-xs">Датум</Label><DateInput value={mDate} onChange={(e) => setMDate(e.target.value)} /></div>
               <div className="space-y-1"><Label className="text-xs">Опис</Label><Input value={mDesc} onChange={(e) => setMDesc(e.target.value)} placeholder="на пр. Почетна состојба, пресметка на камата..." /></div>
             </div>
-            <div className="grid grid-cols-[1fr_8rem_8rem_2rem] gap-2 text-xs text-gray-500 font-medium"><span>Конто</span><span className="text-right">Должи</span><span className="text-right">Побарува</span><span /></div>
+            <div className="grid grid-cols-[1fr_1fr_2rem] sm:grid-cols-[1fr_8rem_8rem_2rem] gap-2 text-xs text-gray-500 font-medium"><span className="hidden sm:block">Конто</span><span className="text-right">Должи</span><span className="text-right">Побарува</span><span /></div>
             {mLines.map((l, i) => {
               const set = (p: Partial<MLine>) => setMLines(mLines.map((x, j) => j === i ? { ...x, ...p } : x));
               return (
-              <div key={i} className="grid grid-cols-[1fr_8rem_8rem_2rem] gap-2 items-start">
-                <div className="min-w-0">
+              <div key={i} className="grid grid-cols-[1fr_1fr_2rem] sm:grid-cols-[1fr_8rem_8rem_2rem] gap-2 items-start">
+                <div className="col-span-3 min-w-0 sm:col-span-1">
                   {l.side ? (
                     <div className="h-9 flex items-center gap-2 rounded-md border bg-gray-50 px-3 text-sm truncate" title="Од теркот">
                       <span className="font-mono font-medium">{l.account}</span><span className="text-gray-500 truncate">{accountItems.find(a => a.id === l.account)?.sub}</span></div>
@@ -491,7 +491,7 @@ function VatTab() {
         <p className="text-sm text-red-600 flex items-center gap-1.5"><AlertTriangle className="h-4 w-4" />Нема курс за: {data.missingRates.slice(0, 5).join(", ")}{data.missingRates.length > 5 ? "..." : ""} — внеси го во „Курсна листа“.</p>
       )}
       <Vat04Card from={from} to={to} />
-      <div className="flex gap-2">
+      <div className="flex flex-wrap gap-2">
         <Button size="sm" variant={book === "out" ? "default" : "outline"} onClick={() => setBook("out")}>Книга на излезни фактури ({data?.outgoing.length ?? 0})</Button>
         <Button size="sm" variant={book === "in" ? "default" : "outline"} onClick={() => setBook("in")}>Книга на влезни фактури ({data?.incoming.length ?? 0})</Button>
       </div>
@@ -716,7 +716,7 @@ function ChartTab() {
           <p className="font-semibold">Контен план</p>
           <p className="text-xs text-gray-500">Почетните конта се предлог — провери ги со сметководителот и додај ги оние што ти требаат.</p>
         </div>
-        <div className="grid grid-cols-[5rem_1fr_8rem_auto] gap-2">
+        <div className="grid grid-cols-[5rem_1fr] sm:grid-cols-[5rem_1fr_8rem_auto] gap-2">
           <Input placeholder="Шифра" value={na.code} onChange={(e) => setNa({ ...na, code: e.target.value })} />
           <Input placeholder="Назив" value={na.name} onChange={(e) => setNa({ ...na, name: e.target.value })} />
           <Select value={na.type} onValueChange={(v: any) => setNa({ ...na, type: v })}>
@@ -741,10 +741,10 @@ function ChartTab() {
         </div>
         <div className="space-y-1.5">
           {rules?.map(r => (
-            <div key={r.key} className="flex items-center gap-3 text-sm">
-              <span className="flex-1 text-gray-600">{r.label}</span>
+            <div key={r.key} className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm sm:flex-nowrap">
+              <span className="w-full text-gray-600 sm:w-auto sm:flex-1">{r.label}</span>
               <Select value={edits[r.key] ?? r.accountCode} onValueChange={(v) => setEdits({ ...edits, [r.key]: v })}>
-                <SelectTrigger className="w-64 h-8"><SelectValue /></SelectTrigger>
+                <SelectTrigger className="w-full sm:w-64 h-8"><SelectValue /></SelectTrigger>
                 <SelectContent>{accounts?.map(a => <SelectItem key={a.code} value={a.code}>{a.code} — {a.name}</SelectItem>)}</SelectContent>
               </Select>
             </div>

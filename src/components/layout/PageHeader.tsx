@@ -21,7 +21,7 @@ export default function PageHeader({
         </h2>
         {description ? <p className="text-gray-500 mt-1 text-sm sm:text-base">{description}</p> : null}
       </div>
-      {actions ? <div className="flex flex-wrap items-center gap-2 shrink-0">{actions}</div> : null}
+      {actions ? <div className="flex flex-wrap items-center gap-2">{actions}</div> : null}
     </div>
   );
 }

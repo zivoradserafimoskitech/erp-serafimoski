@@ -77,11 +77,11 @@ export default function BackupTab() {
   return (
     <div className="space-y-4">
       <Card><CardContent className="p-4 space-y-3">
-        <div className="flex items-start gap-3">
+        <div className="flex flex-wrap items-start gap-3 sm:flex-nowrap">
           <div className={`h-10 w-10 rounded-lg flex items-center justify-center shrink-0 ${stale ? "bg-warning/15 text-primary" : "bg-emerald-100 text-emerald-700"}`}>
             {stale ? <AlertTriangle className="h-5 w-5" /> : <ShieldCheck className="h-5 w-5" />}
           </div>
-          <div className="flex-1">
+          <div className="min-w-0 flex-1">
             <p className="font-semibold">
               {data?.lastSaved ? `Последен бекап: ${fmtAt(data.lastSaved.at)} (${KIND[data.lastSaved.kind]})` : "Уште нема направено бекап"}
             </p>
@@ -90,7 +90,7 @@ export default function BackupTab() {
               ако нешто се случи со базата, од неа се враќа сè. Базата сега има околу {data ? mb(data.dbBytes) : "…"} (копијата е компресирана, обично многу помала).
             </p>
           </div>
-          <Button onClick={download} disabled={!!busy}>
+          <Button className="w-full sm:w-auto" onClick={download} disabled={!!busy}>
             <Download className="h-4 w-4 mr-1.5" />{busy === "download" ? "Се прави..." : "Преземи бекап"}
           </Button>
         </div>

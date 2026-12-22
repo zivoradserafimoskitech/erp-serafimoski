@@ -83,7 +83,7 @@ export default function ProcurementNeeds() {
 
   return (
     <div className="space-y-4">
-      <div className="grid grid-cols-1 sm:grid-cols-4 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
         <Card><CardContent className="p-4 flex items-center gap-3">
           <div className="bg-red-50 p-2.5 rounded-lg"><AlertTriangle className="h-5 w-5 text-red-600" /></div>
           <div><p className="text-sm text-gray-500">Материјали што недостигаат</p>

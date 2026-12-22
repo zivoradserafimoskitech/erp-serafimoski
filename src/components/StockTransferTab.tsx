@@ -109,7 +109,7 @@ function TransferForm({ edit, onClose, onSaved }: { edit?: EditTransfer; onClose
 
   return (
     <Dialog open onOpenChange={(o) => { if (!o) onClose(); }}>
-      <DialogContent className="grid-cols-1 sm:max-w-2xl max-h-[92vh] overflow-y-auto">
+      <DialogContent className="sm:max-w-2xl max-h-[92vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>{edit ? `Измени пренос ${edit.transferNumber}` : "Нов пренос"}</DialogTitle>
           <DialogDescription>Залихата се мести дури кога преносот ќе се потврди.</DialogDescription>

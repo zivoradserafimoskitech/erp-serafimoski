@@ -115,7 +115,7 @@ export default function NestingTab() {
           <input ref={fileRef} type="file" accept=".csv,.txt" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; if (f) void importCsv(f); e.target.value = ""; }} />
           <Button size="sm" variant="outline" className="h-9" onClick={() => fileRef.current?.click()}>Вчитај CSV</Button>
         </div>
-        <div className="space-y-1.5">
+        <div className="overflow-x-auto"><div className="min-w-[48rem] space-y-1.5">
           <div className="grid grid-cols-[1fr_4rem_4.5rem_5rem_5rem_4.5rem_5rem_5rem_3.5rem] gap-1.5 text-[11px] text-gray-500"><span>Материјал (лим)</span><span>Табли</span><span>Деб. mm</span><span>Шир. mm</span><span>Долж. mm</span><span>Искор. %</span><span>Ост. шир.</span><span>Ост. долж.</span><span>Бр.</span></div>
           {rows.map((r, i) => {
             const u = (p: Partial<SheetRow>) => setRows(rows.map((x, j) => (j === i ? { ...x, ...p } : x)));
@@ -127,8 +127,8 @@ export default function NestingTab() {
               </div>
             );
           })}
-        </div>
-        <div className="flex justify-between">
+        </div></div>
+        <div className="flex flex-wrap justify-between gap-2">
           <Button size="sm" variant="ghost" onClick={() => setRows([...rows, { ...EMPTY }])}>+ табла</Button>
           <Button size="sm" disabled={!valid || imp.isPending}
             onClick={() => imp.mutate({ jobId: jobId ?? undefined, workOrderId: Number(woId), sheets: rows.map((r) => ({

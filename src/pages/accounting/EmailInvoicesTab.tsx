@@ -41,7 +41,7 @@ export default function EmailInvoicesTab() {
         <div className="space-y-4">
           <Card>
             <CardHeader className="pb-3">
-              <div className="flex items-center justify-between">
+              <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
                   <CardTitle className="flex items-center gap-2">
                     <Upload className="h-5 w-5 text-emerald-700" />

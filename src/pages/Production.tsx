@@ -394,11 +394,11 @@ export default function Production() {
                 {/* ОПЕРАЦИИ */}
                 <TabsContent value="operations" className="space-y-4 mt-4">
                   {ops.length === 0 ? (
-                    <div className="rounded-xl border border-dashed py-8 text-center">
+                    <div className="rounded-xl border border-dashed px-3 py-8 text-center">
                       <Layers className="h-8 w-8 text-gray-300 mx-auto mb-2" />
                       <p className="text-sm font-medium text-gray-600">Сè уште нема операции</p>
                       <p className="text-xs text-gray-400 mt-1">Додади ги чекорите (сечење, виткање, заварување...) — цената се пресметува од време × цена по час.</p>
-                      <Button size="sm" variant="outline" className="mt-3" disabled={applyRouting.isPending} onClick={() => applyRouting.mutate({ workOrderId: woDetail.id })}><Route className="h-3.5 w-3.5 mr-1.5" />Од технолошката постапка на производот</Button>
+                      <Button size="sm" variant="outline" className="mt-3 h-auto min-h-8 max-w-full whitespace-normal" disabled={applyRouting.isPending} onClick={() => applyRouting.mutate({ workOrderId: woDetail.id })}><Route className="h-3.5 w-3.5 mr-1.5" />Од технолошката постапка на производот</Button>
                     </div>
                   ) : (
                     <div className="rounded-xl border overflow-hidden">

@@ -100,7 +100,7 @@ export default function StatementsTab() {
           <div className="space-y-1"><Label className="text-xs text-gray-500">{view === "bs" ? "На датум" : "До"}</Label><DateInput className="h-9 w-40" value={date} onChange={(e) => setDate(e.target.value)} /></div>
           <Button size="sm" variant="ghost" className="h-9" onClick={() => setDate(`${Number(date.slice(0, 4)) - 1}-12-31`)}>31.12.{Number(date.slice(0, 4)) - 1}</Button>
         </div>
-        <div className="flex gap-1.5">
+        <div className="flex flex-wrap gap-1.5">
           <Button size="sm" variant="outline" onClick={() => setEditCodes(!editCodes)}><Hash className="h-3.5 w-3.5 mr-1.5" />{editCodes ? "Откажи" : "Броеви на полиња"}</Button>
           <Button size="sm" variant="outline" disabled={!data} onClick={exportXlsx}><Download className="h-3.5 w-3.5 mr-1.5" />Excel</Button>
           <Button size="sm" variant="outline" disabled={!data} onClick={exportPdf}><FileText className="h-3.5 w-3.5 mr-1.5" />PDF</Button>

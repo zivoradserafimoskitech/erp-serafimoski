@@ -154,7 +154,7 @@ function InspectionPlan() {
         </div>
         <p className="text-xs text-gray-500 flex-1">Што се мери, номинална мерка со толеранција и со кој инструмент. На работниот налог мерењата се внесуваат во „Контрола“ и резултатот (во ред / не) се пресметува сам.</p>
       </div>
-      <div className="space-y-1.5">
+      <div className="overflow-x-auto"><div className="min-w-[52rem] space-y-1.5">
         <div className="grid grid-cols-[1fr_6rem_6rem_6rem_4rem_10rem_8rem_1.5rem] gap-1.5 text-[11px] text-gray-500"><span>Карактеристика</span><span>Номинал</span><span>+ толер.</span><span>− толер.</span><span>ЕМ</span><span>Инструмент</span><span>Колку често</span><span /></div>
         {rows.map((r, i) => (
           <div key={i} className="grid grid-cols-[1fr_6rem_6rem_6rem_4rem_10rem_8rem_1.5rem] gap-1.5">
@@ -169,7 +169,7 @@ function InspectionPlan() {
             <button type="button" className="text-gray-400 hover:text-red-600" onClick={() => setRows(rows.filter((_, j) => j !== i))}><Trash2 className="h-3.5 w-3.5" /></button>
           </div>
         ))}
-      </div>
+      </div></div>
       <div className="flex justify-between">
         <Button size="sm" variant="ghost" onClick={() => setRows([...rows, { characteristic: "", operation: "", nominal: "", tolPlus: "", tolMinus: "", unit: "mm", instrumentId: "", frequency: "" }])}><Plus className="h-3.5 w-3.5 mr-1" />Карактеристика</Button>
         <Button size="sm" disabled={save.isPending || rows.some((r) => !r.characteristic.trim())}

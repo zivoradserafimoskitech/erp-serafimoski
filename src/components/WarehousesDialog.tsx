@@ -56,7 +56,7 @@ export default function WarehousesDialog({ open, onOpenChange, onCreated }: {
 
   return (
     <Dialog open={open} onOpenChange={close}>
-      <DialogContent className="grid-cols-1 sm:max-w-xl max-h-[90vh] overflow-y-auto">
+      <DialogContent className="sm:max-w-xl max-h-[90vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>Магацини</DialogTitle>
           <DialogDescription>Градилиште, втор магацин или друго место каде што се чува роба.</DialogDescription>

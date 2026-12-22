@@ -214,8 +214,8 @@ export default function SalesReturnsTab() {
                   </Button>
                 </div>
                 {lines.map((l) => (
-                  <div key={l.key} className="grid grid-cols-[1fr_5rem_5.5rem_2rem] gap-2 items-start bg-card border rounded p-2">
-                    <div className="space-y-1 min-w-0">
+                  <div key={l.key} className="grid grid-cols-[1fr_1fr_2rem] sm:grid-cols-[1fr_5rem_5.5rem_2rem] gap-2 items-start bg-card border rounded p-2">
+                    <div className="col-span-3 space-y-1 min-w-0 sm:col-span-1">
                       <Input className="h-8 text-xs" placeholder="Опис" value={l.description} onChange={(e) => updateLine(l.key, { description: e.target.value })} />
                       {l.returnable != null && (
                         <p className="text-[10px] text-muted-foreground">макс. {l.returnable}{l.productId ? ` · продукт #${l.productId}` : ""}</p>
