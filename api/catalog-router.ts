@@ -65,9 +65,8 @@ export const catalogRouter = createRouter({
   machineDelete: publicQuery
     .input(z.object({ id: z.number() }))
     .mutation(async ({ input }) => {
-      const db = getDb();
-      await db.delete(machines).where(eq(machines.id, input.id));
-      return { success: true };
+      const { deleteOrDeactivate, LINKS } = await import("./delete-guard");
+      return deleteOrDeactivate("machines", input.id, LINKS.machine, "Машината");
     }),
 
   // ===== LABOR RATES =====

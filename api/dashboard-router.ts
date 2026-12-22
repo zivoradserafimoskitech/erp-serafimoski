@@ -4,6 +4,7 @@ import { isLowStock } from "@contracts/stock";
 import { openDocs, manualPartnerBalances } from "./payment-status";
 import { loadRates, iso } from "./rates-helper";
 import { toMkd } from "@contracts/finance";
+import { mkYear } from "./today";
 
 export const dashboardRouter = createRouter({
   stats: publicQuery.query(async () => {
@@ -86,7 +87,7 @@ export const dashboardRouter = createRouter({
       .reduce((sum: number, i: any) => sum + mkd(i.vatAmount, String(i.currency || "MKD").toUpperCase(), i.receivedDate), 0);
 
     // ── Показатели со јасен извор ──
-    const year = new Date().getFullYear();
+    const year = mkYear();
     // курс: на денот (до 10 дена назад), инаку последниот познат; без курс -> не се брои, туку се пријавува
     const lastRate = new Map<string, number>();
     for (const r of (await getPool().query(`SELECT DISTINCT ON (currency) currency, rate FROM exchange_rates ORDER BY currency, rate_date DESC`)).rows as any[]) lastRate.set(r.currency, Number(r.rate));

@@ -64,7 +64,7 @@ export default function QualityIssueDetailDialog({ issue, onClose }: { issue: an
           {/* Врски */}
           <div className="rounded-lg border p-3 space-y-2">
             <div className="flex items-center justify-between">
-              <span className="text-xs uppercase tracking-wider text-gray-400">Поврзано со</span>
+              <span className="text-xs text-gray-500">Поврзано со</span>
               <button className="text-xs text-primary hover:underline flex items-center gap-1" onClick={() => setEditLinks(!editLinks)}><Pencil className="h-3 w-3" />{editLinks ? "Готово" : "Смени"}</button>
             </div>
             {!editLinks ? (
@@ -90,7 +90,7 @@ export default function QualityIssueDetailDialog({ issue, onClose }: { issue: an
 
           {/* Корекција */}
           <div className="rounded-lg border border-primary/20 bg-primary/10 p-3 space-y-3">
-            <span className="text-xs uppercase tracking-wider text-foreground/80">Корекција</span>
+            <span className="text-xs text-foreground/80">Корекција</span>
             <div className="flex flex-wrap gap-2">
               {q.reworkWoId ? (
                 <button onClick={() => go(`/proizvodstvo?open=${q.reworkWoId}`)} className="inline-flex items-center gap-1.5 rounded-md border border-emerald-300 bg-emerald-50 px-3 py-1.5 text-sm text-emerald-800 hover:bg-emerald-100">
@@ -103,7 +103,7 @@ export default function QualityIssueDetailDialog({ issue, onClose }: { issue: an
                 <Button size="sm" variant="outline" onClick={() => update.mutate({ id: q.id, cost: q.reworkCost })}><Wallet className="h-4 w-4 mr-1.5" />Трошок од доработката ({money(q.reworkCost)} ден)</Button>
               )}
               {canMail && (
-                <Button size="sm" variant="outline" onClick={() => setMailOpen(true)}><Mail className="h-4 w-4 mr-1.5" />{q.kind === "supplier" ? "Прати рекламација до добавувачот" : "Одговор до клиентот"}</Button>
+                <Button size="sm" variant="outline" className="h-auto min-h-8 max-w-full whitespace-normal" onClick={() => setMailOpen(true)}><Mail className="h-4 w-4 mr-1.5" />{q.kind === "supplier" ? "Прати рекламација до добавувачот" : "Одговор до клиентот"}</Button>
               )}
               <Button size="sm" variant="outline" onClick={() => printQualityIssue(q, settings)}><Printer className="h-4 w-4 mr-1.5" />Печати</Button>
             </div>

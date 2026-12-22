@@ -53,14 +53,14 @@ export default function PeriodEndTab() {
             <div className="rounded-lg border p-3 space-y-1">
               <Label className="text-xs">Недовршено производство (ден)</Label>
               <Input type="number" value={wip} onChange={(e) => setWip(e.target.value)} />
-              <p className="text-[11px] text-gray-500">Предлог {den(calc.wip)} — издаден материјал + завршени операции на отворените налози ({calc.wipRows.length})</p>
-              {calc.wipRows.slice(0, 6).map(r => <p key={r.id} className="text-[11px] text-gray-600">{r.number}: мат. {den(r.material)} + опер. {den(r.operations)}</p>)}
+              <p className="text-xs text-gray-500">Предлог {den(calc.wip)} — издаден материјал + завршени операции на отворените налози ({calc.wipRows.length})</p>
+              {calc.wipRows.slice(0, 6).map(r => <p key={r.id} className="text-xs text-gray-600">{r.number}: мат. {den(r.material)} + опер. {den(r.operations)}</p>)}
             </div>
             <div className="rounded-lg border p-3 space-y-1">
               <Label className="text-xs">Готови производи (ден)</Label>
               <Input type="number" value={fg} onChange={(e) => setFg(e.target.value)} />
-              <p className="text-[11px] text-gray-500">Предлог {den(calc.fg)} — готови производи на залиха по цена на чинење ({calc.fgRows.length})</p>
-              {calc.fgRows.slice(0, 6).map(r => <p key={r.productId} className="text-[11px] text-gray-600">{r.name}: {r.quantity} × = {den(r.value)}</p>)}
+              <p className="text-xs text-gray-500">Предлог {den(calc.fg)} — готови производи на залиха по цена на чинење ({calc.fgRows.length})</p>
+              {calc.fgRows.slice(0, 6).map(r => <p key={r.productId} className="text-xs text-gray-600">{r.name}: {r.quantity} × = {den(r.value)}</p>)}
             </div>
           </div>
         )}

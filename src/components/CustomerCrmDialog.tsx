@@ -91,10 +91,10 @@ function Terms({ customerId }: { customerId: number }) {
   const over = data.creditLimit !== null && data.openBalance > data.creditLimit;
   return (
     <div className="space-y-4 text-sm">
-      <div className="grid grid-cols-3 gap-3">
-        <div className="rounded-lg border p-2"><p className="text-[11px] text-gray-500">Отворено сега</p><p className={`font-semibold ${over ? "text-red-600" : ""}`}>{fmt(data.openBalance)} ден</p></div>
-        <div className="rounded-lg border p-2"><p className="text-[11px] text-gray-500">Просечно доцнење (12 мес.)</p><p className="font-semibold">{data.avgDaysLate === null ? "—" : `${data.avgDaysLate} дена`}<span className="text-xs text-gray-400"> · {data.paidInvoices} фактури</span></p></div>
-        <div className="rounded-lg border p-2"><p className="text-[11px] text-gray-500">Кредитен лимит</p><p className="font-semibold">{data.creditLimit === null ? "без лимит" : `${fmt(data.creditLimit)} ден`}</p></div>
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+        <div className="rounded-lg border p-2"><p className="text-xs text-gray-500">Отворено сега</p><p className={`font-semibold ${over ? "text-red-600" : ""}`}>{fmt(data.openBalance)} ден</p></div>
+        <div className="rounded-lg border p-2"><p className="text-xs text-gray-500">Просечно доцнење (12 мес.)</p><p className="font-semibold">{data.avgDaysLate === null ? "—" : `${data.avgDaysLate} дена`}<span className="text-xs text-gray-400"> · {data.paidInvoices} фактури</span></p></div>
+        <div className="rounded-lg border p-2"><p className="text-xs text-gray-500">Кредитен лимит</p><p className="font-semibold">{data.creditLimit === null ? "без лимит" : `${fmt(data.creditLimit)} ден`}</p></div>
       </div>
       {over && <p className="text-xs text-red-700 flex items-center gap-1"><AlertTriangle className="h-3.5 w-3.5" />Клиентот е над кредитниот лимит — при нова понуда/фактура се прикажува предупредување.</p>}
       <div className="flex flex-wrap items-end gap-2">
@@ -146,7 +146,7 @@ function Activities({ customerId }: { customerId: number }) {
         <div key={x.id} className="flex items-start gap-2 border-t pt-1.5">
           <I className="h-4 w-4 text-gray-400 mt-0.5" />
           <div className="flex-1"><p className={x.kind === "task" && x.doneAt ? "line-through text-gray-400" : ""}>{x.subject}</p>{x.notes && <p className="text-xs text-gray-500">{x.notes}</p>}
-            <p className="text-[11px] text-gray-400">{formatDateTime(x.createdAt)}{x.createdBy ? ` · ${x.createdBy}` : ""}{x.opportunity ? ` · ${x.opportunity}` : ""}</p></div>
+            <p className="text-xs text-gray-400">{formatDateTime(x.createdAt)}{x.createdBy ? ` · ${x.createdBy}` : ""}{x.opportunity ? ` · ${x.opportunity}` : ""}</p></div>
           {x.kind === "task" && <label className="text-xs flex items-center gap-1"><input type="checkbox" checked={!!x.doneAt} onChange={(e) => done.mutate({ id: x.id, done: e.target.checked })} />{x.dueDate ? `до ${fmtD(x.dueDate)}` : "готово"}</label>}
         </div>
       ); })}
@@ -172,7 +172,7 @@ function PortalLinks({ customerId }: { customerId: number }) {
         </div>
       )}
       {(data ?? []).map((l) => (
-        <div key={l.id} className={`flex items-center gap-3 border-t pt-1.5 text-xs ${l.revokedAt ? "opacity-50" : ""}`}>
+        <div key={l.id} className={`flex items-center gap-3 border-t pt-1.5 text-xs ${l.revokedAt ? "is-off" : ""}`}>
           <span className="flex-1">создаден {formatDateTime(l.createdAt)}{l.createdBy ? ` · ${l.createdBy}` : ""} · {l.revokedAt ? "поништен" : l.lastUsedAt ? `последно отворен ${formatDateTime(l.lastUsedAt)}` : "уште не е отворен"}</span>
           {!l.revokedAt && <Button size="sm" variant="ghost" className="h-7 text-red-600" onClick={() => { if (confirm("Да се поништи линкот? Клиентот повеќе нема да може да го отвори.")) revoke.mutate({ id: l.id }); }}>Поништи</Button>}
         </div>

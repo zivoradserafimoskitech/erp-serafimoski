@@ -49,13 +49,13 @@ export default function AbsencesTab() {
           <p className="font-semibold">Годишен одмор {year}</p>
           <Input type="number" className="h-8 w-24" value={year} onChange={(e) => setYear(parseInt(e.target.value) || new Date().getFullYear())} />
         </div>
-        <table className="w-full text-sm">
+        <div className="overflow-x-auto"><table className="w-full text-sm [&_td+td]:pl-3 [&_th+th]:pl-3">
           <thead><tr className="text-xs text-gray-500 border-b"><th className="text-left font-medium py-1.5">Вработен</th><th className="text-right font-medium">Право</th><th className="text-right font-medium">Искористено</th><th className="text-right font-medium">Преостанато</th><th className="text-right font-medium">Боледување</th><th className="text-right font-medium">Неплатено</th></tr></thead>
           <tbody>{(data?.balance ?? []).map((b) => (
             <tr key={b.employeeId} className="border-b border-gray-100"><td className="py-1.5 font-medium">{b.name}</td><td className="text-right">{b.entitled}</td><td className="text-right">{b.annualUsed}</td>
               <td className={`text-right font-semibold ${b.annualLeft < 0 ? "text-red-600" : ""}`}>{b.annualLeft}</td><td className="text-right">{b.sick || "—"}</td><td className="text-right">{b.unpaid || "—"}</td></tr>
           ))}</tbody>
-        </table>
+        </table></div>
       </CardContent></Card>
 
       {!!data?.absences.length && (

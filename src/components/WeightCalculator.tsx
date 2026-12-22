@@ -146,7 +146,7 @@ export function WeightCalculator({
       </Button>
 
       <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent className="max-w-md">
+        <DialogContent className="sm:max-w-md">
           <DialogHeader><DialogTitle>Пресметка на тежина</DialogTitle></DialogHeader>
           <div className="space-y-4">
             <div className="grid grid-cols-2 gap-3">
@@ -172,7 +172,7 @@ export function WeightCalculator({
               </div>
             </div>
 
-            <div className="grid grid-cols-3 gap-3">
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
               {shape.fields.map((f) => (
                 <div key={f.key} className="space-y-1.5">
                   <Label className="text-xs">{f.label}</Label>
@@ -188,14 +188,14 @@ export function WeightCalculator({
                   <div className="text-2xl font-bold text-primary">
                     {result.kg.toFixed(3)} <span className="text-sm font-semibold text-primary">{result.unitLabel}</span>
                   </div>
-                  <div className="text-[11px] text-gray-500 mt-1">{shape.label} · {result.desc}</div>
+                  <div className="text-xs text-gray-500 mt-1">{shape.label} · {result.desc}</div>
                 </>
               ) : (
                 <div className="text-sm text-gray-400">Внеси ги димензиите</div>
               )}
             </div>
 
-            <p className="text-[11px] text-gray-400 leading-relaxed">
+            <p className="text-xs text-gray-400 leading-relaxed">
               Пресметката е теоретска (без радиуси на аглите кај кутиите и без толеранции).
               Разликата од каталошката тежина е обично под 2%.
             </p>

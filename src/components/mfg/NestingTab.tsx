@@ -5,9 +5,10 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Card, CardContent } from "@/components/ui/card";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { PlainTable } from "@/components/ui/plain-table";
 import { toast } from "sonner";
 import { saveBlob } from "@/lib/xlsx";
-import { formatDateTime } from "@/lib/utils";
+import { formatDateTime, todayIso } from "@/lib/utils";
 import { Download, Upload, Layers, FileArchive } from "lucide-react";
 
 type SheetRow = { materialId: string; sheets: string; thicknessMm: string; widthMm: string; lengthMm: string; utilization: string; remW: string; remL: string; remQ: string };
@@ -42,7 +43,7 @@ export default function NestingTab() {
     if (!parts?.parts.length) return;
     const head = ["Дел", "Количина", "Материјал", "Дебелина mm", "Ширина mm", "Висина mm", "Цртеж", "Налог"];
     const body = parts.parts.map((p) => [p.part, p.quantity, p.material, p.thickness, p.widthMm ?? "", p.heightMm ?? "", p.drawing ?? "", p.workOrder]);
-    saveBlob(new Blob(["﻿" + [head, ...body].map((r) => r.map(csvCell).join(";")).join("\r\n")], { type: "text/csv;charset=utf-8" }), `nesting-delovi-${new Date().toISOString().slice(0, 10)}.csv`);
+    saveBlob(new Blob(["﻿" + [head, ...body].map((r) => r.map(csvCell).join(";")).join("\r\n")], { type: "text/csv;charset=utf-8" }), `nesting-delovi-${todayIso()}.csv`);
     const r = await log.mutateAsync({ workOrderIds: sel, parts: parts.parts });
     setJobId(r.id);
   };
@@ -55,7 +56,7 @@ export default function NestingTab() {
       const d = await utils.quotation.drawingGet.fetch({ id: p.drawingId });
       if (d) zip.file(`${p.workOrder.replace(/[^\wа-шА-Ш-]+/g, "_")}_${p.quantity}x_${d.fileName}`, d.dxf);
     }
-    saveBlob(await zip.generateAsync({ type: "blob", compression: "DEFLATE" }), `nesting-crtezi-${new Date().toISOString().slice(0, 10)}.zip`);
+    saveBlob(await zip.generateAsync({ type: "blob", compression: "DEFLATE" }), `nesting-crtezi-${todayIso()}.zip`);
   };
   /** Увоз на резултат од CSV: материјал(шифра);табли;дебелина;ширина;должина;искористеност;остаток_ширина;остаток_должина;остаток_број */
   const importCsv = async (f: File) => {
@@ -81,20 +82,20 @@ export default function NestingTab() {
         <div className="flex flex-wrap gap-1.5">
           {open.map((w: any) => (
             <button key={w.id} type="button" onClick={() => setSel(sel.includes(w.id) ? sel.filter((x) => x !== w.id) : [...sel, w.id])}
-              className={`rounded-full border px-2.5 py-1 text-xs ${sel.includes(w.id) ? "bg-warning/15 border-primary/50" : "bg-white hover:border-primary/40"}`}>{w.woNumber}</button>
+              className={`rounded-full border px-2.5 py-1 text-xs ${sel.includes(w.id) ? "bg-primary border-primary text-white" : "bg-white hover:border-primary/40"}`}>{w.woNumber}</button>
           ))}
           {!open.length && <span className="text-sm text-gray-400">Нема отворени налози</span>}
         </div>
         {parts && (
           parts.parts.length ? (
             <>
-              <table className="w-full text-sm">
+              <PlainTable>
                 <thead><tr className="text-xs text-gray-500 border-b"><th className="text-left font-medium py-1.5">Дел</th><th className="text-right font-medium">Кол.</th><th className="text-left font-medium pl-3">Материјал</th><th className="text-right font-medium">mm</th><th className="text-right font-medium">Габарит</th><th className="text-left font-medium pl-3">Налог</th></tr></thead>
                 <tbody>{parts.parts.map((p, i) => (
                   <tr key={i} className="border-b border-gray-100"><td className="py-1.5">{p.part}</td><td className="text-right">{p.quantity}</td><td className="pl-3">{p.material || "—"}</td><td className="text-right">{p.thickness}</td>
                     <td className="text-right text-xs text-gray-500">{p.widthMm ? `${p.widthMm}×${p.heightMm}` : "—"}</td><td className="pl-3 font-mono text-xs">{p.workOrder}</td></tr>
                 ))}</tbody>
-              </table>
+              </PlainTable>
               <div className="flex gap-2">
                 <Button size="sm" variant="outline" onClick={exportCsv}><Download className="h-3.5 w-3.5 mr-1.5" />Список (CSV)</Button>
                 <Button size="sm" variant="outline" onClick={exportZip}><FileArchive className="h-3.5 w-3.5 mr-1.5" />DXF цртежи (ZIP)</Button>
@@ -115,8 +116,8 @@ export default function NestingTab() {
           <input ref={fileRef} type="file" accept=".csv,.txt" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; if (f) void importCsv(f); e.target.value = ""; }} />
           <Button size="sm" variant="outline" className="h-9" onClick={() => fileRef.current?.click()}>Вчитај CSV</Button>
         </div>
-        <div className="space-y-1.5">
-          <div className="grid grid-cols-[1fr_4rem_4.5rem_5rem_5rem_4.5rem_5rem_5rem_3.5rem] gap-1.5 text-[11px] text-gray-500"><span>Материјал (лим)</span><span>Табли</span><span>Деб. mm</span><span>Шир. mm</span><span>Долж. mm</span><span>Искор. %</span><span>Ост. шир.</span><span>Ост. долж.</span><span>Бр.</span></div>
+        <div className="overflow-x-auto"><div className="min-w-[48rem] space-y-1.5">
+          <div className="grid grid-cols-[1fr_4rem_4.5rem_5rem_5rem_4.5rem_5rem_5rem_3.5rem] gap-1.5 text-xs text-gray-500"><span>Материјал (лим)</span><span>Табли</span><span>Деб. mm</span><span>Шир. mm</span><span>Долж. mm</span><span>Искор. %</span><span>Ост. шир.</span><span>Ост. долж.</span><span>Бр.</span></div>
           {rows.map((r, i) => {
             const u = (p: Partial<SheetRow>) => setRows(rows.map((x, j) => (j === i ? { ...x, ...p } : x)));
             return (
@@ -127,8 +128,8 @@ export default function NestingTab() {
               </div>
             );
           })}
-        </div>
-        <div className="flex justify-between">
+        </div></div>
+        <div className="flex flex-wrap justify-between gap-2">
           <Button size="sm" variant="ghost" onClick={() => setRows([...rows, { ...EMPTY }])}>+ табла</Button>
           <Button size="sm" disabled={!valid || imp.isPending}
             onClick={() => imp.mutate({ jobId: jobId ?? undefined, workOrderId: Number(woId), sheets: rows.map((r) => ({

@@ -8,7 +8,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import SearchPick from "@/components/SearchPick";
 import PageHeader from "@/components/layout/PageHeader";
 import { toast } from "sonner";
-import { Tags, Trash2 } from "lucide-react";
+import { Trash2 } from "lucide-react";
 
 const fmt = (n: number) => n.toLocaleString("mk-MK", { maximumFractionDigits: 2 });
 
@@ -41,7 +41,7 @@ export default function PriceLists() {
 
   return (
     <div className="space-y-6">
-      <PageHeader title="Ценовници" description="Општ попуст, кредитен лимит и посебни цени по клиент (ист извор како CRM дијалогот)." icon={<Tags className="h-6 w-6 text-amber-600" />} />
+      <PageHeader title="Ценовници" description="Општ попуст, кредитен лимит и посебни цени по клиент (ист извор како CRM дијалогот)." />
       <Card><CardContent className="p-4 space-y-4">
         <div className="max-w-md space-y-1"><Label className="text-xs">Клиент</Label><SearchPick items={custItems} value={customerId} onChange={(v) => setCustomerId(v)} placeholder="Избери клиент" /></div>
         {!customerId ? <p className="text-sm text-gray-400">Избери клиент за да ги видиш условите и цените.</p> : (
@@ -68,7 +68,7 @@ export default function PriceLists() {
               <div className="space-y-1">
                 {(terms?.prices ?? []).map((x) => (
                   <div key={x.id} className="flex items-center gap-2 text-sm border-b py-1.5">
-                    <span className="text-xs text-gray-400 w-16">{x.itemType}</span>
+                    <span className="text-xs text-gray-400 w-16">{({ product: "Производ", service: "Услуга", material: "Материјал" } as Record<string, string>)[x.itemType] ?? x.itemType}</span>
                     <span className="flex-1">{x.item}</span>
                     <span className="w-32 text-right">{x.price !== null ? `${fmt(x.price)} ден` : `−${x.discountPct}%`}</span>
                     <Button size="sm" variant="ghost" className="text-red-500 h-7 w-7 p-0" onClick={() => delPrice.mutate({ id: x.id })}><Trash2 className="h-3.5 w-3.5" /></Button>

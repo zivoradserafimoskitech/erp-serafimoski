@@ -39,21 +39,21 @@ export default function Vat04Card({ from, to }: { from: string; to: string }) {
     <Card><CardContent className="p-0">
       <div className="flex flex-wrap items-center justify-between gap-2 border-b px-4 py-3">
         <p className="font-semibold flex items-center gap-2"><ClipboardList className="h-4 w-4 text-primary" />ДДВ-04 по полиња</p>
-        <div className="flex gap-1.5">
+        <div className="flex flex-wrap gap-1.5">
           {edit ? <Button size="sm" disabled={save.isPending} onClick={() => save.mutate({ kind: "vat04", codes })}>Зачувај броеви</Button> : null}
           <Button size="sm" variant="outline" onClick={() => setEdit(!edit)}><Hash className="h-3.5 w-3.5 mr-1.5" />{edit ? "Откажи" : "Броеви на полиња"}</Button>
           <Button size="sm" variant="outline" onClick={xlsx}><Download className="h-3.5 w-3.5 mr-1.5" />Excel</Button>
           <Button size="sm" variant="outline" onClick={pdf}><FileText className="h-3.5 w-3.5 mr-1.5" />PDF</Button>
         </div>
       </div>
-      <table className="w-full text-sm">
+      <div className="overflow-x-auto"><table className="w-full text-sm">
         <thead><tr className="text-xs text-gray-500 border-b">
           <th className="text-left font-medium px-3 py-2 w-20">Поле</th><th className="text-left font-medium px-3 py-2">Опис</th>
           <th className="text-right font-medium px-3 py-2 w-36">Основица</th><th className="text-right font-medium px-3 py-2 w-36">ДДВ</th>
         </tr></thead>
         <tbody>
           {lines.map((l) => {
-            const head = l.side !== lastSide ? (lastSide = l.side, <tr key={l.side + "_h"} className="bg-gray-50"><td colSpan={4} className="px-3 py-1 text-[11px] uppercase tracking-wider text-gray-500 font-semibold">{SIDE[l.side]}</td></tr>) : null;
+            const head = l.side !== lastSide ? (lastSide = l.side, <tr key={l.side + "_h"} className="bg-gray-50"><td colSpan={4} className="px-3 py-1 text-xs text-gray-500 font-semibold">{SIDE[l.side]}</td></tr>) : null;
             const empty = l.side !== "total" && !l.count;
             return [head, (
               <tr key={l.key} className={`${l.key === "t_pay" ? "bg-primary/10 font-bold" : l.side === "total" ? "font-semibold" : ""} ${empty ? "text-gray-400" : ""} border-b border-gray-100`}>
@@ -65,7 +65,7 @@ export default function Vat04Card({ from, to }: { from: string; to: string }) {
             )];
           })}
         </tbody>
-      </table>
+      </table></div>
       <p className="px-4 py-2 text-xs text-gray-500">Износите се префрлаат во соодветните полиња на ДДВ-04 во е-даноци. Првиот пат внеси ги броевите на полињата („Броеви на полиња“) според образецот — се памтат. Книжните одобрувања ја намалуваат основицата во својата стапка.</p>
     </CardContent></Card>
   );

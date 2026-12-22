@@ -3,6 +3,7 @@ import { RfqTab, PricesTab, MatchTab, ApprovalsBar } from "@/components/purch/Pu
 import { useSearchParams } from "react-router";
 import { formatDate } from "@/lib/utils";
 import { trpc } from "@/providers/trpc";
+import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card, CardContent } from "@/components/ui/card";
@@ -42,17 +43,20 @@ import {
   Trash2,
   Eye,
   AlertTriangle, Pencil } from "lucide-react";
+import { PageTitle } from "@/components/layout/PageHeader";
 
 const poStatusConfig: Record<string, { label: string; className: string }> = {
   draft: { label: "Нацрт", className: "bg-gray-100 text-gray-700" },
   sent: { label: "Испратена", className: "bg-blue-100 text-blue-700" },
   confirmed: { label: "Потврдена", className: "bg-emerald-100 text-emerald-700" },
+  partial: { label: "Делумно примена", className: "bg-amber-100 text-amber-700" },
   received: { label: "Примена", className: "bg-teal-100 text-teal-700" },
   cancelled: { label: "Откажана", className: "bg-red-100 text-red-700" },
 };
 
 export default function Procurement() {
   const utils = trpc.useUtils();
+  const [tab, setTab] = useState("suppliers");
   const [search, setSearch] = useState("");
   const [params, setParams] = useSearchParams();
   useEffect(() => {
@@ -88,8 +92,9 @@ export default function Procurement() {
     },
   });
 
+  // добавувач со документи се деактивира наместо да се избрише (историјата останува)
   const supDelete = trpc.procurement.supplierDelete.useMutation({
-    onSuccess: () => utils.procurement.supplierList.invalidate(),
+    onSuccess: (r: any) => { utils.procurement.supplierList.invalidate(); if (r?.deactivated) toast.info(r.message); else toast.success("Добавувачот е избришан"); },
   });
 
   const poUpdate = trpc.procurement.poUpdate.useMutation({
@@ -128,11 +133,8 @@ export default function Procurement() {
   return (
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-        <div>
-          <h2 className="text-2xl font-bold text-gray-800">Набавка</h2>
-          <p className="text-gray-500 mt-1">Добавувачи и набавни нарачки</p>
-        </div>
-        <div className="flex gap-2">
+        <PageTitle title="Набавка" description="Добавувачи и набавни нарачки" />
+        <div className="flex flex-wrap gap-2">
           <Dialog open={supplierDialog} onOpenChange={(o) => { setSupplierDialog(o); if (!o && editingSup) { setEditingSup(null); setSupForm({ name: "", edb: "", bankAccount: "", leadTimeDays: "", contactPerson: "", email: "", phone: "", address: "", city: "", country: "Македонија", materials: "" }); } }}>
             <DialogTrigger asChild>
               <Button variant="outline">
@@ -140,7 +142,7 @@ export default function Procurement() {
                 Нов добавувач
               </Button>
             </DialogTrigger>
-            <DialogContent className="max-w-lg max-h-[90vh] overflow-y-auto">
+            <DialogContent className="sm:max-w-lg max-h-[90vh] overflow-y-auto">
               <DialogHeader>
                 <DialogTitle>{editingSup ? "Измени добавувач" : "Нов добавувач"}</DialogTitle>
               </DialogHeader>
@@ -174,7 +176,7 @@ export default function Procurement() {
                   </div>
                 </div>
                 <div className="space-y-2">
-                  <Label>Email</Label>
+                  <Label>Е-пошта</Label>
                   <Input type="email" value={supForm.email} onChange={(e) => setSupForm({ ...supForm, email: e.target.value })} />
                 </div>
                 <div className="space-y-2">
@@ -210,13 +212,7 @@ export default function Procurement() {
         </div>
       </div>
 
-      {/* Search */}
-      <div className="relative">
-        <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-gray-400" />
-        <Input placeholder="Пребарувај добавувачи и нарачки..." value={search} onChange={(e) => setSearch(e.target.value)} className="pl-9" />
-      </div>
-
-      <Tabs defaultValue="suppliers" className="space-y-4">
+      <Tabs value={tab} onValueChange={setTab}>
         <TabsList>
           <TabsTrigger value="suppliers">
             <Truck className="h-4 w-4 mr-1" />
@@ -234,6 +230,12 @@ export default function Procurement() {
           <TabsTrigger value="prices">Ценовници</TabsTrigger>
           <TabsTrigger value="match">Нарачка–приемница–фактура</TabsTrigger>
         </TabsList>
+        {(tab === "suppliers" || tab === "orders") && (
+          <div className="relative">
+            <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-gray-400" />
+            <Input placeholder={tab === "suppliers" ? "Пребарувај добавувачи..." : "Пребарувај нарачки..."} value={search} onChange={(e) => setSearch(e.target.value)} className="pl-9" />
+          </div>
+        )}
         <TabsContent value="rfq"><RfqTab /></TabsContent>
         <TabsContent value="prices"><PricesTab /></TabsContent>
         <TabsContent value="match"><MatchTab /></TabsContent>
@@ -313,8 +315,10 @@ export default function Procurement() {
                                 <Badge className={st.className + " text-xs"}>{st.label}</Badge>
                               </SelectTrigger>
                               <SelectContent>
-                                {Object.entries(poStatusConfig).map(([k, v]) => (
-                                  <SelectItem key={k} value={k}>{v.label}</SelectItem>
+                                {/* „Делумно/Примена“ ги поставува приемницата; по примена роба останува само затворање („Примена“) */}
+                                {Object.entries(poStatusConfig).filter(([k]) => k === po.status
+                                  || (["partial", "received"].includes(po.status) ? k === "received" : !["partial", "received"].includes(k))).map(([k, v]) => (
+                                  <SelectItem key={k} value={k}>{k === "received" && po.status === "partial" ? "Затвори — остатокот нема да дојде" : v.label}</SelectItem>
                                 ))}
                               </SelectContent>
                             </Select>

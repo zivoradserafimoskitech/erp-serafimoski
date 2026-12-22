@@ -59,14 +59,14 @@ function RfqCreate({ onClose }: { onClose: (id?: number) => void }) {
     <Dialog open onOpenChange={(o) => !o && onClose()}>
       <DialogContent className="sm:max-w-3xl max-h-[92vh] overflow-y-auto">
         <DialogTitle>Ново барање за понуда</DialogTitle>
-        <div className="grid grid-cols-[1fr_11rem] gap-2 text-sm">
+        <div className="grid grid-cols-1 sm:grid-cols-[1fr_11rem] gap-2 text-sm">
           <div className="space-y-1"><Label className="text-xs">Наслов *</Label><Input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="на пр. Лимови за нарачка НАР-012" /></div>
           <div className="space-y-1"><Label className="text-xs">Потребно до</Label><DateInput value={neededBy} onChange={(e) => setNeededBy(e.target.value)} /></div>
         </div>
         <div className="space-y-1.5 text-sm">
           <p className="text-xs font-semibold text-gray-500">Ставки</p>
           {items.map((it, i) => (
-            <div key={i} className="grid grid-cols-[1fr_1fr_6rem_4rem_1.5rem] gap-1.5">
+            <div key={i} className="grid grid-cols-[1fr_4rem_1.5rem] sm:grid-cols-[1fr_1fr_6rem_4rem_1.5rem] gap-1.5 [&>*:nth-child(-n+2)]:col-span-3 sm:[&>*:nth-child(-n+2)]:col-span-1">
               <SearchPick items={matItems} value={it.materialId} onChange={(v) => { const m = (mats ?? []).find((x: any) => x.id === v); setItems(items.map((x, j) => j === i ? { ...x, materialId: v, description: x.description || (m?.name ?? ""), unit: m?.unit ?? x.unit } : x)); }} placeholder="Материјал" />
               <Input className="h-9" placeholder="Опис" value={it.description} onChange={(e) => setItems(items.map((x, j) => j === i ? { ...x, description: e.target.value } : x))} />
               <Input className="h-9" placeholder="Количина" value={it.quantity} onChange={(e) => setItems(items.map((x, j) => j === i ? { ...x, quantity: e.target.value } : x))} />
@@ -80,7 +80,7 @@ function RfqCreate({ onClose }: { onClose: (id?: number) => void }) {
           <p className="text-xs font-semibold text-gray-500">До кои добавувачи</p>
           <div className="flex flex-wrap gap-1.5">{(sups ?? []).map((s: any) => (
             <button key={s.id} type="button" onClick={() => setSelSup(selSup.includes(s.id) ? selSup.filter((x) => x !== s.id) : [...selSup, s.id])}
-              className={`rounded-full border px-2.5 py-1 text-xs ${selSup.includes(s.id) ? "bg-warning/15 border-primary/50" : "bg-white"}`}>{s.name}</button>
+              className={`rounded-full border px-2.5 py-1 text-xs ${selSup.includes(s.id) ? "bg-primary border-primary text-white" : "bg-white"}`}>{s.name}</button>
           ))}</div>
         </div>
         <Button disabled={!valid || create.isPending} onClick={() => create.mutate({ title, neededBy: neededBy || null,
@@ -125,7 +125,7 @@ function RfqDetail({ id, onClose }: { id: number; onClose: () => void }) {
                   })}
                 </tr>
               ))}
-              <tr className="font-semibold"><td className="py-2">Вкупно</td><td />{data.offers.map((o) => <td key={o.id} className="text-right px-2">{fmt(o.total)}{o.deliveryDays !== null ? <div className="text-[11px] font-normal text-gray-500">рок {o.deliveryDays} д.</div> : null}</td>)}</tr>
+              <tr className="font-semibold"><td className="py-2">Вкупно</td><td />{data.offers.map((o) => <td key={o.id} className="text-right px-2">{fmt(o.total)}{o.deliveryDays !== null ? <div className="text-xs font-normal text-gray-500">рок {o.deliveryDays} д.</div> : null}</td>)}</tr>
               <tr><td colSpan={2} className="text-xs text-gray-500">Рок (денови)</td>{data.offers.map((o) => <td key={o.id} className="px-2"><Input className="h-7 w-20 ml-auto text-right text-xs" value={days[o.id] ?? (o.deliveryDays ?? "")} onChange={(e) => setDays({ ...days, [o.id]: e.target.value })} /></td>)}</tr>
               <tr><td colSpan={2} />{data.offers.map((o) => (
                 <td key={o.id} className="px-2 py-2 text-right space-y-1">
@@ -239,7 +239,7 @@ export function ApprovalsBar() {
       {(data?.list ?? []).map((p) => (
         <div key={p.id} className="flex items-center gap-3 border-t pt-1.5">
           <span className="font-mono text-xs w-28">{p.number}</span><span className="flex-1">{p.supplier}</span><span className="tabular-nums">{fmt(p.total)} ден</span>
-          {isAdmin ? <Button size="sm" className="h-7 bg-emerald-600 hover:bg-emerald-700" onClick={() => approve.mutate({ poId: p.id, approve: true })}>Одобри</Button> : <span className="text-xs text-primary">чека одобрување</span>}
+          {isAdmin ? <Button size="sm" className="h-7 bg-emerald-600 hover:bg-emerald-700" onClick={() => approve.mutate({ poId: p.id, approve: true })}>Одобри</Button> : <span className="text-xs text-amber-700">чека одобрување</span>}
         </div>
       ))}
     </div>

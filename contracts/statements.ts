@@ -109,7 +109,9 @@ export function buildIncomeStatement(movements: AccountBalance[]) {
 
 // ───────────── ДДВ-04 ─────────────
 
-export type VatRow = { vatRate: number; baseMkd: number; vatMkd: number; foreign: boolean; reverseCharge?: boolean };
+export type VatRow = { vatRate: number; baseMkd: number; vatMkd: number; foreign: boolean; reverseCharge?: boolean;
+  /** основ за 0% на излезна фактура: export | exempt | reverse_charge (празно → по земјата/валутата) */
+  exemptReason?: string | null };
 export type Vat04Line = { key: string; label: string; side: "out" | "in" | "total"; base: number | null; vat: number | null; count: number };
 
 export const VAT04_LINES: { key: string; label: string; side: "out" | "in" | "total"; hasBase: boolean; hasVat: boolean }[] = [
@@ -118,6 +120,7 @@ export const VAT04_LINES: { key: string; label: string; side: "out" | "in" | "to
   { key: "o5", label: "Промет по повластена стапка 5%", side: "out", hasBase: true, hasVat: true },
   { key: "o_export", label: "Извоз и промет кон странство (0%, со ЕЦД)", side: "out", hasBase: true, hasVat: false },
   { key: "o_exempt", label: "Промет во земјата ослободен од ДДВ (0%)", side: "out", hasBase: true, hasVat: false },
+  { key: "o_transfer", label: "Промет каде ДДВ го пресметува примателот (пренесена даночна обврска)", side: "out", hasBase: true, hasVat: false },
   { key: "o_rc", label: "Услуги примени од странство — ДДВ го пресметуваме ние (обратно оданочување)", side: "out", hasBase: true, hasVat: true },
   { key: "i18", label: "Влезен промет по 18% — претходен данок", side: "in", hasBase: true, hasVat: true },
   { key: "i10", label: "Влезен промет по 10% — претходен данок", side: "in", hasBase: true, hasVat: true },
@@ -132,7 +135,8 @@ export const VAT04_LINES: { key: string; label: string; side: "out" | "in" | "to
 function outKey(r: VatRow): string {
   if (r.reverseCharge) return "o_rc";
   const rate = Math.round(r.vatRate);
-  if (rate === 0) return r.foreign ? "o_export" : "o_exempt";
+  if (rate === 0) return r.exemptReason === "export" ? "o_export" : r.exemptReason === "exempt" ? "o_exempt" : r.exemptReason === "reverse_charge" ? "o_transfer"
+    : r.foreign ? "o_export" : "o_exempt";
   return rate === 5 ? "o5" : rate === 10 ? "o10" : "o18";
 }
 function inKey(r: VatRow): string {

@@ -1,5 +1,9 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { login, remember } from "@/lib/auth";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import SteelFlange from "@/components/SteelFlange";
 
 type AuthCheck = {
   ok: boolean;
@@ -34,6 +38,20 @@ async function createFirstAdmin(name: string, passcode: string): Promise<{ ok: b
   } catch {
     return { ok: false, message: "Серверот не е достапен" };
   }
+}
+
+/** Заедничка рамка за најава и прво подесување: слика лево (на телефон горе), формулар десно. */
+function GateScreen({ children }: { children: ReactNode }) {
+  return (
+    <div className="flex min-h-screen flex-col bg-background supports-[height:100dvh]:min-h-dvh lg:flex-row">
+      <div className="relative isolate h-60 shrink-0 overflow-hidden bg-sidebar sm:h-72 lg:h-auto lg:w-[56%]">
+        <SteelFlange className="absolute left-[34%] top-[5.5rem] -z-10 w-[34rem] sm:w-[44rem] lg:left-[12%] lg:top-[24%] lg:w-[118%]" />
+        <img src="/logo.png?v=3" alt="Serafimoski Tech" className="m-6 h-9 w-auto lg:m-10 lg:h-12" onError={(e) => ((e.target as HTMLImageElement).style.display = "none")} />
+      </div>
+      <div className="temper h-1 shrink-0 lg:h-auto lg:w-1 lg:[background-image:linear-gradient(180deg,#ecc26a,#cd8a34_18%,#9c4d3a_35%,#71365f_51%,#4b4b98_68%,#3d71b8_84%,#8fbce8)]" />
+      <div className="flex flex-1 items-start justify-center px-6 py-10 lg:items-center">{children}</div>
+    </div>
+  );
 }
 
 /**
@@ -86,9 +104,9 @@ export function PasswordGate({ children }: { children: React.ReactNode }) {
 
   if (state === "setup") {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-sidebar px-4">
+      <GateScreen>
         <form
-          className="bg-white rounded-xl shadow-xl p-8 w-full max-w-md space-y-4"
+          className="w-full max-w-sm space-y-4"
           onSubmit={async (e) => {
             e.preventDefault();
             setErr("");
@@ -117,40 +135,39 @@ export function PasswordGate({ children }: { children: React.ReactNode }) {
             setPw(setupCode);
           }}
         >
-          <div className="text-center space-y-1">
-            <img src="/logo.png" alt="" className="h-12 mx-auto mb-2" onError={(e) => ((e.target as HTMLImageElement).style.display = "none")} />
-            <h1 className="text-lg font-bold text-slate-800">Првично подесување</h1>
-            <p className="text-xs text-slate-500 text-left leading-relaxed">
-              Системот е затворен додека нема администратор. Создај прв администраторски профил,
-              или постави <code className="bg-slate-100 px-1 rounded">APP_PASSWORD</code> во
+          <div>
+            <h1 className="font-display text-[30px] font-semibold leading-tight">Прво подесување</h1>
+            <p className="mt-1.5 text-sm leading-relaxed text-muted-foreground">
+              Системот е затворен додека нема администратор. Создај го првиот администраторски профил,
+              или постави <code className="rounded bg-muted px-1 font-mono text-[13px]">APP_PASSWORD</code> во
               опкружувањето на серверот и рестартирај.
             </p>
           </div>
-          <div className="space-y-1">
-            <label className="text-xs font-medium text-slate-600">Име</label>
-            <input className="w-full border rounded-lg px-3 py-2 text-sm" value={setupName} onChange={(e) => setSetupName(e.target.value)} required />
+          <div className="space-y-1.5">
+            <Label htmlFor="setup-name">Име</Label>
+            <Input id="setup-name" className="h-11" autoComplete="name" value={setupName} onChange={(e) => setSetupName(e.target.value)} required />
           </div>
-          <div className="space-y-1">
-            <label className="text-xs font-medium text-slate-600">Личен код</label>
-            <input type="password" className="w-full border rounded-lg px-3 py-2 text-sm" value={setupCode} onChange={(e) => setSetupCode(e.target.value)} required minLength={4} autoFocus />
+          <div className="space-y-1.5">
+            <Label htmlFor="setup-code">Личен код</Label>
+            <Input id="setup-code" type="password" className="h-11" autoComplete="new-password" value={setupCode} onChange={(e) => setSetupCode(e.target.value)} required minLength={4} autoFocus />
           </div>
-          <div className="space-y-1">
-            <label className="text-xs font-medium text-slate-600">Повтори код</label>
-            <input type="password" className="w-full border rounded-lg px-3 py-2 text-sm" value={setupCode2} onChange={(e) => setSetupCode2(e.target.value)} required minLength={4} />
+          <div className="space-y-1.5">
+            <Label htmlFor="setup-code2">Повтори го кодот</Label>
+            <Input id="setup-code2" type="password" className="h-11" autoComplete="new-password" value={setupCode2} onChange={(e) => setSetupCode2(e.target.value)} required minLength={4} />
           </div>
-          {err && <p className="text-xs text-red-500 text-center">{err}</p>}
-          <button type="submit" disabled={busy} className="w-full disabled:opacity-60 text-white rounded-lg py-2 text-sm font-medium">
+          {err && <p role="alert" className="text-sm text-red-600">{err}</p>}
+          <Button type="submit" size="lg" disabled={busy} className="h-11 w-full">
             {busy ? "Се создава..." : "Создај администратор"}
-          </button>
+          </Button>
         </form>
-      </div>
+      </GateScreen>
     );
   }
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-sidebar">
+    <GateScreen>
       <form
-        className="bg-white rounded-xl shadow-xl p-8 w-80 space-y-4"
+        className="w-full max-w-sm space-y-4"
         onSubmit={async (e) => {
           e.preventDefault();
           setErr("");
@@ -167,24 +184,17 @@ export function PasswordGate({ children }: { children: React.ReactNode }) {
           setErr(d?.message ?? "Погрешен код — провери со администраторот");
         }}
       >
-        <div className="text-center">
-          <img src="/logo.png" alt="" className="h-12 mx-auto mb-2" onError={(e) => ((e.target as HTMLImageElement).style.display = "none")} />
-          <h1 className="text-lg font-bold text-slate-800">Serafimoski Tech ERP</h1>
-          <p className="text-xs text-slate-500">Внеси го својот код за пристап</p>
+        <div>
+          <h1 className="font-display text-[30px] font-semibold leading-tight">Најава</h1>
+          <p className="mt-1.5 text-sm text-muted-foreground">Внеси го својот код за пристап до ERP.</p>
         </div>
-        <input
-          type="password"
-          value={pw}
-          onChange={(e) => setPw(e.target.value)}
-          className="w-full border rounded-lg px-3 py-2 text-sm"
-          placeholder="Личен код или лозинка"
-          autoFocus
-        />
-        {err && <p className="text-xs text-red-500 text-center">{err}</p>}
-        <button type="submit" className="w-full rounded-lg py-2 text-sm font-medium">
-          Влези
-        </button>
+        <div className="space-y-1.5">
+          <Label htmlFor="gate-code">Личен код или лозинка</Label>
+          <Input id="gate-code" type="password" className="h-11" autoComplete="current-password" value={pw} onChange={(e) => setPw(e.target.value)} autoFocus />
+        </div>
+        {err && <p role="alert" className="text-sm text-red-600">{err}</p>}
+        <Button type="submit" size="lg" className="h-11 w-full">Влези</Button>
       </form>
-    </div>
+    </GateScreen>
   );
 }

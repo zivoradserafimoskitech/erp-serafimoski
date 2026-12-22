@@ -42,11 +42,12 @@ import {
   Trash2,
   Eye,
   Pencil, Briefcase } from "lucide-react";
+import { PageTitle } from "@/components/layout/PageHeader";
 
 const orderStatusConfig: Record<string, { label: string; className: string }> = {
   pending: { label: "На чекање", className: "bg-gray-100 text-gray-700" },
   confirmed: { label: "Потврдена", className: "bg-blue-100 text-blue-700" },
-  in_production: { label: "Во производство", className: "bg-warning/15 text-primary" },
+  in_production: { label: "Во производство", className: "bg-amber-100 text-amber-700" },
   ready: { label: "Готова", className: "bg-emerald-100 text-emerald-700" },
   delivered: { label: "Испорачана", className: "bg-teal-100 text-teal-700" },
   cancelled: { label: "Откажана", className: "bg-red-100 text-red-700" },
@@ -134,8 +135,10 @@ export default function Customers() {
     setCustomerDialog(true);
   };
 
+  // клиент со документи се деактивира наместо да се избрише (историјата останува)
   const custDelete = trpc.customers.customerDelete.useMutation({
-    onSuccess: () => utils.customers.customerList.invalidate(),
+    onSuccess: (r: any) => { utils.customers.customerList.invalidate(); if (r?.deactivated) toast.info(r.message); else toast.success("Клиентот е избришан"); },
+    onError: (e) => toast.error(e.message),
   });
 
   const orderCreate = trpc.customers.orderCreate.useMutation({
@@ -151,20 +154,24 @@ export default function Customers() {
     onError: (e) => toast.error(e.message),
   });
 
-  const chainWO = trpc.production.orderFromChain.useMutation({ onSuccess: (d) => { toast.success(`Креиран работен налог ${d.woNumber}`); utils.customers.orderList.invalidate(); } });
+  const chainWO = trpc.production.orderFromChain.useMutation({ onSuccess: (d) => { toast.success(`Креиран работен налог ${d.woNumber}`); utils.customers.orderList.invalidate(); }, onError: (e) => toast.error(e.message) });
   const orderUpdate = trpc.customers.orderUpdate.useMutation({
-    onSuccess: () => {
+    onSuccess: (r: any) => {
       utils.customers.orderList.invalidate();
       utils.customers.orderById.invalidate();
       utils.dashboard.stats.invalidate();
+      if (r?.warnings?.length) toast.warning(r.warnings.join(" · "));
     },
+    onError: (e) => toast.error(e.message),
   });
 
   const orderDelete = trpc.customers.orderDelete.useMutation({
     onSuccess: () => {
       utils.customers.orderList.invalidate();
       utils.dashboard.stats.invalidate();
+      toast.success("Нарачката е избришана");
     },
+    onError: (e) => toast.error(e.message),
   });
 
   const handleCustSubmit = (e: React.FormEvent) => {
@@ -217,10 +224,7 @@ export default function Customers() {
   return (
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-        <div>
-          <h2 className="text-2xl font-bold text-gray-800">Клиенти и нарачки</h2>
-          <p className="text-gray-500 mt-1">Управување со клиенти и нивни нарачки</p>
-        </div>
+        <PageTitle title="Клиенти и нарачки" description="Управување со клиенти и нивни нарачки" />
         <div className="flex gap-2">
           <Dialog open={customerDialog} onOpenChange={(o) => { setCustomerDialog(o); if (!o) setEditingCustId(null); }}>
             <DialogTrigger asChild>
@@ -229,7 +233,7 @@ export default function Customers() {
                 Нов клиент
               </Button>
             </DialogTrigger>
-            <DialogContent className="max-w-lg max-h-[90vh] overflow-y-auto">
+            <DialogContent className="sm:max-w-lg max-h-[90vh] overflow-y-auto">
               <DialogHeader>
                 <DialogTitle>{editingCustId ? `Измени клиент — ${custForm.name}` : "Нов клиент"}</DialogTitle>
               </DialogHeader>
@@ -255,14 +259,14 @@ export default function Customers() {
                   </div>
                 </div>
                 <div className="space-y-2">
-                  <Label>Email</Label>
+                  <Label>Е-пошта</Label>
                   <Input type="email" value={custForm.email} onChange={(e) => setCustForm({ ...custForm, email: e.target.value })} />
                 </div>
                 <div className="space-y-2">
                   <Label>Адреса</Label>
                   <Input value={custForm.address} onChange={(e) => setCustForm({ ...custForm, address: e.target.value })} />
                 </div>
-                <div className="grid grid-cols-3 gap-3">
+                <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
                   <div className="space-y-2">
                     <Label>Град</Label>
                     <Input value={custForm.city} onChange={(e) => setCustForm({ ...custForm, city: e.target.value })} />
@@ -300,7 +304,7 @@ export default function Customers() {
                 Нова нарачка
               </Button>
             </DialogTrigger>
-            <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
+            <DialogContent className="sm:max-w-2xl max-h-[90vh] overflow-y-auto">
               <DialogHeader>
                 <DialogTitle>Нова нарачка</DialogTitle>
               </DialogHeader>
@@ -350,24 +354,24 @@ export default function Customers() {
                     </Button>
                   </div>
                   {items.map((item, idx) => (
-                    <div key={idx} className="grid grid-cols-12 gap-2 items-end bg-gray-50 p-2 rounded">
-                      <div className="col-span-4">
+                    <div key={idx} className="grid grid-cols-2 items-end gap-2 rounded-md bg-gray-50 p-2 sm:grid-cols-12">
+                      <div className="col-span-2 sm:col-span-3">
                         <Input size={1} placeholder="Опис" value={item.description} onChange={(e) => updateItem(idx, "description", e.target.value)} />
                       </div>
-                      <div className="col-span-2">
+                      <div className="sm:col-span-2">
                         <Input size={1} placeholder="Цртеж №" value={item.drawingNumber} onChange={(e) => updateItem(idx, "drawingNumber", e.target.value)} />
                       </div>
-                      <div className="col-span-1">
+                      <div className="sm:col-span-2">
                         <Input size={1} type="number" placeholder="Кол." value={item.quantity} onChange={(e) => updateItem(idx, "quantity", e.target.value)} />
                       </div>
-                      <div className="col-span-2">
+                      <div className="sm:col-span-2">
                         <Input size={1} type="number" step="0.01" placeholder="Цена" value={item.unitPrice} onChange={(e) => updateItem(idx, "unitPrice", e.target.value)} />
                       </div>
-                      <div className="col-span-2">
+                      <div className="sm:col-span-2">
                         <Input size={1} placeholder="Материјал" value={item.material} onChange={(e) => updateItem(idx, "material", e.target.value)} />
                       </div>
-                      <div className="col-span-1">
-                        <Button type="button" size="sm" variant="ghost" className="text-red-500" onClick={() => removeItem(idx)}>×</Button>
+                      <div className="col-span-2 text-right sm:col-span-1">
+                        <Button type="button" size="sm" variant="ghost" className="text-red-600" aria-label="Отстрани ставка" onClick={() => removeItem(idx)}>×</Button>
                       </div>
                     </div>
                   ))}
@@ -395,13 +399,7 @@ export default function Customers() {
         </div>
       </div>
 
-      {/* Search */}
-      <div className="relative">
-        <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-gray-400" />
-        <Input placeholder="Пребарувај клиенти и нарачки..." value={search} onChange={(e) => setSearch(e.target.value)} className="pl-9" />
-      </div>
-
-      <Tabs defaultValue="customers" className="space-y-4">
+      <Tabs defaultValue="customers">
         <TabsList>
           <TabsTrigger value="customers">
             <Users className="h-4 w-4 mr-1" />
@@ -412,6 +410,10 @@ export default function Customers() {
             Нарачки
           </TabsTrigger>
         </TabsList>
+        <div className="relative">
+          <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-gray-400" />
+          <Input placeholder="Пребарувај клиенти и нарачки..." value={search} onChange={(e) => setSearch(e.target.value)} className="pl-9" />
+        </div>
 
         <TabsContent value="customers">
           <Card>
@@ -503,9 +505,9 @@ export default function Customers() {
                             </Select>
                           </TableCell>
                           <TableCell><Badge className={pr.className}>{pr.label}</Badge></TableCell>
-                          <TableCell className="font-medium">{o.totalAmount} ден.</TableCell>
+                          <TableCell className="font-medium whitespace-nowrap">{Number(o.totalAmount || 0).toLocaleString("mk-MK", { maximumFractionDigits: 2 })} {o.currency && o.currency !== "MKD" ? o.currency : "ден."}</TableCell>
                           <TableCell className="text-gray-500">{formatDate(o.deliveryDate)}</TableCell>
-                          <TableCell>{o.status === "confirmed" ? <Button size="sm" variant="outline" onClick={() => chainWO.mutate({ orderId: o.id })} disabled={chainWO.isPending}>→ Налог</Button> : o.status === "in_production" ? <span className="text-xs text-primary">во налог</span> : <span className="text-xs text-gray-400">потврди прво</span>}</TableCell>
+                          <TableCell>{o.status === "confirmed" ? <Button size="sm" variant="outline" onClick={() => chainWO.mutate({ orderId: o.id })} disabled={chainWO.isPending}>→ Налог</Button> : o.status === "in_production" ? <span className="text-xs text-gray-500">во налог</span> : <span className="text-xs text-gray-400">потврди прво</span>}</TableCell>
                           <TableCell>
                             <div className="flex gap-1">
                               <Button size="sm" variant="outline" onClick={() => { setSelectedOrder(o.id); setDetailOpen(true); }}>
@@ -529,7 +531,7 @@ export default function Customers() {
 
       {/* Order Detail Dialog */}
       <Dialog open={detailOpen} onOpenChange={setDetailOpen}>
-        <DialogContent className="max-w-lg">
+        <DialogContent className="sm:max-w-lg">
           <DialogHeader>
             <DialogTitle>Нарачка {orderDetail?.orderNumber}</DialogTitle>
           </DialogHeader>
@@ -540,7 +542,7 @@ export default function Customers() {
                 <div><span className="text-gray-500">Компанија:</span> {orderDetail.customer?.company || "-"}</div>
                 <div><span className="text-gray-500">Статус:</span> <Badge className={orderStatusConfig[orderDetail.status]?.className}>{orderStatusConfig[orderDetail.status]?.label}</Badge></div>
                 <div><span className="text-gray-500">Приоритет:</span> <Badge className={priorityConfig[orderDetail.priority]?.className}>{priorityConfig[orderDetail.priority]?.label}</Badge></div>
-                <div><span className="text-gray-500">Вкупно:</span> <span className="font-semibold">{orderDetail.totalAmount} ден.</span></div>
+                <div><span className="text-gray-500">Вкупно (без ДДВ):</span> <span className="font-semibold">{Number(orderDetail.totalAmount || 0).toLocaleString("mk-MK", { maximumFractionDigits: 2 })} {(orderDetail as any).currency && (orderDetail as any).currency !== "MKD" ? (orderDetail as any).currency : "ден."}</span></div>
                 <div><span className="text-gray-500">Испорака:</span> {formatDate(orderDetail.deliveryDate)}</div>
               </div>
 

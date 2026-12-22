@@ -10,7 +10,8 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/u
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
 import { formatDate } from "@/lib/utils";
-import { Search, FileText, Download, Radio, RefreshCw, Send, SearchIcon } from "lucide-react";
+import { toast } from "sonner";
+import { Search, FileText, Download, RefreshCw, Send, SearchIcon } from "lucide-react";
 
 // е-Фактура (УЈП): сертификати и праќање
 export default function UJPEFakturaTab() {
@@ -20,9 +21,11 @@ export default function UJPEFakturaTab() {
   const [statusDialog, setStatusDialog] = useState(false);
   const [xmlDialog, setXmlDialog] = useState(false);
   const [selInvoiceId, setSelInvoiceId] = useState<number | null>(null);
+  const [selNumber, setSelNumber] = useState("");
   const [euidCheck, setEuidCheck] = useState("");
   const [xmlContent, setXmlContent] = useState("");
-  const [selectedCertId, setSelectedCertId] = useState<string>("");
+  const [selectedCertId, setSelectedCertId] = useState<string>("test");
+  const { data: company } = trpc.settings.settingsGet.useQuery();
 
   // Company lookup
   const [edbSearch, setEdbSearch] = useState("");
@@ -49,17 +52,26 @@ export default function UJPEFakturaTab() {
     { enabled: false }
   );
 
+  // резултатот останува во дијалогот (тест: ништо не се зачувува; вистинско праќање: EUID на фактурата)
   const sendMutation = trpc.accounting.ujpSendInvoice.useMutation({
-    onSuccess: () => {
-      utils.accounting.ujpInvoiceList.invalidate();
-      setSendDialog(false);
+    onSuccess: (r: any) => {
+      if (!r.simulated) { utils.accounting.ujpInvoiceList.invalidate(); utils.accounting.invoiceList.invalidate(); }
     },
+    onError: (e) => toast.error(e.message),
   });
 
-  const xmlMutation = trpc.accounting.ujpGenerateXml.useQuery(
-    { invoiceId: selInvoiceId! },
-    { enabled: false }
-  );
+  /** Продавачот од Подесувања, купувачот од шифрарникот на клиенти — може да се исправат пред праќање. */
+  const openSend = async (inv: any) => {
+    setSelInvoiceId(inv.id); setSelNumber(inv.invoiceNumber); sendMutation.reset();
+    let c: any = {};
+    try { c = (await utils.accounting.invoiceById.fetch({ id: inv.id }))?.customer ?? {}; } catch { /* празно — се пополнува рачно */ }
+    setSendForm({
+      sellerEdb: company?.edb ?? "", sellerName: company?.name ?? "", sellerAddress: company?.address ?? "", sellerCity: "", sellerVatNumber: "",
+      buyerEdb: c.edb || c.taxNumber || "", buyerName: c.company || c.name || inv.customerCompany || inv.customerName || "",
+      buyerAddress: c.address ?? "", buyerCity: c.city ?? "", buyerVatNumber: "",
+    });
+    setSendDialog(true);
+  };
 
   const handleSend = (e: React.FormEvent) => {
     e.preventDefault();
@@ -74,13 +86,12 @@ export default function UJPEFakturaTab() {
     sendMutation.mutate(payload);
   };
 
-  const handleGenerateXml = async (invoiceId: number) => {
-    setSelInvoiceId(invoiceId);
-    const result = await xmlMutation.refetch();
-    if (result.data) {
-      setXmlContent(result.data);
-      setXmlDialog(true);
-    }
+  const handleGenerateXml = async (inv: any) => {
+    setSelInvoiceId(inv.id); setSelNumber(inv.invoiceNumber);
+    try {
+      const xml = await utils.accounting.ujpGenerateXml.fetch({ invoiceId: inv.id });
+      if (xml) { setXmlContent(xml); setXmlDialog(true); }
+    } catch (e: any) { toast.error(e.message); }
   };
 
   const handleDownloadXml = () => {
@@ -88,7 +99,7 @@ export default function UJPEFakturaTab() {
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = `UJP_Faktura_${selInvoiceId}.xml`;
+    a.download = `UJP_${(selNumber || String(selInvoiceId)).replace(/[^\w-]+/g, "-")}.xml`;
     a.click();
     URL.revokeObjectURL(url);
   };
@@ -96,36 +107,31 @@ export default function UJPEFakturaTab() {
   return (
     <div className="space-y-6">
       <div className="rounded-lg border border-primary/30 bg-primary/5 px-3 py-2 text-xs text-foreground/80">
-        <b>УЈП е-фактура:</b> тест окружувањето работи без сертификат (симулација).
-        За продукција потребни се <code className="font-mono">UJP_ENV=production</code>, важечки API клуч
-        (<code className="font-mono">UJP_API_KEY</code>) и дигитален сертификат во Подесувања.
-        Статус callback / масовно испраќање зависат од УЈП пристап — потврдете со реални креденцијали.
+        <b>УЈП е-фактура:</b> се праќа само издадена фактура или книжно одобрување (нацрт, про-фактура и откажана не).
+        Без сертификат е <b>тест (симулација)</b> — ништо не се зачувува и фактурата останува „Неиспратена“.
+        За вистинско праќање потребни се <code className="font-mono">UJP_ENV=production</code>, API клуч
+        (<code className="font-mono">UJP_API_KEY</code>) и квалификуван сертификат во Подесувања.
+        Форматот (XML/JSON, шифри за статус и ДДВ) е направен според јавни описи и <b>не е проверен со УЈП</b> — потврди го пред прво вистинско праќање.
       </div>
 
-      {/* Info Card */}
+      {/* Технички податоци */}
       <Card>
-        <CardContent className="p-6">
-          <div className="flex items-center gap-2 mb-4">
-            <Radio className="h-5 w-5 text-blue-600" />
-            <h3 className="text-lg font-semibold">УЈП е-Фактура Интеграција</h3>
-          </div>
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-sm">
-            <div className="bg-blue-50 p-3 rounded-lg">
-              <h4 className="font-semibold text-blue-800 mb-1">API Ендпоинт</h4>
-              <p className="text-blue-700 text-xs">efakturatest.ujp.gov.mk</p>
-              <p className="text-blue-600 text-xs mt-1">/JSONReceiver/sales-invoices/send</p>
+        <CardContent>
+          <h3 className="font-display text-[17px] font-semibold">Технички податоци за е-фактура</h3>
+          <dl className="mt-3 grid grid-cols-1 gap-x-8 gap-y-4 text-sm md:grid-cols-3">
+            <div className="min-w-0">
+              <dt className="font-medium">Адреса за праќање (тест)</dt>
+              <dd className="mt-0.5 break-all font-mono text-xs leading-5 text-gray-600">efakturatest.ujp.gov.mk /JSONReceiver/sales-invoices/send</dd>
             </div>
-            <div className="bg-emerald-50 p-3 rounded-lg">
-              <h4 className="font-semibold text-emerald-800 mb-1">Формат</h4>
-              <p className="text-emerald-700 text-xs">JSON со JWS потпис</p>
-              <p className="text-emerald-600 text-xs mt-1">UBL 2.1 Invoice (ISO 20022)</p>
+            <div>
+              <dt className="font-medium">Формат</dt>
+              <dd className="mt-0.5 text-gray-600">JSON со JWS потпис, UBL 2.1 Invoice (ISO 20022)</dd>
             </div>
-            <div className="bg-primary/10 p-3 rounded-lg">
-              <h4 className="font-semibold text-foreground/80 mb-1">Статуси</h4>
-              <p className="text-primary text-xs">00=Нацрт, 01=Поднесена</p>
-              <p className="text-primary text-xs">03=Прифатена, 05=Одбиена, 07=Анулирана</p>
+            <div>
+              <dt className="font-medium">Шифри за статус</dt>
+              <dd className="mt-0.5 text-gray-600">00 нацрт, 01 поднесена, 03 прифатена, 05 одбиена, 07 анулирана</dd>
             </div>
-          </div>
+          </dl>
         </CardContent>
       </Card>
 
@@ -181,11 +187,11 @@ export default function UJPEFakturaTab() {
                     <TableCell>
                       <div className="flex gap-1">
                         {!inv.eInvoiceId && (
-                          <Button size="sm" variant="outline" className="text-blue-600" onClick={() => { setSelInvoiceId(inv.id); setSendDialog(true); }}>
+                          <Button size="sm" variant="outline" className="text-blue-600" onClick={() => void openSend(inv)}>
                             <Send className="h-3.5 w-3.5 mr-1" />Испрати до УЈП
                           </Button>
                         )}
-                        <Button size="sm" variant="outline" onClick={() => handleGenerateXml(inv.id)}>
+                        <Button size="sm" variant="outline" onClick={() => void handleGenerateXml(inv)}>
                           <FileText className="h-3.5 w-3.5 mr-1" />XML
                         </Button>
                         {inv.eInvoiceId && (
@@ -204,11 +210,11 @@ export default function UJPEFakturaTab() {
 
       {/* Send Dialog */}
       <Dialog open={sendDialog} onOpenChange={setSendDialog}>
-        <DialogContent className="max-w-lg max-h-[90vh] overflow-y-auto">
-          <DialogHeader><DialogTitle>Испрати фактура до УЈП</DialogTitle></DialogHeader>
+        <DialogContent className="sm:max-w-lg max-h-[90vh] overflow-y-auto">
+          <DialogHeader><DialogTitle>Испрати {selNumber} до УЈП</DialogTitle></DialogHeader>
           <form onSubmit={handleSend} className="space-y-3">
             <div className="bg-blue-50 p-3 rounded-lg text-sm text-blue-700 mb-2">
-              <b>Продавач (Вашата фирма):</b>
+              <b>Продавач (Вашата фирма)</b> — од Подесувања
             </div>
             <div className="grid grid-cols-2 gap-3">
               <div className="space-y-2"><Label>ЕДБ *</Label><Input value={sendForm.sellerEdb} onChange={e => setSendForm({ ...sendForm, sellerEdb: e.target.value })} required placeholder="MK1234567890123" /></div>
@@ -221,7 +227,7 @@ export default function UJPEFakturaTab() {
             <div className="space-y-2"><Label>ДДВ број</Label><Input value={sendForm.sellerVatNumber} onChange={e => setSendForm({ ...sendForm, sellerVatNumber: e.target.value })} /></div>
 
             <div className="bg-primary/10 p-3 rounded-lg text-sm text-primary mb-2 mt-4">
-              <b>Купувач (Клиент):</b>
+              <b>Купувач (Клиент)</b> — од шифрарникот на клиенти
             </div>
             <div className="grid grid-cols-2 gap-3">
               <div className="space-y-2"><Label>ЕДБ *</Label><Input value={sendForm.buyerEdb} onChange={e => setSendForm({ ...sendForm, buyerEdb: e.target.value })} required /></div>
@@ -245,45 +251,45 @@ export default function UJPEFakturaTab() {
                 </SelectTrigger>
                 <SelectContent>
                   <SelectItem value="test">
-                    🧪 Тест режим (без правна важност)
+                    Тест режим (без правна важност)
                   </SelectItem>
                   {certificates?.map(cert => (
                     <SelectItem key={cert.id} value={cert.id.toString()}>
-                      🔐 {cert.name} ({cert.issuer}) - до {cert.validTo ? formatDate(cert.validTo) : "?"}
+                      {cert.name} ({cert.issuer}) - до {cert.validTo ? formatDate(cert.validTo) : "?"}
                     </SelectItem>
                   ))}
                 </SelectContent>
               </Select>
               {certificates && certificates.length === 0 && (
-                <p className="text-xs text-primary bg-primary/10 p-2 rounded">
+                <p className="text-xs text-amber-800 bg-amber-50 p-2 rounded">
                   Нема зачувани сертификати. За да испраќате фактури со правна важност,
                   додадете квалификуван дигитален сертификат во Подесувања → Сертификати.
                 </p>
               )}
             </div>
 
-            <Button type="submit" className="w-full bg-blue-500 hover:bg-blue-600" disabled={sendMutation.isPending}>
+            <Button type="submit" className="w-full" disabled={sendMutation.isPending}>
               {sendMutation.isPending ? "Испраќање..." : selectedCertId && selectedCertId !== "test" ? "Испрати до УЈП (Потпишано)" : "Испрати до УЈП (Тест режим)"}
             </Button>
-            {sendMutation.data && (
+            {sendMutation.data && ((sendMutation.data as any).simulated ? (
+              <div className="p-3 rounded-lg text-sm bg-amber-50 text-amber-900 border border-amber-200">
+                <b>Тест (симулација):</b> {sendMutation.data.message}
+                <div className="mt-1 text-xs">Ништо не е зачувано — фактурата останува „Неиспратена“ и нема правна важност.{(sendMutation.data as any).testEuid ? ` Тест EUID: ${(sendMutation.data as any).testEuid}` : ""}</div>
+              </div>
+            ) : (
               <div className={`p-3 rounded-lg text-sm ${sendMutation.data.status === 200 ? "bg-emerald-50 text-emerald-700" : "bg-red-50 text-red-700"}`}>
-                <b>{sendMutation.data.status === 200 ? "Успешно!" : "Грешка:"}</b> {sendMutation.data.message}
+                <b>{sendMutation.data.status === 200 ? "Пратено во УЈП." : "Грешка:"}</b> {sendMutation.data.message}
                 {sendMutation.data.euid && <div className="mt-1">EUID: {sendMutation.data.euid}</div>}
                 {sendMutation.data.qr_link && <div className="mt-1"><a href={sendMutation.data.qr_link} target="_blank" rel="noopener noreferrer" className="underline">QR Линк</a></div>}
-                {selectedCertId === "test" && sendMutation.data.status === 200 && (
-                  <div className="mt-2 text-primary text-xs">
-                    ⚠️ Ова е тест режим - фактурата нема правна важност. За реално испраќање, користете квалификуван сертификат.
-                  </div>
-                )}
               </div>
-            )}
+            ))}
           </form>
         </DialogContent>
       </Dialog>
 
       {/* Status Dialog */}
       <Dialog open={statusDialog} onOpenChange={setStatusDialog}>
-        <DialogContent className="max-w-md">
+        <DialogContent className="sm:max-w-md">
           <DialogHeader><DialogTitle>Проверка статус на УЈП фактура</DialogTitle></DialogHeader>
           <div className="space-y-4">
             <div className="flex gap-2">
@@ -310,8 +316,8 @@ export default function UJPEFakturaTab() {
 
       {/* XML Dialog */}
       <Dialog open={xmlDialog} onOpenChange={setXmlDialog}>
-        <DialogContent className="max-w-3xl max-h-[90vh] overflow-y-auto">
-          <DialogHeader><DialogTitle>УЈП XML Фактура</DialogTitle></DialogHeader>
+        <DialogContent className="sm:max-w-3xl max-h-[90vh] overflow-y-auto">
+          <DialogHeader><DialogTitle>УЈП XML — {selNumber}</DialogTitle></DialogHeader>
           <div className="space-y-4">
             <Textarea value={xmlContent} readOnly className="font-mono text-xs h-96" />
             <Button onClick={handleDownloadXml} className="w-full">

@@ -67,10 +67,18 @@ export const reportsRouter = createRouter({
       WHERE o.status = 'completed' AND COALESCE(w.actual_end, w.updated_at)::date BETWEEN $1 AND $2`, [input.from, input.to]);
     const woCost = new Map<number, number>();
     for (const r of await q(`SELECT id, cost_amount FROM work_orders WHERE id = ANY($1::int[])`, [[...new Set(ops.map((o) => Number(o.work_order_id)))]])) woCost.set(Number(r.id), Number(r.cost_amount));
+    // приход по налог во денари: девизните фактури по курсот на денот на фактурата (без курс → не се бројат)
+    const { loadRates, iso } = await import("./rates-helper");
+    const { toMkd } = await import("@contracts/finance");
+    const rate = await loadRates();
     const woRev = new Map<number, number>();
-    for (const r of await q(`SELECT w.id, COALESCE(SUM(CASE WHEN i.invoice_type = 'credit_note' THEN -ABS(i.subtotal) ELSE i.subtotal END), 0) AS rev FROM work_orders w
-      LEFT JOIN invoices i ON i.order_id = w.order_id AND i.invoice_type IN ('standard','credit_note') AND i.status NOT IN ('draft','cancelled') AND i.currency = 'MKD'
-      WHERE w.id = ANY($1::int[]) GROUP BY w.id`, [[...new Set(ops.map((o) => Number(o.work_order_id)))]])) woRev.set(Number(r.id), Number(r.rev));
+    for (const r of await q(`SELECT w.id, i.invoice_type, i.subtotal, i.currency, i.issue_date FROM work_orders w
+      JOIN invoices i ON i.order_id = w.order_id AND i.invoice_type IN ('standard','credit_note') AND i.status NOT IN ('draft','cancelled')
+      WHERE w.id = ANY($1::int[])`, [[...new Set(ops.map((o) => Number(o.work_order_id)))]])) {
+      const amt = r.invoice_type === "credit_note" ? -Math.abs(Number(r.subtotal) || 0) : Number(r.subtotal) || 0;
+      const mkd = toMkd(amt, String(r.currency || "MKD"), iso(r.issue_date), rate);
+      if (mkd !== null) woRev.set(Number(r.id), (woRev.get(Number(r.id)) ?? 0) + mkd);
+    }
     let days = 0;
     for (let d = new Date(input.from + "T00:00:00Z"); d <= new Date(input.to + "T00:00:00Z"); d = new Date(d.getTime() + 86400000)) { const w = d.getUTCDay(); if (w !== 0 && w !== 6) days++; }
     return machines.map((m) => {
@@ -143,31 +151,68 @@ export const reportsRouter = createRouter({
     return { rows, upToMonth: input.upToMonth, totals: { revenue: { budget: sum("revenue", "budget"), actual: sum("revenue", "actual") }, expense: { budget: sum("expense", "budget"), actual: sum("expense", "actual") } } };
   }),
 
-  /** Продажба по период: промет, по клиент, по продавач (salesperson на понуда/нарачка). */
+  /**
+   * Продажба по период: промет, по клиент, по продавач (продавач на нарачка/понуда/фактура).
+   * Сè е во денари без ДДВ: фактурите во евра по курсот на датумот на фактурата (без курс → не се бројат, се кажува колку).
+   */
   salesSummary: publicQuery.input(z.object({ from: dateStr, to: dateStr })).query(async ({ input }) => {
-    const byCustomer = await q(`SELECT COALESCE(c.company, c.name, '—') AS customer, COUNT(i.id)::int AS invoices,
-      COALESCE(SUM(CASE WHEN i.invoice_type = 'credit_note' THEN -ABS(i.subtotal) ELSE i.subtotal END), 0) AS revenue
+    const { loadRates, iso } = await import("./rates-helper");
+    const { toMkd } = await import("@contracts/finance");
+    const rate = await loadRates();
+    let noRate = 0;
+    const mkd = (amount: number, cur: string, date: string) => {
+      const v = toMkd(amount, cur, date, rate);
+      if (v === null) { noRate++; return 0; }
+      return v;
+    };
+    const invs = await q(`SELECT i.id, i.order_id, i.invoice_type, i.subtotal, i.vat_amount, i.currency, i.issue_date, i.salesperson,
+        COALESCE(c.company, c.name, '—') AS customer
       FROM invoices i LEFT JOIN customers c ON c.id = i.customer_id
-      WHERE i.invoice_type IN ('standard','credit_note') AND i.status NOT IN ('draft','cancelled')
-        AND i.issue_date BETWEEN $1 AND $2
-      GROUP BY 1 ORDER BY revenue DESC LIMIT 100`, [input.from, input.to]);
-    const bySalesperson = await q(`SELECT COALESCE(NULLIF(o.salesperson, ''), NULLIF(qt.salesperson, ''), NULLIF(i.salesperson, ''), '—') AS salesperson,
-      COUNT(DISTINCT o.id)::int AS orders, COALESCE(SUM(o.total_amount), 0) AS order_total,
-      COUNT(DISTINCT i.id)::int AS invoices, COALESCE(SUM(CASE WHEN i.invoice_type = 'credit_note' THEN -ABS(i.subtotal) ELSE i.subtotal END), 0) AS invoice_revenue
-      FROM orders o
-      LEFT JOIN quotations qt ON qt.id = o.quote_id OR qt.converted_order_id = o.id
-      LEFT JOIN invoices i ON i.order_id = o.id AND i.invoice_type IN ('standard','credit_note') AND i.status NOT IN ('draft','cancelled')
-      WHERE o.status <> 'cancelled' AND o.created_at::date BETWEEN $1 AND $2
-      GROUP BY 1 ORDER BY order_total DESC LIMIT 50`, [input.from, input.to]).catch(() => []);
-    const totals = await q(`SELECT COUNT(*)::int AS n,
-      COALESCE(SUM(CASE WHEN invoice_type = 'credit_note' THEN -ABS(subtotal) ELSE subtotal END), 0) AS revenue,
-      COALESCE(SUM(CASE WHEN invoice_type = 'credit_note' THEN -ABS(vat_amount) ELSE vat_amount END), 0) AS vat
-      FROM invoices WHERE invoice_type IN ('standard','credit_note') AND status NOT IN ('draft','cancelled') AND issue_date BETWEEN $1 AND $2`, [input.from, input.to]);
+      WHERE i.invoice_type IN ('standard','credit_note') AND i.status NOT IN ('draft','cancelled') AND i.issue_date BETWEEN $1 AND $2`, [input.from, input.to]);
+    const sign = (i: any) => (i.invoice_type === "credit_note" ? -1 : 1);
+    let revenue = 0, vat = 0;
+    const byCust = new Map<string, { customer: string; invoices: number; revenue: number }>();
+    for (const i of invs) {
+      const d = iso(i.issue_date), cur = String(i.currency || "MKD").toUpperCase();
+      const net = sign(i) * mkd(Math.abs(Number(i.subtotal) || 0), cur, d);
+      revenue += net;
+      vat += sign(i) * (toMkd(Math.abs(Number(i.vat_amount) || 0), cur, d, rate) ?? 0);
+      const c = byCust.get(i.customer) ?? { customer: i.customer, invoices: 0, revenue: 0 };
+      c.invoices++; c.revenue += net;
+      byCust.set(i.customer, c);
+    }
+    // по продавач: секоја нарачка еднаш (порано нарачка со две фактури се бројеше двапати)
+    const ords = await q(`SELECT o.id, o.total_amount, o.created_at, COALESCE(qt.currency, 'MKD') AS currency,
+        COALESCE(NULLIF(o.salesperson, ''), NULLIF(qt.salesperson, ''),
+          (SELECT NULLIF(i2.salesperson, '') FROM invoices i2 WHERE i2.order_id = o.id AND NULLIF(i2.salesperson, '') IS NOT NULL LIMIT 1), '—') AS salesperson
+      FROM orders o LEFT JOIN quotations qt ON qt.id = o.quote_id
+      WHERE o.status <> 'cancelled' AND o.created_at::date BETWEEN $1 AND $2`, [input.from, input.to]).catch(() => [] as any[]);
+    const invByOrder = new Map<number, { n: number; rev: number }>();
+    for (const i of await q(`SELECT i.order_id, i.invoice_type, i.subtotal, i.currency, i.issue_date FROM invoices i
+        WHERE i.order_id = ANY($1) AND i.invoice_type IN ('standard','credit_note') AND i.status NOT IN ('draft','cancelled')`, [ords.map((o) => o.id)])) {
+      const e = invByOrder.get(Number(i.order_id)) ?? { n: 0, rev: 0 };
+      e.n++;
+      e.rev += sign(i) * (toMkd(Math.abs(Number(i.subtotal) || 0), String(i.currency || "MKD").toUpperCase(), iso(i.issue_date), rate) ?? 0);
+      invByOrder.set(Number(i.order_id), e);
+    }
+    const bySp = new Map<string, { salesperson: string; orders: number; orderTotal: number; invoices: number; invoiceRevenue: number }>();
+    for (const o of ords) {
+      const s = bySp.get(o.salesperson) ?? { salesperson: o.salesperson, orders: 0, orderTotal: 0, invoices: 0, invoiceRevenue: 0 };
+      s.orders++;
+      s.orderTotal += mkd(Number(o.total_amount) || 0, String(o.currency).toUpperCase(), iso(o.created_at));
+      const e = invByOrder.get(Number(o.id));
+      if (e) { s.invoices += e.n; s.invoiceRevenue += e.rev; }
+      bySp.set(o.salesperson, s);
+    }
+    const r2 = (n: number) => Math.round(n * 100) / 100;
     return {
       from: input.from, to: input.to,
-      totals: { invoices: totals[0]?.n ?? 0, revenue: Number(totals[0]?.revenue ?? 0), vat: Number(totals[0]?.vat ?? 0) },
-      byCustomer: byCustomer.map((r) => ({ customer: r.customer, invoices: r.invoices, revenue: Number(r.revenue) })),
-      bySalesperson: bySalesperson.map((r) => ({ salesperson: r.salesperson, orders: r.orders, orderTotal: Number(r.order_total), invoices: Number(r.invoices ?? 0), invoiceRevenue: Number(r.invoice_revenue ?? 0) })),
+      totals: { invoices: invs.length, revenue: r2(revenue), vat: r2(vat) },
+      byCustomer: [...byCust.values()].sort((x, y) => y.revenue - x.revenue).slice(0, 100).map((r) => ({ ...r, revenue: r2(r.revenue) })),
+      bySalesperson: [...bySp.values()].sort((x, y) => y.orderTotal - x.orderTotal).slice(0, 50)
+        .map((r) => ({ ...r, orderTotal: r2(r.orderTotal), invoiceRevenue: r2(r.invoiceRevenue) })),
+      /** износи во странска валута без курс за тој ден (не се во збировите) */
+      noRate,
     };
   }),
 });

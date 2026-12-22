@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { eq, desc, like } from "drizzle-orm";
+import { eq, desc, like, sql } from "drizzle-orm";
 import { createRouter, publicQuery } from "./middleware";
 import { listLimit } from "./list-limit";
 import { getDb } from "./queries/connection";
@@ -87,9 +87,9 @@ export const customersRouter = createRouter({
   customerDelete: publicQuery
     .input(z.object({ id: z.number() }))
     .mutation(async ({ input }) => {
-      const db = getDb();
-      await db.delete(customers).where(eq(customers.id, input.id));
-      return { success: true };
+      // клиент со документи се деактивира (фактурите, нарачките и уплатите остануваат со клиентот)
+      const { deleteOrDeactivate, LINKS } = await import("./delete-guard");
+      return deleteOrDeactivate("customers", input.id, LINKS.customer, "Клиентот");
     }),
 
   // === ORDERS ===
@@ -119,6 +119,8 @@ export const customersRouter = createRouter({
           updatedAt: orders.updatedAt,
           customerName: customers.name,
           customerCompany: customers.company,
+          // нарачка од понуда во евра е во евра (износот на нарачката е во валутата на понудата)
+          currency: sql<string>`COALESCE((SELECT qt.currency FROM quotations qt WHERE qt.id = ${orders.quoteId}), 'MKD')`,
         })
         .from(orders)
         .leftJoin(customers, eq(orders.customerId, customers.id))
@@ -159,8 +161,12 @@ export const customersRouter = createRouter({
         .select()
         .from(customers)
         .where(eq(customers.id, ord[0].customerId));
+      const { getPool } = await import("./queries/connection");
+      const currency = ord[0].quoteId
+        ? String((await getPool().query(`SELECT currency FROM quotations WHERE id = $1`, [ord[0].quoteId])).rows[0]?.currency || "MKD")
+        : "MKD";
 
-      return { ...ord[0], items, customer: cust[0] ?? null };
+      return { ...ord[0], items, customer: cust[0] ?? null, currency };
     }),
 
   orderCreate: publicQuery
@@ -250,17 +256,33 @@ export const customersRouter = createRouter({
     .mutation(async ({ input }) => {
       const db = getDb();
       const { id, ...data } = input;
+      const { getPool } = await import("./queries/connection");
       const updateData: any = { ...data };
       if (data.deliveryDate) {
         updateData.deliveryDate = new Date(data.deliveryDate);
       }
-      await db.update(orders).set(updateData).where(eq(orders.id, id));
-      const { reserveOrderItems, releaseOrderReservations } = await import("./fg-stock-helper");
-      if (input.status === "cancelled") await releaseOrderReservations(id);
-      else if (input.status === "confirmed" || input.status === "pending" || input.status === "in_production") {
-        await reserveOrderItems(id, { strict: input.status === "confirmed" });
+      // откажување: само ако ништо не е испорачано ни фактурирано (инаку прво се откажуваат испратниците/фактурите)
+      if (input.status === "cancelled") {
+        const { countLinks } = await import("./delete-guard");
+        const found = await countLinks(id, [
+          { label: "испратници", sql: `SELECT 1 FROM delivery_notes WHERE order_id = $1 AND status <> 'cancelled'` },
+          { label: "фактури", sql: `SELECT 1 FROM invoices WHERE order_id = $1 AND invoice_type = 'standard' AND status <> 'cancelled'` },
+        ]);
+        if (found.length) throw new Error(`Нарачката не може да се откаже — има ${found.join(", ")}. Прво откажете ги испратниците и фактурите.`);
       }
-      return { success: true };
+      const { reserveOrderItems, releaseOrderReservations } = await import("./fg-stock-helper");
+      // потврдена нарачка бара залиха: резервацијата се проверува пред да се смени статусот
+      let warnings: string[] = [];
+      if (input.status === "confirmed" || input.status === "pending" || input.status === "in_production") {
+        warnings = (await reserveOrderItems(id, { strict: input.status === "confirmed" })).warnings;
+      }
+      await db.update(orders).set(updateData).where(eq(orders.id, id));
+      if (input.status === "cancelled") {
+        await releaseOrderReservations(id);
+        // налозите што уште не се започнати се откажуваат со нарачката (започнатите остануваат за одлука)
+        await getPool().query(`UPDATE work_orders SET status = 'cancelled' WHERE order_id = $1 AND status = 'pending'`, [id]).catch(() => {});
+      }
+      return { success: true, warnings };
     }),
 
   /** Ставки од нарачка со остаток за испорака (делумна DN / backorder). */
@@ -304,6 +326,16 @@ export const customersRouter = createRouter({
     .input(z.object({ id: z.number() }))
     .mutation(async ({ input }) => {
       const db = getDb();
+      const { assertNoLinks } = await import("./delete-guard");
+      await assertNoLinks("Нарачката", input.id, [
+        { label: "испратници", sql: `SELECT 1 FROM delivery_notes WHERE order_id = $1` },
+        { label: "фактури и про-фактури", sql: `SELECT 1 FROM invoices WHERE order_id = $1` },
+        { label: "работни налози", sql: `SELECT 1 FROM work_orders WHERE order_id = $1` },
+        { label: "поврати", sql: `SELECT 1 FROM sales_returns WHERE order_id = $1` },
+      ], "Откажете ја нарачката (статус „Откажана“) наместо да ја бришете.");
+      const { getPool } = await import("./queries/connection");
+      // понудата од која е направена нарачката повторно може да се претвори
+      await getPool().query(`UPDATE quotations SET status = 'accepted', converted_order_id = NULL WHERE converted_order_id = $1 AND status = 'converted'`, [input.id]);
       await db.delete(orderItems).where(eq(orderItems.orderId, input.id));
       await db.delete(orders).where(eq(orders.id, input.id));
       return { success: true };

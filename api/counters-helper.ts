@@ -2,6 +2,7 @@ import { eq, and } from "drizzle-orm";
 // PostgreSQL compat
 import { getDb } from "./queries/connection";
 import { docCounters } from "@db/schema";
+import { mkYear } from "./today";
 
 const PREFIXES: Record<string, string> = {
   quote: "ПО",
@@ -33,6 +34,7 @@ const NUMBER_SOURCE: Record<string, { table: string; column: string }> = {
   po: { table: "purchase_orders", column: "po_number" },
   invoice: { table: "invoices", column: "invoice_number" },
   count: { table: "inventory_counts", column: "count_number" },
+  transfer: { table: "stock_transfers", column: "transfer_number" },
 };
 
 function formatNumber(kind: string, value: number, year: number): string {
@@ -69,7 +71,7 @@ async function takenNumbers(kind: string, year: number): Promise<Set<number>> {
 
 export async function getNextDocNumber(kind: string, year?: number): Promise<string> {
   const db = getDb();
-  const y = year ?? new Date().getFullYear();
+  const y = year ?? mkYear();
 
   const existing = await db
     .select()
@@ -106,7 +108,7 @@ export async function getNextDocNumberTxn(
   kind: string,
   year?: number
 ): Promise<string> {
-  const y = year ?? new Date().getFullYear();
+  const y = year ?? mkYear();
   const existing = await db
     .select()
     .from(docCounters)
@@ -132,7 +134,7 @@ export async function getNextDocNumberTxn(
 
 export async function peekNextDocNumber(kind: string, year?: number): Promise<string> {
   const db = getDb();
-  const y = year ?? new Date().getFullYear();
+  const y = year ?? mkYear();
   const existing = await db
     .select()
     .from(docCounters)
@@ -150,7 +152,7 @@ export async function bumpDocCounter(kind: string, usedNumber: string, year?: nu
   const used = parseInt(m[1], 10);
   if (!Number.isFinite(used)) return;
   const db = getDb();
-  const y = year ?? new Date().getFullYear();
+  const y = year ?? mkYear();
   const existing = await db
     .select()
     .from(docCounters)

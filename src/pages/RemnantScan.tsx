@@ -50,7 +50,7 @@ export default function RemnantScan() {
   if (!r) {
     return (
       <div className="min-h-screen flex flex-col items-center justify-center gap-4 p-6 text-center">
-        <AlertCircle className="h-12 w-12 text-primary" />
+        <AlertCircle className="h-12 w-12 text-amber-600" />
         <div>
           <p className="font-semibold">Не е пронајден остаток</p>
           <p className="text-sm text-gray-500 mt-1 font-mono">{code}</p>
@@ -69,13 +69,13 @@ export default function RemnantScan() {
   const available = r.status === "available";
 
   return (
-    <div className="min-h-screen bg-gray-50 p-4">
+    <div className="min-h-screen bg-background p-4">
       <div className="max-w-md mx-auto space-y-4">
         {/* Заглавие */}
-        <div className="bg-white rounded-xl border shadow-sm p-5">
+        <div className="bg-white rounded-lg border shadow-xs p-5">
           <div className="flex items-start justify-between">
             <div>
-              <div className="font-mono text-2xl font-extrabold text-primary">{r.code}</div>
+              <div className="font-mono text-2xl font-semibold">{r.code}</div>
               <div className="text-sm font-medium mt-1.5 leading-tight">{r.materialName}</div>
               <div className="text-xs text-gray-400 font-mono">{r.materialCode}</div>
             </div>
@@ -90,7 +90,7 @@ export default function RemnantScan() {
 
           <div className="mt-4 flex items-end gap-4">
             <div>
-              <div className="text-4xl font-extrabold leading-none">{total.toFixed(0)}</div>
+              <div className="text-4xl font-bold leading-none">{total.toFixed(0)}</div>
               <div className="text-xs text-gray-400 mt-0.5">mm · {(total / 1000).toFixed(2)} м</div>
             </div>
             {Number(r.weightKg ?? 0) > 0 && (
@@ -114,7 +114,7 @@ export default function RemnantScan() {
         </div>
 
         {done && (
-          <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-4 flex items-start gap-2">
+          <div className="bg-emerald-50 border border-emerald-200 rounded-lg p-4 flex items-start gap-2">
             <CheckCircle2 className="h-5 w-5 text-emerald-600 shrink-0 mt-0.5" />
             <div className="text-sm text-emerald-800">{done}</div>
           </div>
@@ -122,7 +122,7 @@ export default function RemnantScan() {
 
         {/* Искористување */}
         {available && !done && (
-          <div className="bg-white rounded-xl border shadow-sm p-5 space-y-4">
+          <div className="bg-white rounded-lg border shadow-xs p-5 space-y-4">
             <div className="space-y-2">
               <Label className="text-base">Колку земаш? (mm)</Label>
               <Input type="number" inputMode="numeric" className="h-14 text-2xl text-center font-bold"
@@ -132,7 +132,7 @@ export default function RemnantScan() {
                 <p className="text-sm text-center text-gray-600">
                   Останува ≈ <b>{rest.toFixed(0)} mm</b>
                   {rest > 0 && rest < minRem && (
-                    <span className="text-primary"> — под {minRem} mm, оди во отпад</span>
+                    <span className="text-amber-700"> — под {minRem} mm, оди во отпад</span>
                   )}
                 </p>
               )}
@@ -169,7 +169,7 @@ export default function RemnantScan() {
         )}
 
         {!available && !done && (
-          <div className="bg-white rounded-xl border p-5 text-center text-sm text-gray-500">
+          <div className="bg-white rounded-lg border p-5 text-center text-sm text-gray-500">
             Овој остаток веќе не е достапен.
             {r.usedInRef && <div className="mt-1 text-gray-400">{r.usedInRef}</div>}
           </div>

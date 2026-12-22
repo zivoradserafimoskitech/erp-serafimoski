@@ -595,6 +595,32 @@ export function getExtraSql(): string[] {
     `ALTER TABLE "crm_opportunities" ADD COLUMN IF NOT EXISTS "products" text`,
     `ALTER TABLE "quotations" ADD COLUMN IF NOT EXISTS "opportunity_id" integer`,
     `CREATE INDEX IF NOT EXISTS "quotations_opportunity_idx" ON "quotations" ("opportunity_id")`,
+    // Фактура направена од про-фактура: авансот платен по про-фактурата се затвора со неа; една фактура по про-фактура
+    `ALTER TABLE "invoices" ADD COLUMN IF NOT EXISTS "proforma_id" bigint`,
+    `CREATE UNIQUE INDEX IF NOT EXISTS "invoices_from_proforma_once" ON "invoices" ("proforma_id") WHERE "proforma_id" IS NOT NULL AND "invoice_type" = 'standard' AND "status" <> 'cancelled'`,
+    // Фактура по испратница (делумно фактурирање): една фактура по испратница; ставката на испратницата ја памети ставката од нарачката
+    `ALTER TABLE "invoices" ADD COLUMN IF NOT EXISTS "delivery_note_id" bigint`,
+    `CREATE UNIQUE INDEX IF NOT EXISTS "invoices_from_dn_once" ON "invoices" ("delivery_note_id") WHERE "delivery_note_id" IS NOT NULL AND "invoice_type" = 'standard' AND "status" <> 'cancelled'`,
+    `ALTER TABLE "document_items" ADD COLUMN IF NOT EXISTS "order_item_id" bigint`,
+    // Печат: датум на промет (испорака) и основ за 0% ДДВ (извоз / обратно оданочување / ослободено)
+    `ALTER TABLE "invoices" ADD COLUMN IF NOT EXISTS "supply_date" date`,
+    `ALTER TABLE "invoices" ADD COLUMN IF NOT EXISTS "vat_exempt_reason" varchar(30)`,
+    // Фактура без испратница што ги изнела готовите производи од залиха (за откажувањето да ги врати)
+    `ALTER TABLE "invoices" ADD COLUMN IF NOT EXISTS "stock_moved" boolean DEFAULT false NOT NULL`,
+    // Износот на нарачка е без ДДВ (како ставките и рачно внесената нарачка); старите нарачки од понуда го носеле износот со ДДВ
+    `UPDATE "orders" o SET "total_amount" = qt."subtotal" FROM "quotations" qt
+      WHERE qt."converted_order_id" = o."id" AND o."total_amount" = qt."total_amount" AND qt."total_amount" <> qt."subtotal"`,
+    // Испратницата ја изнесува робата при креирање: старите „нацрт“/без статус всушност се издадени
+    `ALTER TABLE "delivery_notes" ALTER COLUMN "status" SET DEFAULT 'issued'`,
+    `UPDATE "delivery_notes" SET "status" = 'issued' WHERE "status" IS NULL OR "status" IN ('draft', 'pending')`,
+    // Испратница од налог за цела нарачка: производот од налогот што излегол без да е ставка (за враќање при откажување)
+    `ALTER TABLE "delivery_notes" ADD COLUMN IF NOT EXISTS "fg_moves" jsonb`,
+    // бројот на ставки на рачно внесените испратници бил 0
+    `UPDATE "delivery_notes" d SET "total_items" = x.n FROM (SELECT document_id, COUNT(*)::int AS n FROM document_items WHERE document_type = 'delivery_note' GROUP BY document_id) x
+      WHERE x.document_id = d.id AND d.total_items = 0`,
+    // Пренос меѓу магацини: се внесува како нацрт (порано базата предлагаше „pending“, статус што никаде не се користи)
+    `ALTER TABLE "stock_transfers" ALTER COLUMN "status" SET DEFAULT 'draft'`,
+    `UPDATE "stock_transfers" SET "status" = 'draft' WHERE "status" IS NULL OR "status" = 'pending'`,
 
   ];
 }

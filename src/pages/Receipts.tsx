@@ -1,7 +1,7 @@
 import { useState, useRef, useCallback, useEffect } from "react";
 import { DateInput } from "@/components/ui/date-input";
 import { useSearchParams, useNavigate } from "react-router";
-import { formatDate } from "@/lib/utils";
+import { formatDate, todayIso } from "@/lib/utils";
 import { trpc } from "@/providers/trpc";
 import { printReceipt } from "@/lib/print-documents";
 import { Button } from "@/components/ui/button";
@@ -16,7 +16,8 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Textarea } from "@/components/ui/textarea";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { toast } from "sonner";
-import { Plus, Search, CheckCircle, ClipboardCheck, Upload, FileText, X, Eye, Trash2, AlertCircle, AlertTriangle, ShieldAlert, Pencil, Printer } from "lucide-react";
+import { Plus, Search, CheckCircle, ClipboardCheck, Upload, FileText, X, Eye, Trash2, AlertCircle, AlertTriangle, ShieldAlert, Pencil, Printer, FileUp } from "lucide-react";
+import { PageTitle } from "@/components/layout/PageHeader";
 
 const statuses: Record<string, string> = { draft: "Нацрт", confirmed: "Потврдена", cancelled: "Откажана" };
 const statusColors: Record<string, string> = { draft: "bg-gray-100 text-gray-800", confirmed: "bg-emerald-100 text-emerald-800", cancelled: "bg-red-100 text-red-800" };
@@ -163,7 +164,7 @@ export default function Receipts() {
         setParsedDialogOpen(true);
         utils.ocr.parsedDocumentList.invalidate();
       } else {
-        toast.error(data.message ?? "Грешка при парсирање");
+        toast.error(data.message ?? "Документот не може да се прочита");
       }
     },
     onError: (e) => {
@@ -182,7 +183,7 @@ export default function Receipts() {
         setOcrText("");
         utils.ocr.parsedDocumentList.invalidate();
       } else {
-        toast.error(data.message ?? "Грешка при парсирање");
+        toast.error(data.message ?? "Документот не може да се прочита");
       }
     },
     onError: (e) => {
@@ -224,8 +225,9 @@ export default function Receipts() {
     const file = e.target.files?.[0];
     if (!file) return;
 
-    if (file.type !== "application/pdf" && !file.type.startsWith("image/")) {
-      toast.error("Само PDF и слики се поддржани");
+    e.target.value = ""; // истиот документ да може повторно да се избере
+    if (file.type !== "application/pdf" && !/\.pdf$/i.test(file.name)) {
+      toast.error("Само PDF документ со текст (не скенирана слика или фотографија)");
       return;
     }
 
@@ -246,7 +248,7 @@ export default function Receipts() {
 
   const handleTextParse = () => {
     if (!ocrText.trim()) {
-      toast.error("Внесете текст за парсирање");
+      toast.error("Залепете го текстот од приемницата");
       return;
     }
     setIsParsingText(true);
@@ -302,7 +304,7 @@ export default function Receipts() {
     if (!full) return;
     setForm({
       receiptNumber: full.receiptNumber ?? "", supplierId: full.supplierId ? String(full.supplierId) : "", poId: full.poId ? String(full.poId) : "",
-      warehouseId: full.warehouseId ? String(full.warehouseId) : "", receiptDate: String(full.receiptDate ?? "").slice(0, 10) || new Date().toISOString().slice(0, 10),
+      warehouseId: full.warehouseId ? String(full.warehouseId) : "", receiptDate: String(full.receiptDate ?? "").slice(0, 10) || todayIso(),
       supplierDocNumber: full.supplierDocNumber ?? "", transportCost: String(full.transportCost ?? "0"), customsCost: String(full.customsCost ?? "0"),
       otherCost: String(full.otherCost ?? "0"), notes: full.notes ?? "",
     });
@@ -413,7 +415,7 @@ export default function Receipts() {
     setItems(prev => [...prev, ...newItems]);
     setParsedDialogOpen(false);
     setDialogOpen(true);
-    toast.success(`Увезени ${newItems.length} ставки од парсираниот документ`);
+    toast.success(`Увезени ${newItems.length} ставки од прочитаниот документ`);
   };
 
   const handleConfirmParsedItem = (item: ParsedItem, materialId?: number) => {
@@ -437,15 +439,11 @@ export default function Receipts() {
   return (
     <div className="space-y-4">
       <Tabs value={uploadTab} onValueChange={setUploadTab}>
-        <div className="flex items-center justify-between">
-          <h1 className="text-2xl font-bold text-gray-900">Приемници</h1>
-          <div className="flex items-center gap-2">
-            <TabsList>
-              <TabsTrigger value="manual">Рачно</TabsTrigger>
-              <TabsTrigger value="upload">Учитување PDF/OCR</TabsTrigger>
-            </TabsList>
-          </div>
-        </div>
+        <PageTitle title="Приемници" description="Стока што влегува од добавувачи — рачен внес или од PDF, со атести и кон која нарачка е" />
+        <TabsList>
+          <TabsTrigger value="manual"><ClipboardCheck />Приемници</TabsTrigger>
+          <TabsTrigger value="upload"><FileUp />Од PDF</TabsTrigger>
+        </TabsList>
 
         {/* UPLOAD TAB */}
         <TabsContent value="upload" className="space-y-4">
@@ -465,7 +463,7 @@ export default function Receipts() {
                 <input
                   ref={fileInputRef}
                   type="file"
-                  accept=".pdf,image/*"
+                  accept=".pdf,application/pdf"
                   className="hidden"
                   onChange={handleFileUpload}
                 />
@@ -481,14 +479,14 @@ export default function Receipts() {
                 <div className="absolute inset-0 flex items-center">
                   <span className="w-full border-t" />
                 </div>
-                <div className="relative flex justify-center text-xs uppercase">
-                  <span className="bg-white px-2 text-gray-500">или внесете текст рачно (OCR резултат)</span>
+                <div className="relative flex justify-center text-xs">
+                  <span className="bg-white px-2 text-gray-500">или залепете го текстот од приемницата</span>
                 </div>
               </div>
 
               <div className="space-y-2">
                 <Textarea
-                  placeholder="Залепете го текстот од OCR тука... (на пр. 'Валцана плоча 2mm - 50 kg x 85.00 = 4250.00')"
+                  placeholder="Залепете го текстот од приемницата… (на пр. 'Валцана плоча 2mm - 50 kg x 85.00 = 4250.00')"
                   value={ocrText}
                   onChange={e => setOcrText(e.target.value)}
                   rows={5}
@@ -496,9 +494,8 @@ export default function Receipts() {
                 <Button
                   onClick={handleTextParse}
                   disabled={isParsingText || !ocrText.trim()}
-                  className="bg-emerald-700 hover:bg-emerald-800"
                 >
-                  {isParsingText ? "Се парсира..." : "Парсирај текст"}
+                  {isParsingText ? "Се чита…" : "Прочитај го текстот"}
                 </Button>
               </div>
 
@@ -567,9 +564,9 @@ export default function Receipts() {
           <div className="flex items-center justify-between">
             <Dialog open={dialogOpen} onOpenChange={(o) => { setDialogOpen(o); if (!o && editingId) { setEditingId(null); resetForm(); } }}>
               <DialogTrigger asChild>
-                <Button className="bg-emerald-700 hover:bg-emerald-800" onClick={() => { if (editingId) { setEditingId(null); resetForm(); } }}><Plus className="h-4 w-4 mr-1" /> Нова приемница</Button>
+                <Button onClick={() => { if (editingId) { setEditingId(null); resetForm(); } }}><Plus className="h-4 w-4 mr-1" /> Нова приемница</Button>
               </DialogTrigger>
-              <DialogContent className="max-w-3xl max-h-[90vh] overflow-y-auto">
+              <DialogContent className="sm:max-w-3xl max-h-[90vh] overflow-y-auto">
                 <DialogHeader><DialogTitle>{editingId ? `Измени приемница ${form.receiptNumber}` : "Нова приемница"}</DialogTitle></DialogHeader>
                 <div className="space-y-4">
                   <div className="rounded-lg border border-emerald-200 bg-emerald-50/50 p-3 space-y-1.5">
@@ -587,7 +584,7 @@ export default function Receipts() {
                         ))}
                       </SelectContent>
                     </Select>
-                    <p className="text-[11px] text-emerald-800/80">{form.poId ? "Ставките се од нарачката (преостаната количина). При потврдување, примената количина се запишува на нарачката." : openPos.length ? `${openPos.length} отворени нарачки — избери за ставките да се пополнат сами` : "Нема отворени набавни нарачки"}</p>
+                    <p className="text-xs text-emerald-800/80">{form.poId ? "Ставките се од нарачката (преостаната количина). При потврдување, примената количина се запишува на нарачката." : openPos.length ? `${openPos.length} отворени нарачки — избери за ставките да се пополнат сами` : "Нема отворени набавни нарачки"}</p>
                   </div>
                   <div className="grid grid-cols-2 gap-3">
                     <div className="space-y-1"><Label>Број *</Label><Input value={form.receiptNumber} onChange={e => setForm({ ...form, receiptNumber: e.target.value })} placeholder="ПР-001/2025" /></div>
@@ -597,7 +594,7 @@ export default function Receipts() {
                     <div className="space-y-1"><Label>Магацин *</Label>
                       <Select value={form.warehouseId} onValueChange={v => setForm({ ...form, warehouseId: v })}>
                         <SelectTrigger><SelectValue placeholder="Избери магацин" /></SelectTrigger>
-                        <SelectContent>{warehousesData?.map((w: any) => <SelectItem key={w.id} value={w.id.toString()}>{w.name}</SelectItem>)}</SelectContent>
+                        <SelectContent>{warehousesData?.filter((w: any) => w.isActive !== "inactive" || String(w.id) === form.warehouseId).map((w: any) => <SelectItem key={w.id} value={w.id.toString()}>{w.name}</SelectItem>)}</SelectContent>
                       </Select>
                     </div>
                     <div className="space-y-1"><Label>Добавувач</Label>
@@ -608,7 +605,7 @@ export default function Receipts() {
                     </div>
                   </div>
                   <div className="space-y-1"><Label>Број на документ од добавувач</Label><Input value={form.supplierDocNumber} onChange={e => setForm({ ...form, supplierDocNumber: e.target.value })} /></div>
-                  <div className="grid grid-cols-3 gap-3">
+                  <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
                     <div className="space-y-1"><Label>Транспорт</Label><Input type="number" value={form.transportCost} onChange={e => setForm({ ...form, transportCost: e.target.value })} /></div>
                     <div className="space-y-1"><Label>Царина</Label><Input type="number" value={form.customsCost} onChange={e => setForm({ ...form, customsCost: e.target.value })} /></div>
                     <div className="space-y-1"><Label>Други трошоци</Label><Input type="number" value={form.otherCost} onChange={e => setForm({ ...form, otherCost: e.target.value })} /></div>
@@ -625,77 +622,80 @@ export default function Receipts() {
                     </div>
                     <div className="grid grid-cols-1 md:grid-cols-[1fr_6rem_7rem_auto] gap-2 items-end">
                       <div className="space-y-1 min-w-0">
-                        <Label className="text-[11px] text-gray-500">Материјал</Label>
+                        <Label className="text-xs text-gray-500">Материјал</Label>
                         <MaterialPicker materials={materialsData as any} value={itemForm.materialId}
                           onSelect={(m) => setItemForm({ ...itemForm, materialId: String(m.id), unitPrice: itemForm.unitPrice && itemForm.unitPrice !== "0" ? itemForm.unitPrice : String(m.lastPurchasePrice ?? m.avgCost ?? "") })} />
                       </div>
                       <div className="space-y-1">
-                        <Label className="text-[11px] text-gray-500">Количина</Label>
+                        <Label className="text-xs text-gray-500">Количина</Label>
                         <Input type="number" step="0.001" className="text-xs" value={itemForm.quantity} onChange={e => setItemForm({ ...itemForm, quantity: e.target.value })} />
                       </div>
                       <div className="space-y-1">
-                        <Label className="text-[11px] text-gray-500">Цена (ден.)</Label>
+                        <Label className="text-xs text-gray-500">Цена (ден.)</Label>
                         <Input type="number" step="0.01" className="text-xs" value={itemForm.unitPrice} onChange={e => setItemForm({ ...itemForm, unitPrice: e.target.value })} />
                       </div>
                       <Button type="button" variant="outline" size="sm" className="h-9" onClick={addItem}>+ Додади</Button>
                     </div>
 
                     <button type="button" onClick={() => setShowCertFields(!showCertFields)}
-                      className="text-[11px] text-blue-600 hover:text-blue-800 underline">
+                      className="text-xs text-blue-600 hover:text-blue-800 underline">
                       {showCertFields ? "Скрий ги полињата за атест" : "Шаржа / атест (за носечки конструкции)"}
                     </button>
 
                     {showCertFields && (
                       <div className="grid grid-cols-1 md:grid-cols-4 gap-2 p-2.5 rounded-lg bg-blue-50/60 border border-blue-100">
                         <div className="space-y-1">
-                          <Label className="text-[11px] text-gray-500">Шаржа (heat no.)</Label>
+                          <Label className="text-xs text-gray-500">Шаржа (heat no.)</Label>
                           <Input className="text-xs h-8" placeholder="на пр. 512884"
                             value={itemForm.heatNumber}
                             onChange={e => setItemForm({ ...itemForm, heatNumber: e.target.value })} />
                         </div>
                         <div className="space-y-1">
-                          <Label className="text-[11px] text-gray-500">Број на атест</Label>
+                          <Label className="text-xs text-gray-500">Број на атест</Label>
                           <Input className="text-xs h-8" placeholder="на пр. 3.1/2026-441"
                             value={itemForm.certNumber}
                             onChange={e => setItemForm({ ...itemForm, certNumber: e.target.value })} />
                         </div>
                         <div className="space-y-1">
-                          <Label className="text-[11px] text-gray-500">Квалитет / стандард</Label>
+                          <Label className="text-xs text-gray-500">Квалитет / стандард</Label>
                           <Input className="text-xs h-8" placeholder="S235JR EN 10025"
                             value={itemForm.certStandard}
                             onChange={e => setItemForm({ ...itemForm, certStandard: e.target.value })} />
                         </div>
                         <div className="space-y-1">
-                          <Label className="text-[11px] text-gray-500">Линк до PDF</Label>
+                          <Label className="text-xs text-gray-500">Линк до PDF</Label>
                           <Input className="text-xs h-8" placeholder="https://…"
                             value={itemForm.certUrl}
                             onChange={e => setItemForm({ ...itemForm, certUrl: e.target.value })} />
                         </div>
-                        <p className="md:col-span-4 text-[10px] text-gray-500">
+                        <p className="md:col-span-4 text-[11px] text-gray-500">
                           Останува пополнето за следната ставка — обично целата испорака е од иста шаржа.
                         </p>
                       </div>
                     )}
                     {items.length > 0 && (
                       <div className="space-y-1.5">
-                        <div className="hidden md:grid md:grid-cols-[1fr_7rem_6rem_6.5rem_2rem] gap-2 px-2 text-[11px] uppercase tracking-wide text-gray-400">
+                        <div className="hidden md:grid md:grid-cols-[1fr_7rem_6rem_6.5rem_2rem] gap-2 px-2 text-xs text-gray-500">
                           <span>Материјал</span><span>Кол.</span><span>Цена</span><span className="text-right">Вкупно</span><span></span>
                         </div>
                         {items.map((it, idx) => {
                           const m = materialsData?.find((x: any) => x.id.toString() === it.materialId);
                           return (
-                            <div key={idx} className="grid grid-cols-[1fr_7rem_6rem_6.5rem_2rem] gap-2 items-center bg-white border rounded-md px-2 py-1.5">
+                            <div key={idx} className="grid grid-cols-[1fr_2rem] md:grid-cols-[1fr_7rem_6rem_6.5rem_2rem] gap-2 items-center bg-white border rounded-md px-2 py-1.5">
                               <span className="text-xs truncate">
-                                <span className="font-mono text-[10px] text-gray-400 mr-1">{m?.code}</span>{m?.name}
+                                <span className="font-mono text-[11px] text-gray-400 mr-1">{m?.code}</span>{m?.name}
                                 {it.heatNumber && (
-                                  <span className="ml-1.5 text-[10px] px-1.5 py-0.5 rounded bg-blue-100 text-blue-800 font-mono">
+                                  <span className="ml-1.5 text-[11px] px-1.5 py-0.5 rounded bg-blue-100 text-blue-800 font-mono">
                                     ш. {it.heatNumber}
                                   </span>
                                 )}
                               </span>
-                              <span className="flex items-center gap-1"><Input type="number" step="0.001" min="0" className="h-7 text-xs px-1.5 text-right" value={it.quantity} onChange={e => setItemQty(idx, e.target.value)} /><span className="text-[10px] text-gray-400">{it.unit}</span></span>
+                              {/* на телефон: количина, цена и вкупно се во втор ред под материјалот */}
+                              <div className="order-1 col-span-2 flex items-center justify-between gap-2 md:contents">
+                              <span className="flex w-28 items-center gap-1 md:w-auto"><Input type="number" step="0.001" min="0" className="h-7 text-xs px-1.5 text-right" value={it.quantity} onChange={e => setItemQty(idx, e.target.value)} /><span className="text-[11px] text-gray-400">{it.unit}</span></span>
                               <span className="text-xs">{Number(it.unitPrice).toLocaleString("mk-MK")}</span>
                               <span className="text-xs font-medium text-right whitespace-nowrap">{Number(it.totalPrice).toLocaleString("mk-MK")}</span>
+                              </div>
                               <Button size="sm" variant="ghost" className="h-7 w-7 p-0 text-red-500" onClick={() => removeItem(idx)}>
                                 <X className="h-3 w-3" />
                               </Button>
@@ -706,7 +706,7 @@ export default function Receipts() {
                     )}
                   </div>
                   <div className="space-y-1"><Label>Белешки</Label><Textarea value={form.notes} onChange={e => setForm({ ...form, notes: e.target.value })} /></div>
-                  <Button onClick={handleCreate} disabled={createMutation.isPending || editMutation.isPending} className="w-full bg-emerald-700 hover:bg-emerald-800">
+                  <Button onClick={handleCreate} disabled={createMutation.isPending || editMutation.isPending} className="w-full">
                     {createMutation.isPending || editMutation.isPending ? "Зачувување..." : editingId ? "Зачувај измени" : "Креирај приемница"}
                   </Button>
                 </div>
@@ -715,9 +715,9 @@ export default function Receipts() {
           </div>
 
           {(draftReceipts?.length ?? 0) > 0 && (
-            <div className="flex flex-wrap items-center gap-3 rounded-lg border border-primary/40 bg-primary/10 px-4 py-3">
-              <AlertTriangle className="h-5 w-5 text-primary shrink-0" />
-              <div className="flex-1 min-w-[220px] text-sm text-warning-foreground">
+            <div className="flex flex-wrap items-center gap-3 rounded-lg border border-amber-300 bg-amber-50 px-4 py-3">
+              <AlertTriangle className="h-5 w-5 text-amber-600 shrink-0" />
+              <div className="flex-1 min-w-[220px] text-sm text-amber-900">
                 <b>{draftReceipts!.length} {draftReceipts!.length === 1 ? "приемница е" : "приемници се"} во нацрт</b> — залихата за нив уште не е зголемена:{" "}
                 <span className="font-mono text-xs">{draftReceipts!.slice(0, 6).map((r: any) => r.receiptNumber).join(", ")}{draftReceipts!.length > 6 ? "…" : ""}</span>
               </div>
@@ -750,7 +750,7 @@ export default function Receipts() {
                       <TableCell>{r.supplierName ?? "-"}</TableCell>
                       <TableCell>
                         {warehousesData?.find((w: any) => w.id === r.warehouseId)?.name ?? "—"}
-                        {r.poId && <div className="text-[11px] text-emerald-700">по {poListData?.find((p: any) => p.id === r.poId)?.poNumber ?? "нарачка"}</div>}
+                        {r.poId && <div className="text-xs text-emerald-700">по {poListData?.find((p: any) => p.id === r.poId)?.poNumber ?? "нарачка"}</div>}
                       </TableCell>
                       <TableCell>{formatDate(r.receiptDate)}</TableCell>
                       <TableCell className="text-right tabular-nums font-medium">{Number(r.totalAmount ?? 0).toLocaleString("mk-MK", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ден.</TableCell>
@@ -790,7 +790,7 @@ export default function Receipts() {
 
       {/* Parsed Document Dialog */}
       <Dialog open={parsedDialogOpen} onOpenChange={setParsedDialogOpen}>
-        <DialogContent className="max-w-4xl max-h-[90vh] overflow-y-auto">
+        <DialogContent className="sm:max-w-4xl max-h-[90vh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
               <FileText className="h-5 w-5 text-emerald-700" />
@@ -800,7 +800,7 @@ export default function Receipts() {
 
           {selectedParsedDoc && (
             <div className="space-y-4">
-              <div className="grid grid-cols-3 gap-3 text-sm">
+              <div className="grid grid-cols-2 gap-3 text-sm sm:grid-cols-3">
                 <div><span className="text-gray-500">Добавувач:</span> {selectedParsedDoc.supplierName ?? "-"}</div>
                 <div><span className="text-gray-500">Број:</span> {selectedParsedDoc.invoiceNumber ?? "-"}</div>
                 <div><span className="text-gray-500">Вкупно:</span> {selectedParsedDoc.totalAmount ? `${parseFloat(String(selectedParsedDoc.totalAmount)).toFixed(2)} ${selectedParsedDoc.currency ?? "MKD"}` : "-"}</div>
@@ -920,7 +920,7 @@ export default function Receipts() {
 
               <div className="flex gap-2 pt-2">
                 <Button
-                  className="flex-1 bg-emerald-700 hover:bg-emerald-800"
+                  className="flex-1"
                   onClick={() => loadParsedIntoReceipt(selectedParsedDoc)}
                   disabled={!selectedParsedDoc.items?.some((it: ParsedItem) => it.isConfirmed === "confirmed" || (it.matchConfidence && parseFloat(String(it.matchConfidence)) > 60))}
                 >

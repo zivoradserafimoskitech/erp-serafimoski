@@ -4,6 +4,15 @@ import { TRPCError } from "@trpc/server";
 import { getPool } from "./queries/connection";
 
 export type SeqKind = "invoice" | "creditNote";
+
+/**
+ * Нацрт нема број од низата: го носи „НАЦРТ-<id>“, а вистинскиот број (следниот по ред, за годината на датумот)
+ * се доделува дури при издавање. Така откажан или избришан нацрт не остава празнина во низата.
+ */
+export const DRAFT_PREFIX = "НАЦРТ-";
+export const isDraftNumber = (n: unknown) => String(n ?? "").startsWith(DRAFT_PREFIX);
+export const seqKindOf = (invoiceType: string): SeqKind | null =>
+  invoiceType === "standard" ? "invoice" : invoiceType === "credit_note" ? "creditNote" : null;
 const RX: Record<SeqKind, { type: string; sql: (y: number) => string; parse: RegExp; fmt: (n: number, y: number) => string; label: string }> = {
   invoice: { type: "standard", sql: (y) => `^[0-9]+/${y}$`, parse: /^0*(\d+)\/(\d{4})$/, fmt: (n, y) => `${String(n).padStart(3, "0")}/${y}`, label: "фактура" },
   creditNote: { type: "credit_note", sql: (y) => `^КН-[0-9]+/${y}$`, parse: /^КН-0*(\d+)\/(\d{4})$/, fmt: (n, y) => `КН-${String(n).padStart(3, "0")}/${y}`, label: "книжно одобрување" },

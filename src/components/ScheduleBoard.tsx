@@ -68,7 +68,7 @@ export default function ScheduleBoard() {
           <Button size="sm" variant="outline" onClick={() => setFrom(shift(from, 7))}><ChevronRight className="h-4 w-4" /></Button>
           <span className="text-sm text-gray-500 ml-2 flex items-center gap-1.5"><CalendarDays className="h-4 w-4" />{dm(from)} – {dm(shift(from, 13))}</span>
         </div>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           <Button size="sm" variant="outline" onClick={() => setCfgOpen(true)}><Settings2 className="h-3.5 w-3.5 mr-1.5" />Машини и капацитет</Button>
           <Button size="sm" onClick={() => auto.mutate({})} disabled={auto.isPending}>
             <Wand2 className="h-3.5 w-3.5 mr-1.5" />Закажи автоматски
@@ -77,7 +77,7 @@ export default function ScheduleBoard() {
       </div>
 
       {noMachines && (
-        <div className="rounded-lg border border-primary/40 bg-primary/10 px-4 py-3 text-sm text-warning-foreground">
+        <div className="rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900">
           Нема внесени машини. Внеси ги во <b>Каталог → Машини</b>, па овде постави колку часа дневно работат и кои операции ги прават.
         </div>
       )}
@@ -92,7 +92,7 @@ export default function ScheduleBoard() {
                   const w = new Date(d + "T00:00:00Z").getUTCDay();
                   const we = w === 0 || w === 6;
                   const isToday = d === iso(new Date());
-                  return <th key={d} className={`px-1 py-2 border-b font-medium ${we ? "bg-gray-50 text-gray-300" : "text-gray-500"} ${isToday ? "text-primary" : ""}`}>
+                  return <th key={d} className={`px-1 py-2 border-b font-medium ${we ? "bg-gray-50 text-gray-400" : "text-gray-500"} ${isToday ? "text-primary" : ""}`}>
                     {DAY[w]}<div className="font-normal">{dm(d)}</div></th>;
                 })}
               </tr>
@@ -102,10 +102,10 @@ export default function ScheduleBoard() {
                 const row = data.cells.find(c => c.machineId === l.id)!;
                 return (
                   <tr key={l.id}>
-                    <td className={`sticky left-0 z-10 px-3 py-2 border-b align-top ${l.id === 0 ? "bg-primary/10" : "bg-white"}`}>
+                    <td className={`sticky left-0 z-10 px-3 py-2 border-b align-top ${l.id === 0 ? "bg-amber-50" : "bg-white"}`}>
                       <div className="font-medium text-gray-800 text-sm">{l.name}</div>
                       {l.id === 0
-                        ? <button className="text-[10.5px] text-primary hover:underline text-left leading-tight mt-0.5" onClick={() => setCfgOpen(true)}>Означи која машина ги работи →</button>
+                        ? <button className="text-[11px] text-primary hover:underline text-left leading-tight mt-0.5" onClick={() => setCfgOpen(true)}>Означи која машина ги работи →</button>
                         : <div className="text-gray-400">{l.hoursPerDay} ч/ден</div>}
                     </td>
                     {row.days.map(cell => {
@@ -118,17 +118,17 @@ export default function ScheduleBoard() {
                           {cell.hours > 0 && (
                             <div className="mb-1">
                               <div className="h-1 rounded-full bg-gray-100 overflow-hidden"><div className={`h-full ${bar}`} style={{ width: `${Math.min(100, pct * 100)}%` }} /></div>
-                              <div className={`text-[10px] mt-0.5 ${pct > 1 ? "text-red-600 font-semibold" : "text-gray-400"}`}>{cell.hours}/{l.hoursPerDay} ч</div>
+                              <div className={`text-[11px] mt-0.5 ${pct > 1 ? "text-red-600 font-semibold" : "text-gray-400"}`}>{cell.hours}/{l.hoursPerDay} ч</div>
                             </div>
                           )}
                           <div className="space-y-1">
                             {cell.items.map(it => (
-                              <button key={it.opId} className={`w-full text-left rounded px-1.5 py-1 border text-[10.5px] leading-tight hover:ring-2 hover:ring-primary/30
+                              <button key={it.opId} className={`w-full text-left rounded px-1.5 py-1 border text-[11px] leading-tight hover:ring-2 hover:ring-primary/30
                                 ${it.status === "in_progress" ? "bg-blue-50 border-blue-200" : it.priority === "urgent" ? "bg-red-50 border-red-200" : it.priority === "high" ? "bg-orange-50 border-orange-200" : "bg-white border-gray-200"}
                                 ${it.parts > 1 ? (it.part === 1 ? "border-l-4" : "border-dashed") : ""}`}
                                 title={it.parts > 1 ? `Вкупно ${it.totalHours} ч, ден ${it.part} од ${it.parts}` : undefined}
                                 onClick={() => setEdit({ opId: it.opId, label: `${it.woNumber} · ${OPS[it.operation] ?? it.operation}`, machineId: String(l.id || ""), date: it.start })}>
-                                <div className="font-mono font-semibold flex items-center justify-between gap-1">{it.woNumber}{it.parts > 1 && <span className="font-sans font-normal text-[9.5px] text-gray-400">{it.part}/{it.parts}</span>}</div>
+                                <div className="font-mono font-semibold flex items-center justify-between gap-1">{it.woNumber}{it.parts > 1 && <span className="font-sans font-normal text-[11px] text-gray-400">{it.part}/{it.parts}</span>}</div>
                                 <div className="text-gray-500 truncate">{OPS[it.operation] ?? it.operation} · {it.hours}ч{it.parts > 1 ? ` од ${it.totalHours}` : ""}</div>
                               </button>
                             ))}
@@ -159,7 +159,7 @@ export default function ScheduleBoard() {
                     <span className="font-mono text-xs font-semibold w-28 shrink-0">{u.woNumber}</span>
                     <span className="flex-1 truncate">{u.sequence}. {OPS[u.operation] ?? u.operation}</span>
                     <span className="text-xs text-gray-400">{u.hours} ч</span>
-                    {u.priority === "urgent" && <Badge className="bg-red-100 text-red-700 text-[10px]">итно</Badge>}
+                    {u.priority === "urgent" && <Badge className="bg-red-100 text-red-700 text-[11px]">итно</Badge>}
                   </button>
                   <button className="p-1.5 mr-1 rounded text-gray-400 hover:text-red-600 hover:bg-red-50" title="Откажи ја операцијата (не се работи)" aria-label="Откажи"
                     disabled={skipOp.isPending} onClick={() => skip(u)}><X className="h-4 w-4" /></button>
@@ -177,7 +177,7 @@ export default function ScheduleBoard() {
                   <span className="font-mono text-xs font-semibold w-28">{p.woNumber}</span>
                   <span className="flex-1 text-gray-600">{p.date ? `готово на ${dmy(p.date)}` : "незакажано"}{p.unscheduled > 0 && p.date ? ` (+${p.unscheduled} незакажани)` : ""}</span>
                   {p.plannedEnd && <span className={`text-xs ${p.late ? "text-red-600" : "text-gray-400"}`}>рок {dmy(p.plannedEnd)}</span>}
-                  {p.late && <Badge className="bg-red-100 text-red-700 text-[10px] flex items-center gap-1"><AlertTriangle className="h-3 w-3" />доцни</Badge>}
+                  {p.late && <Badge className="bg-red-100 text-red-700 text-[11px] flex items-center gap-1"><AlertTriangle className="h-3 w-3" />доцни</Badge>}
                 </div>
               ))}
             </div>
@@ -231,7 +231,7 @@ export default function ScheduleBoard() {
                     const auto = !m.operations.length && machineDoes(m, k); // препознаено по името
                     return (
                       <button key={k} title={auto ? "Препознаено по името на машината — кликни за да го потврдиш" : undefined}
-                        className={`text-xs rounded-full px-2.5 py-1 border ${on ? "bg-warning/15 border-primary/40 text-warning-foreground" : auto ? "bg-primary/10 border-dashed border-primary/40 text-foreground/80" : "bg-white text-gray-500"}`}
+                        className={`text-xs rounded-full px-2.5 py-1 border ${on ? "bg-primary border-primary text-white" : auto ? "bg-primary/10 border-dashed border-primary/50 text-foreground" : "bg-white text-gray-500"}`}
                         onClick={() => {
                           const base = m.operations.length ? m.operations : Object.keys(OPS).filter(x => machineDoes(m, x));
                           const next = base.includes(k) ? base.filter((x: any) => x !== k) : [...base, k];
@@ -241,7 +241,7 @@ export default function ScheduleBoard() {
                   })}
                 </div>
                 {!m.operations.length && (
-                  <p className="text-[11px] text-gray-400">{Object.keys(OPS).some(k => machineDoes(m, k)) ? "Испрекинато = препознаено по името. Кликни за да промениш." : "Не е препознаена ниту една операција — означи ги рачно."}</p>
+                  <p className="text-xs text-gray-400">{Object.keys(OPS).some(k => machineDoes(m, k)) ? "Испрекинато = препознаено по името. Кликни за да промениш." : "Не е препознаена ниту една операција — означи ги рачно."}</p>
                 )}
               </div>
             ))}

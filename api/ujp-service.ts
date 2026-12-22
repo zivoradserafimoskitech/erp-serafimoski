@@ -443,14 +443,8 @@ function buildUJPPayload(p: UJPInvoicePayload): any {
       vatRate: item.vatRate,
       vatAmount: item.vatAmount,
     })),
-    taxTotals: [
-      {
-        taxType: "VAT",
-        taxableAmount: p.subtotal,
-        taxAmount: p.vatAmount,
-        taxPercentage: p.items[0]?.vatRate ?? 18,
-      },
-    ],
+    // ДДВ по стапки од ставките (порано: една ставка со стапката на првата ставка)
+    taxTotals: taxTotalsOf(p),
     legalMonetaryTotal: {
       lineExtensionAmount: p.subtotal,
       taxExclusiveAmount: p.subtotal,
@@ -459,6 +453,26 @@ function buildUJPPayload(p: UJPInvoicePayload): any {
     },
     note: p.notes || "",
   };
+}
+
+/** Основица и ДДВ по стапка; ако ставките не се совпаѓаат со збировите — една група од збировите. */
+function taxTotalsOf(p: UJPInvoicePayload) {
+  const r2 = (n: number) => Math.round(n * 100) / 100;
+  const m = new Map<number, { base: number; vat: number }>();
+  for (const it of p.items) {
+    const rate = Number(it.vatRate) || 0, base = Number(it.totalPrice) || 0;
+    const g = m.get(rate) ?? { base: 0, vat: 0 };
+    g.base += base; g.vat += base * rate / 100; m.set(rate, g);
+  }
+  const groups = [...m.entries()].sort((a, b) => b[0] - a[0]).map(([rate, g]) => ({ taxType: "VAT", taxableAmount: r2(g.base), taxAmount: r2(g.vat), taxPercentage: rate }));
+  const tol = 0.5 + 0.01 * p.items.length;
+  const fits = groups.length > 0 && Math.abs(groups.reduce((a, g) => a + g.taxableAmount, 0) - p.subtotal) <= tol && Math.abs(groups.reduce((a, g) => a + g.taxAmount, 0) - p.vatAmount) <= tol;
+  if (!fits) return [{ taxType: "VAT", taxableAmount: p.subtotal, taxAmount: p.vatAmount, taxPercentage: p.subtotal ? r2(p.vatAmount / p.subtotal * 100) : 0 }];
+  // заокружување: збирот на ДДВ е точно ДДВ од фактурата
+  const diff = r2(p.vatAmount - groups.reduce((a, g) => a + g.taxAmount, 0));
+  const last = [...groups].reverse().find((g) => g.taxPercentage > 0);
+  if (last && diff) last.taxAmount = r2(last.taxAmount + diff);
+  return groups;
 }
 
 function mapUnitCode(unit: string): string {
@@ -472,6 +486,7 @@ function mapUnitCode(unit: string): string {
     set: "SET",
     l: "LTR",
     job: "C62",
+    "ком": "C62", "м": "MTR", "м2": "MTK", "м²": "MTK", "кг": "KGM", "час": "HUR", "ч": "HUR", "л": "LTR", "т": "TNE", "t": "TNE", "сет": "SET",
   };
   return map[unit] || "C62";
 }
@@ -528,15 +543,36 @@ function parseStatusResponse(data: any): UJPStatusResponse {
 /**
  * Генерирање на УЈП XML формат (UBL 2.1 Invoice)
  */
+/**
+ * UBL 2.1 XML на фактура / книжно одобрување (за преглед и архива).
+ * Продавачот и купувачот ги дава повикувачот (Подесувања и клиентот) — нема измислени податоци; празно останува празно.
+ * ДДВ по стапки од ставките; категорија за 0% според основот (извоз / обратно оданочување / ослободено).
+ * Напомена: структурата не е проверена со официјалната шема на УЈП — пред продукција да се потврди.
+ */
 export function generateUJPXml(invoice: any): string {
-  const issueDate = invoice.issueDate
-    ? String(invoice.issueDate).split("T")[0]
-    : new Date().toISOString().split("T")[0];
-  const total = invoice.totalAmount || "0";
-  const vat = invoice.vatAmount || "0";
-  const subtotal = invoice.subtotal || "0";
-  const vatRate = invoice.vatRate ?? "18";
+  const issueDate = invoice.issueDate ? String(invoice.issueDate instanceof Date ? invoice.issueDate.toISOString() : invoice.issueDate).split("T")[0] : "";
   const currency = invoice.currency || "MKD";
+  const r2 = (n: number) => (Math.round(n * 100) / 100).toFixed(2);
+  const items: any[] = invoice.items || [];
+  const reason = String(invoice.vatExemptReason ?? "");
+  const cat = (rate: number) => (rate > 0 ? "S" : reason === "export" ? "G" : reason === "reverse_charge" ? "AE" : reason === "exempt" ? "E" : "Z");
+  // ДДВ по стапки (од ставките; без ставки — од заглавјето)
+  const groups = new Map<number, { base: number; vat: number }>();
+  if (items.length) for (const it of items) {
+    const rate = Number(it.vatRate) || 0, base = Number(it.totalPrice) || 0;
+    const g = groups.get(rate) ?? { base: 0, vat: 0 };
+    g.base += base; g.vat += base * rate / 100;
+    groups.set(rate, g);
+  } else groups.set(Number(invoice.vatRate) || 0, { base: Number(invoice.subtotal) || 0, vat: Number(invoice.vatAmount) || 0 });
+  const isCredit = invoice.invoiceType === "credit_note";
+  const party = (name: string, edb: string, address?: string, city?: string, country?: string) => `
+    <cac:Party>
+      ${address || city ? `<cac:PostalAddress>${address ? `<cbc:StreetName>${escapeXml(address)}</cbc:StreetName>` : ""}${city ? `<cbc:CityName>${escapeXml(city)}</cbc:CityName>` : ""}${country ? `<cac:Country><cbc:Name>${escapeXml(country)}</cbc:Name></cac:Country>` : ""}</cac:PostalAddress>` : ""}
+      <cac:PartyLegalEntity>
+        <cbc:RegistrationName>${escapeXml(name || "")}</cbc:RegistrationName>
+        <cbc:CompanyID>${escapeXml(edb || "")}</cbc:CompanyID>
+      </cac:PartyLegalEntity>
+    </cac:Party>`;
 
   return `<?xml version="1.0" encoding="UTF-8"?>
 <Invoice xmlns="urn:oasis:names:specification:ubl:schema:xsd:Invoice-2"
@@ -544,56 +580,43 @@ export function generateUJPXml(invoice: any): string {
          xmlns:cbc="urn:oasis:names:specification:ubl:schema:xsd:CommonBasicComponents-2">
   <cbc:ID>${escapeXml(invoice.invoiceNumber)}</cbc:ID>
   <cbc:IssueDate>${issueDate}</cbc:IssueDate>
-  <cbc:InvoiceTypeCode>380</cbc:InvoiceTypeCode>
+  ${invoice.dueDate ? `<cbc:DueDate>${String(invoice.dueDate instanceof Date ? invoice.dueDate.toISOString() : invoice.dueDate).split("T")[0]}</cbc:DueDate>` : ""}
+  <cbc:InvoiceTypeCode>${isCredit ? "381" : "380"}</cbc:InvoiceTypeCode>
   <cbc:DocumentCurrencyCode>${currency}</cbc:DocumentCurrencyCode>
   <cbc:TaxCurrencyCode>${currency}</cbc:TaxCurrencyCode>
-  <cac:AccountingSupplierParty>
-    <cac:Party>
-      <cac:PartyLegalEntity>
-        <cbc:RegistrationName>${escapeXml(invoice.sellerName || "Вашата Фирма")}</cbc:RegistrationName>
-        <cbc:CompanyID>${escapeXml(invoice.sellerEdb || "MK1234567890123")}</cbc:CompanyID>
-      </cac:PartyLegalEntity>
-      ${invoice.sellerVatNumber ? `<cbc:CompanyID schemeID="VAT">${escapeXml(invoice.sellerVatNumber)}</cbc:CompanyID>` : ""}
-    </cac:Party>
+  <cac:AccountingSupplierParty>${party(invoice.sellerName, invoice.sellerEdb, invoice.sellerAddress)}
   </cac:AccountingSupplierParty>
-  <cac:AccountingCustomerParty>
-    <cac:Party>
-      <cac:PartyLegalEntity>
-        <cbc:RegistrationName>${escapeXml(invoice.buyerName || invoice.customerName || "")}</cbc:RegistrationName>
-        <cbc:CompanyID>${escapeXml(invoice.buyerEdb || "")}</cbc:CompanyID>
-      </cac:PartyLegalEntity>
-      ${invoice.buyerVatNumber ? `<cbc:CompanyID schemeID="VAT">${escapeXml(invoice.buyerVatNumber)}</cbc:CompanyID>` : ""}
-    </cac:Party>
+  <cac:AccountingCustomerParty>${party(invoice.buyerName, invoice.buyerEdb, invoice.buyerAddress, invoice.buyerCity, invoice.buyerCountry)}
   </cac:AccountingCustomerParty>
+  ${invoice.supplyDate ? `<cac:Delivery><cbc:ActualDeliveryDate>${String(invoice.supplyDate instanceof Date ? invoice.supplyDate.toISOString() : invoice.supplyDate).split("T")[0]}</cbc:ActualDeliveryDate></cac:Delivery>` : ""}
   <cac:TaxTotal>
-    <cbc:TaxAmount currencyID="${currency}">${vat}</cbc:TaxAmount>
+    <cbc:TaxAmount currencyID="${currency}">${r2(Number(invoice.vatAmount) || 0)}</cbc:TaxAmount>${[...groups.entries()].map(([rate, g]) => `
     <cac:TaxSubtotal>
-      <cbc:TaxableAmount currencyID="${currency}">${subtotal}</cbc:TaxableAmount>
-      <cbc:TaxAmount currencyID="${currency}">${vat}</cbc:TaxAmount>
+      <cbc:TaxableAmount currencyID="${currency}">${r2(g.base)}</cbc:TaxableAmount>
+      <cbc:TaxAmount currencyID="${currency}">${r2(g.vat)}</cbc:TaxAmount>
       <cac:TaxCategory>
-        <cbc:ID>S</cbc:ID>
-        <cbc:Percent>${vatRate}</cbc:Percent>
-        <cac:TaxScheme>
-          <cbc:ID>VAT</cbc:ID>
-        </cac:TaxScheme>
+        <cbc:ID>${cat(rate)}</cbc:ID>
+        <cbc:Percent>${rate}</cbc:Percent>
+        <cac:TaxScheme><cbc:ID>VAT</cbc:ID></cac:TaxScheme>
       </cac:TaxCategory>
-    </cac:TaxSubtotal>
+    </cac:TaxSubtotal>`).join("")}
   </cac:TaxTotal>
   <cac:LegalMonetaryTotal>
-    <cbc:LineExtensionAmount currencyID="${currency}">${subtotal}</cbc:LineExtensionAmount>
-    <cbc:TaxExclusiveAmount currencyID="${currency}">${subtotal}</cbc:TaxExclusiveAmount>
-    <cbc:TaxInclusiveAmount currencyID="${currency}">${total}</cbc:TaxInclusiveAmount>
-    <cbc:PayableAmount currencyID="${currency}">${total}</cbc:PayableAmount>
+    <cbc:LineExtensionAmount currencyID="${currency}">${r2(Number(invoice.subtotal) || 0)}</cbc:LineExtensionAmount>
+    <cbc:TaxExclusiveAmount currencyID="${currency}">${r2(Number(invoice.subtotal) || 0)}</cbc:TaxExclusiveAmount>
+    <cbc:TaxInclusiveAmount currencyID="${currency}">${r2(Number(invoice.totalAmount) || 0)}</cbc:TaxInclusiveAmount>
+    <cbc:PayableAmount currencyID="${currency}">${r2(Number(invoice.totalAmount) || 0)}</cbc:PayableAmount>
   </cac:LegalMonetaryTotal>
-  ${(invoice.items || [])
+  ${items
       .map(
         (item: any, idx: number) => `
   <cac:InvoiceLine>
     <cbc:ID>${idx + 1}</cbc:ID>
-    <cbc:InvoicedQuantity unitCode="${mapUnitCode(item.unit || "pcs")}">${item.quantity}</cbc:InvoicedQuantity>
+    <cbc:InvoicedQuantity unitCode="${mapUnitCode(item.unit || "ком")}">${item.quantity}</cbc:InvoicedQuantity>
     <cbc:LineExtensionAmount currencyID="${currency}">${item.totalPrice || item.lineTotal || "0"}</cbc:LineExtensionAmount>
     <cac:Item>
       <cbc:Name>${escapeXml(item.description)}</cbc:Name>
+      <cac:ClassifiedTaxCategory><cbc:ID>${cat(Number(item.vatRate) || 0)}</cbc:ID><cbc:Percent>${Number(item.vatRate) || 0}</cbc:Percent><cac:TaxScheme><cbc:ID>VAT</cbc:ID></cac:TaxScheme></cac:ClassifiedTaxCategory>
     </cac:Item>
     <cac:Price>
       <cbc:PriceAmount currencyID="${currency}">${item.unitPrice}</cbc:PriceAmount>

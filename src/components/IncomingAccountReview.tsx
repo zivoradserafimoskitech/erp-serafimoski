@@ -34,9 +34,9 @@ export default function IncomingAccountReview() {
   return (
     <>
       {items.length > 0 && (
-        <div className="flex flex-wrap items-center gap-3 rounded-lg border border-primary/40 bg-primary/10 px-4 py-3 mb-3">
-          <HelpCircle className="h-5 w-5 text-primary shrink-0" />
-          <div className="flex-1 min-w-[220px] text-sm text-warning-foreground">
+        <div className="flex flex-wrap items-center gap-3 rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 mb-3">
+          <HelpCircle className="h-5 w-5 text-amber-600 shrink-0" />
+          <div className="flex-1 min-w-[220px] text-sm text-amber-900">
             <b>{items.length} {items.length === 1 ? "влезна фактура чека" : "влезни фактури чекаат"} одговор</b> — програмата не знае што е купено (материјал, струја, закупнина...).
           </div>
           <Button size="sm" onClick={() => { setIdx(0); setOpen(true); }}>Одговори <ChevronRight className="h-4 w-4 ml-1" /></Button>

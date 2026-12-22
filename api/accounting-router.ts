@@ -4,11 +4,11 @@ import { eq, desc, and, sql } from "drizzle-orm";
 // PostgreSQL compat
 import { createRouter, publicQuery } from "./middleware";
 import { listLimit } from "./list-limit";
-import { openDocs, refreshPaymentStatus, assertNoPayments, manualPartnerBalances, type OpenDoc } from "./payment-status";
-import { guessExpenseAccount, toMkd, vatMismatch } from "@contracts/finance";
+import { openDocs, refreshPaymentStatus, assertNoPayments, manualPartnerBalances, advanceAllocations, paidByDoc, type OpenDoc, type PayWarning } from "./payment-status";
+import { guessExpenseAccount, toMkd, vatMismatch, round2 } from "@contracts/finance";
 import { loadRates, iso } from "./rates-helper";
 import { assertOpen } from "./period-lock";
-import { assertSequential, nextSequential, isLastInSequence } from "./invoice-numbering";
+import { assertSequential, nextSequential, isLastInSequence, isDraftNumber, seqKindOf } from "./invoice-numbering";
 import { getDb, getPool } from "./queries/connection";
 import {
   invoices, incomingInvoices, documentItems,
@@ -20,6 +20,7 @@ import {
 } from "@db/schema";
 import { sendInvoice, checkInvoiceStatus, lookupCompany, generateUJPXml, getActiveCertificates, storeCertificate, type UJPInvoicePayload } from "./ujp-service";
 import { logAudit } from "./audit-helper";
+import { mkToday, assertChronology, assertTotals, orderHasDeliveryNote, proformaForInvoice, invoicesForProformas, reserveDraftId } from "./invoice-flow";
 
 /** ДДВ на влезна фактура мора да одговара на стапката; при обратно оданочување добавувачот не пресметува ДДВ. */
 function checkIncomingVat(inv: { subtotal?: string; vatRate?: string; vatAmount?: string; reverseCharge?: boolean }, items?: { totalPrice: string; vatRate?: string }[]) {
@@ -31,6 +32,87 @@ function checkIncomingVat(inv: { subtotal?: string; vatRate?: string; vatAmount?
   }
   const bad = vatMismatch({ base, rate, vat, items: (items ?? []).map(i => ({ total: Number(i.totalPrice) || 0, rate: Number(i.vatRate ?? rate) || 0 })) });
   if (bad) throw new TRPCError({ code: "BAD_REQUEST", message: `ДДВ не одговара на стапката: ${base.toLocaleString("mk-MK")} × ${rate}% = ${bad.expected.toLocaleString("mk-MK", { minimumFractionDigits: 2 })}, а внесено е ${vat.toLocaleString("mk-MK", { minimumFractionDigits: 2 })}. Провери ја стапката или износот.` });
+}
+
+/**
+ * Аванси што се одбиваат од фактурата (во нејзината валута): нејзиниот дел од уплатените аванси по про-фактурите на зделката.
+ * Издадена — распределбата по ред на издавање (истото правило како статусот на плаќање и книжењето);
+ * нацрт — остатокот од авансите што уште не е одбиен од издадените фактури (до износот на нацртот).
+ */
+async function invoiceAdvances(inv: any): Promise<{ proformaId: number; number: string; amount: number }[]> {
+  if (inv.status === "cancelled" || inv.invoiceType !== "standard") return [];
+  const { allocs } = await advanceAllocations({ invoiceId: inv.id, previewDraftId: inv.status === "draft" ? inv.id : undefined });
+  return allocs.filter((a) => a.invId === Number(inv.id)).map((a) => ({ proformaId: a.pfId, number: a.pfNumber, amount: round2(a.amountInv) }));
+}
+
+/** Ставка на излезна фактура (нова фактура и уредување нацрт). */
+const invoiceItemInput = z.object({
+  description: z.string().min(1),
+  quantity: z.string(),
+  unit: z.string().default("ком"),
+  unitPrice: z.string(),
+  discount: z.string().default("0"),
+  totalPrice: z.string(),
+  vatRate: z.string().default("18"),
+  notes: z.string().optional(),
+  productId: z.number().optional(),
+  serviceId: z.number().optional(),
+  itemType: z.enum(["product", "service", "manual"]).default("manual"),
+});
+const ymd = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+const EXEMPT = z.enum(["export", "exempt", "reverse_charge"]);
+
+/** Нарачката (ако е избрана) мора да е на истиот клиент. */
+async function assertOrderOfCustomer(orderId: number | null | undefined, customerId: number) {
+  if (!orderId) return;
+  const o = (await getPool().query(`SELECT order_number, customer_id FROM orders WHERE id = $1`, [orderId])).rows[0];
+  if (!o) throw new TRPCError({ code: "BAD_REQUEST", message: "Нарачката не постои" });
+  if (Number(o.customer_id) !== Number(customerId)) throw new TRPCError({ code: "BAD_REQUEST", message: `Нарачката ${o.order_number} е на друг клиент` });
+}
+
+/** Откажана фактура без испратница: производите што излегле со неа се враќаат на залиха, испорачаното по нарачка се враќа. */
+async function undoInvoiceStock(invoiceId: number) {
+  const inv = (await getPool().query(`SELECT id, invoice_number, order_id, stock_moved FROM invoices WHERE id = $1`, [invoiceId])).rows[0];
+  if (!inv?.stock_moved) return;
+  const { reverseSaleStock } = await import("./sales-stock");
+  const items = (await getPool().query(`SELECT description, quantity, product_id, order_item_id FROM document_items
+    WHERE document_id = $1 AND document_type = 'invoice' AND item_type = 'product' AND product_id IS NOT NULL ORDER BY id`, [invoiceId])).rows;
+  await reverseSaleStock(items.map((i: any) => ({
+    description: i.description, quantity: Number(i.quantity) || 0, itemType: "product", productId: Number(i.product_id),
+    orderItemId: i.order_item_id ? Number(i.order_item_id) : null,
+  })), { docType: "invoice", docId: invoiceId, number: String(inv.invoice_number) }, inv.order_id ? Number(inv.order_id) : null);
+  await getPool().query(`UPDATE invoices SET stock_moved = false WHERE id = $1`, [invoiceId]);
+}
+
+/** Фактурирана испратница не се откажува ниту брише додека фактурата не е откажана (фактурата би останала без основа). */
+async function assertDnNotInvoiced(dn: any) {
+  const inv = (await getPool().query(`SELECT invoice_number, status FROM invoices WHERE delivery_note_id = $1 AND status <> 'cancelled' ORDER BY id LIMIT 1`, [dn.id])).rows[0];
+  if (inv) throw new TRPCError({ code: "BAD_REQUEST", message: `Испратницата ${dn.dn_number} е фактурирана (${inv.status === "draft" ? "нацрт" : "фактура"} ${inv.invoice_number}). Прво откажете ја фактурата.` });
+}
+
+/** Враќање на испратница: готовите производи и материјалот на залиха, испорачаното по нарачка и статусот на нарачката. */
+async function undoDeliveryNote(dn: any) {
+  await assertDnNotInvoiced(dn);
+  const { reverseSaleStock, materialMovesOf } = await import("./sales-stock");
+  const doc = { docType: "delivery_note" as const, docId: Number(dn.id), number: String(dn.dn_number) };
+  // излезот на материјал е книжен во главната книга — во заклучен период не се менува
+  for (const m of await materialMovesOf(doc)) await assertOpen(m.created_at, `Испратница ${dn.dn_number}`);
+  const items = (await getPool().query(`SELECT description, quantity, item_type, product_id, material_id, order_item_id FROM document_items
+    WHERE document_id = $1 AND document_type = 'delivery_note' ORDER BY id`, [dn.id])).rows;
+  // испратница од налог за цела нарачка: производот од налогот излегол без да е ставка — се враќа во истиот ред
+  for (const m of (Array.isArray(dn.fg_moves) ? dn.fg_moves : []) as { fgId: number; productId: number; qty: number }[]) {
+    const upd = await getPool().query(`UPDATE finished_goods_stock SET quantity = quantity + $2, updated_at = now() WHERE id = $1`, [m.fgId, Number(m.qty).toFixed(3)]);
+    if (!upd.rowCount) {
+      const { restockFg } = await import("./fg-stock-helper");
+      await restockFg(Number(m.productId), Number(m.qty), { notes: `Вратено: ${dn.dn_number}` });
+    }
+  }
+  if (dn.fg_moves) await getPool().query(`UPDATE delivery_notes SET fg_moves = NULL WHERE id = $1`, [dn.id]);
+  await reverseSaleStock(items.map((i: any) => ({
+    description: i.description, quantity: Number(i.quantity) || 0, itemType: i.item_type,
+    productId: i.product_id ? Number(i.product_id) : null, materialId: i.material_id ? Number(i.material_id) : null,
+    orderItemId: i.order_item_id ? Number(i.order_item_id) : null,
+  })), doc, dn.order_id ? Number(dn.order_id) : null, { matchByProduct: true });
 }
 
 export const accountingRouter = createRouter({
@@ -49,14 +131,17 @@ export const accountingRouter = createRouter({
           vatAmount: invoices.vatAmount, totalAmount: invoices.totalAmount,
           currency: invoices.currency, notes: invoices.notes,
           eInvoiceId: invoices.eInvoiceId, originalInvoiceId: invoices.originalInvoiceId,
+          proformaId: invoices.proformaId, quotationId: invoices.quotationId,
           createdAt: invoices.createdAt,
           customerName: customers.name, customerCompany: customers.company,
         })
         .from(invoices)
         .leftJoin(customers, eq(invoices.customerId, customers.id))
         .orderBy(desc(invoices.createdAt)).limit(listLimit(input as any));
+      // про-фактура → фактурата што ја покрива (за копчето „Фактура“ / врската во листата)
+      const madeBy = await invoicesForProformas();
 
-      let filtered = result;
+      let filtered: any[] = result.map((r: any) => (r.invoiceType === "proforma" ? { ...r, madeInvoice: madeBy.get(Number(r.id)) ?? null } : r));
       if (input?.status) filtered = filtered.filter((r: any) => r.status === input.status);
       if (input?.type) filtered = filtered.filter((r: any) => r.invoiceType === input.type);
       if (input?.customerId) filtered = filtered.filter((r: any) => r.customerId === input.customerId);
@@ -91,12 +176,26 @@ export const accountingRouter = createRouter({
         createdAt: documentItems.createdAt,
       }).from(documentItems).where(and(eq(documentItems.documentId, input.id), eq(documentItems.documentType, "invoice")));
       const cust = await db.select().from(customers).where(eq(customers.id, inv[0].customerId));
-      return { ...inv[0], items, customer: cust[0] ?? null };
+      const i0: any = inv[0];
+      const pool = getPool();
+      // про-фактура: фактурата направена од неа; фактура: про-фактурата и авансите што се одбиваат
+      const madeInvoice = i0.invoiceType === "proforma" ? ((await invoicesForProformas([i0.id])).get(i0.id) ?? null) : null;
+      const proforma = i0.proformaId ? ((await pool.query(`SELECT id, invoice_number AS number FROM invoices WHERE id = $1`, [i0.proformaId])).rows[0] ?? null) : null;
+      const deliveryNote = i0.deliveryNoteId ? ((await pool.query(`SELECT id, dn_number AS number FROM delivery_notes WHERE id = $1`, [i0.deliveryNoteId])).rows[0] ?? null) : null;
+      const original = i0.originalInvoiceId ? ((await pool.query(`SELECT id, invoice_number AS number FROM invoices WHERE id = $1`, [i0.originalInvoiceId])).rows[0] ?? null) : null;
+      const advances = i0.invoiceType === "standard" ? await invoiceAdvances(i0) : [];
+      // уплати во друга валута без курс за тој ден — не се засметани (фактурата не смее да изгледа платена)
+      const warns: PayWarning[] = [];
+      if (i0.status !== "cancelled") await paidByDoc(undefined, { docType: "invoice", id: i0.id }, undefined, (w) => warns.push(w));
+      const fmt = (n: number) => n.toLocaleString("mk-MK", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+      const paymentWarnings = warns.map((w) => `Уплата од ${fmt(w.amount)} ${w.currency === "MKD" ? "ден." : w.currency} (${w.date.slice(8, 10)}.${w.date.slice(5, 7)}.${w.date.slice(0, 4)}) не е засметана — нема курс за ${[w.currency, w.docCurrency].filter((c) => c !== "MKD").join(" и ")} на тој ден. Внеси го во Финансии → Курсна листа.`);
+      return { ...inv[0], items, customer: cust[0] ?? null, madeInvoice, proforma, deliveryNote, original, advances, paymentWarnings };
     }),
 
   invoiceCreate: publicQuery
     .input(z.object({
-      invoiceNumber: z.string().min(1),
+      /** нацрт: се игнорира (бројот се доделува при издавање); про-фактура: ако нема — следниот ПФ број; издадена: задолжителен, по ред */
+      invoiceNumber: z.string().min(1).optional(),
       customerId: z.number(),
       orderId: z.number().optional(),
       workOrderId: z.number().optional(),
@@ -112,30 +211,43 @@ export const accountingRouter = createRouter({
       notes: z.string().optional(),
       salesperson: z.string().max(160).optional(),
       originalInvoiceId: z.number().optional(),
-      items: z.array(z.object({
-        description: z.string().min(1),
-        quantity: z.string(),
-        unit: z.string().default("ком"),
-        unitPrice: z.string(),
-        discount: z.string().default("0"),
-        totalPrice: z.string(),
-        vatRate: z.string().default("18"),
-        notes: z.string().optional(),
-        productId: z.number().optional(),
-        serviceId: z.number().optional(),
-        itemType: z.enum(["product", "service", "manual"]).default("manual"),
-      })).optional(),
+      /** фактура од про-фактура: авансот платен по неа се одбива; една фактура по про-фактура */
+      proformaId: z.number().optional(),
+      quotationId: z.number().optional(),
+      language: z.enum(["mk", "en"]).optional(),
+      /** датум на промет (испорака), ако е различен од датумот на издавање */
+      supplyDate: ymd.optional(),
+      /** основ за ставките со 0% ДДВ */
+      vatExemptReason: EXEMPT.optional(),
+      items: z.array(invoiceItemInput).optional(),
     }))
     .mutation(async ({ input }) => {
-      // Излезна фактура / книжно одобрување: отворен период и број точно следен по ред
-      if (input.invoiceType !== "proforma") {
+      const kind = seqKindOf(input.invoiceType);
+      // Нацрт на фактура / книжно одобрување нема број од низата — го добива при „Издади“ (следниот по ред, со датумот на издавање).
+      // Директно издадена (увоз/API): отворен период, број точно следен по ред и збирови што одговараат на ставките.
+      // (Хронологијата со датумите се проверува при „Издади“; тука не, за да може увоз на стари фактури по ред.)
+      const asDraft = !!kind && input.status === "draft";
+      if (kind) {
         await assertOpen(input.issueDate, input.invoiceType === "credit_note" ? "Книжно одобрување" : "Фактура");
-        input.invoiceNumber = await assertSequential(input.invoiceType === "credit_note" ? "creditNote" : "invoice", input.invoiceNumber, input.issueDate);
+        if (!asDraft) {
+          if (!input.invoiceNumber) throw new TRPCError({ code: "BAD_REQUEST", message: "Издадена фактура мора да има број" });
+          input.invoiceNumber = await assertSequential(kind, input.invoiceNumber, input.issueDate);
+          if (input.items?.length) assertTotals({ ...input, invoiceNumber: input.invoiceNumber } as any, input.items);
+        }
+      }
+      if (input.proformaId) {
+        if (input.invoiceType !== "standard") throw new TRPCError({ code: "BAD_REQUEST", message: "Од про-фактура се прави само фактура" });
+        const pf = await proformaForInvoice(input.proformaId);
+        if (pf.customerId !== input.customerId) throw new TRPCError({ code: "BAD_REQUEST", message: `Фактурата мора да е за истиот клиент како про-фактурата ${pf.number}` });
+        input.orderId = input.orderId ?? pf.orderId ?? undefined;
+        input.quotationId = input.quotationId ?? pf.quotationId ?? undefined;
+        input.language = input.language ?? (pf.language === "en" ? "en" : undefined);
       }
       const db = getDb();
       const { items, ...invData } = input;
       const cust = await db.select({ id: customers.id }).from(customers).where(eq(customers.id, invData.customerId));
       if (!cust[0]) throw new Error("Клиентот не постои");
+      await assertOrderOfCustomer(invData.orderId, invData.customerId);
 
       // Готовиот производ излегува од залиха со испратницата; ако нарачката веќе има испратница, фактурата не одзема повторно
       const hasDn = invData.orderId
@@ -157,11 +269,29 @@ export const accountingRouter = createRouter({
         }
       }
 
-      const result = await db.insert(invoices).values({
-        ...invData,
-        issueDate: new Date(invData.issueDate),
-        dueDate: invData.dueDate ? new Date(invData.dueDate) : null,
-      } as any);
+      let result: any;
+      const reserved = asDraft ? await reserveDraftId() : null;
+      for (let attempt = 0; ; attempt++) {
+        // про-фактура без број: следниот ПФ број (бројачот прескокнува зафатени)
+        const pfAuto = invData.invoiceType === "proforma" && !input.invoiceNumber;
+        if (reserved) invData.invoiceNumber = reserved.number;
+        else if (pfAuto) invData.invoiceNumber = await (await import("./counters-helper")).getNextDocNumber("proforma", Number(invData.issueDate.slice(0, 4)) || undefined);
+        try {
+          result = await db.insert(invoices).values({
+            ...invData,
+            ...(reserved ? { id: reserved.id } : {}),
+            issueDate: new Date(invData.issueDate),
+            dueDate: invData.dueDate ? new Date(invData.dueDate) : null,
+          } as any);
+          break;
+        } catch (e: any) {
+          const msg = String(e?.message ?? "") + String(e?.constraint ?? "");
+          if (/invoices_from_proforma_once/.test(msg)) throw new TRPCError({ code: "BAD_REQUEST", message: "Про-фактурата веќе е фактурирана" });
+          if (e?.code === "23505" && pfAuto && attempt < 4) continue;
+          if (e?.code === "23505") throw new TRPCError({ code: "BAD_REQUEST", message: `Бројот ${invData.invoiceNumber} веќе постои — отвори ја формата повторно за следниот број` });
+          throw e;
+        }
+      }
       const insertId = Number(result[0].insertId);
 
       if (items && items.length > 0) {
@@ -204,8 +334,8 @@ export const accountingRouter = createRouter({
         }
       }
 
-      await logAudit({ action: "CREATE", entityType: "invoice", entityId: insertId, description: `Креирана фактура ${invData.invoiceNumber}` });
-      return { success: true, id: insertId };
+      await logAudit({ action: "CREATE", entityType: "invoice", entityId: insertId, description: `Креирана ${invData.invoiceType === "proforma" ? "про-фактура" : asDraft ? "фактура (нацрт)" : "фактура"} ${invData.invoiceNumber}${input.proformaId ? " од про-фактура" : ""}` });
+      return { success: true, id: insertId, invoiceNumber: invData.invoiceNumber as string };
     }),
 
   invoiceUpdate: publicQuery
@@ -223,17 +353,155 @@ export const accountingRouter = createRouter({
       const { id, ...data } = input;
       if (data.status) {
         const cur0: any = (await db.select().from(invoices).where(eq(invoices.id, id)))[0];
+        // Издавањето оди само преку „Издади“ (број, датум по ред, ставки, ДДВ, залиха); издадена не се враќа во нацрт
+        if (cur0 && cur0.invoiceType !== "proforma" && data.status !== cur0.status) {
+          if (cur0.status === "draft" && data.status !== "cancelled")
+            throw new TRPCError({ code: "BAD_REQUEST", message: `Нацртот ${cur0.invoiceNumber} се издава само со копчето „Издади“ — тогаш добива број и се проверуваат датумот, ставките и залихата` });
+          if (data.status === "draft")
+            throw new TRPCError({ code: "BAD_REQUEST", message: `${cur0.invoiceType === "credit_note" ? "Книжното одобрување" : "Фактурата"} ${cur0.invoiceNumber} е издадена и не се враќа во нацрт — исправка со книжно одобрување (сторно)` });
+        }
         const affectsBooks = cur0 && cur0.invoiceType !== "proforma" && (data.status === "cancelled" || data.status === "draft" || cur0.status === "draft" || cur0.status === "cancelled") && data.status !== cur0.status;
         if (affectsBooks) await assertOpen(cur0.issueDate, `Фактура ${cur0.invoiceNumber}`);
       }
       const updateData: any = { ...data };
       if (data.dueDate) updateData.dueDate = new Date(data.dueDate);
       await db.update(invoices).set(updateData).where(eq(invoices.id, id));
+      // откажана фактура што ги изнела производите од залиха (без испратница) → назад на залиха и на нарачката
+      if (data.status === "cancelled") await undoInvoiceStock(id);
       // Платено/делумно се изведува од уплатите; рачно „Платена“ останува (на пр. компензација)
       if (data.status && data.status !== "paid") await refreshPaymentStatus("invoice", id);
       const cur: any = (await db.select().from(invoices).where(eq(invoices.id, id)))[0];
       if (cur?.invoiceType === "credit_note" && cur.originalInvoiceId) await refreshPaymentStatus("invoice", Number(cur.originalInvoiceId));
       return { success: true };
+    }),
+
+  /**
+   * Уредување нацрт (фактура, книжно одобрување или про-фактура пред издавање): клиент, датуми, валута, јазик, нарачка, ставки.
+   * Збировите се пресметуваат од ставките. Клиентот не се менува кај нацрт од про-фактура или испратница.
+   */
+  invoiceDraftUpdate: publicQuery
+    .input(z.object({
+      id: z.number(),
+      customerId: z.number().optional(),
+      issueDate: ymd.optional(),
+      dueDate: ymd.nullable().optional(),
+      supplyDate: ymd.nullable().optional(),
+      currency: z.string().min(3).max(3).optional(),
+      notes: z.string().nullable().optional(),
+      language: z.enum(["mk", "en"]).optional(),
+      orderId: z.number().nullable().optional(),
+      vatExemptReason: EXEMPT.nullable().optional(),
+      items: z.array(invoiceItemInput).min(1).optional(),
+    }))
+    .mutation(async ({ input }) => {
+      const db = getDb();
+      const inv: any = (await db.select().from(invoices).where(eq(invoices.id, input.id)))[0];
+      if (!inv) throw new TRPCError({ code: "NOT_FOUND", message: "Фактурата не постои" });
+      if (inv.status !== "draft") throw new TRPCError({ code: "BAD_REQUEST", message: `${inv.invoiceNumber} е издадена и не се менува — исправка со книжно одобрување (сторно)` });
+      const customerId = input.customerId ?? Number(inv.customerId);
+      if (customerId !== Number(inv.customerId)) {
+        if (inv.proformaId) throw new TRPCError({ code: "BAD_REQUEST", message: "Нацртот е од про-фактура — клиентот мора да остане ист" });
+        if (inv.deliveryNoteId) throw new TRPCError({ code: "BAD_REQUEST", message: "Нацртот е од испратница — клиентот мора да остане ист" });
+        if (inv.originalInvoiceId) throw new TRPCError({ code: "BAD_REQUEST", message: "Книжното одобрување е за фактура на истиот клиент" });
+        if (!(await db.select({ id: customers.id }).from(customers).where(eq(customers.id, customerId)))[0]) throw new TRPCError({ code: "BAD_REQUEST", message: "Клиентот не постои" });
+      }
+      if (input.currency && input.currency !== inv.currency && inv.proformaId) throw new TRPCError({ code: "BAD_REQUEST", message: "Валутата е од про-фактурата и не се менува" });
+      const orderId = input.orderId === undefined ? (inv.orderId ?? null) : input.orderId;
+      await assertOrderOfCustomer(orderId, customerId);
+      const issueDate = input.issueDate ?? iso(inv.issueDate);
+      const dueDate = input.dueDate === undefined ? (inv.dueDate ? iso(inv.dueDate) : null) : input.dueDate;
+      if (dueDate && dueDate < issueDate) throw new TRPCError({ code: "BAD_REQUEST", message: "Рокот за плаќање не смее да е пред датумот на издавање" });
+      const upd: any = {
+        customerId, orderId, issueDate, dueDate,
+        supplyDate: input.supplyDate === undefined ? (inv.supplyDate ? iso(inv.supplyDate) : null) : input.supplyDate,
+        currency: input.currency ?? inv.currency,
+        notes: input.notes === undefined ? inv.notes : input.notes,
+        language: input.language ?? inv.language,
+        vatExemptReason: input.vatExemptReason === undefined ? inv.vatExemptReason : input.vatExemptReason,
+        updatedAt: new Date(),
+      };
+      if (input.items) {
+        const { totalsOf } = await import("./invoice-flow");
+        const t = totalsOf(input.items.map((i) => ({ totalPrice: Number(i.totalPrice) || 0, vatRate: Number(i.vatRate) || 0 })));
+        Object.assign(upd, { subtotal: t.subtotal.toFixed(2), vatAmount: t.vat.toFixed(2), totalAmount: t.total.toFixed(2), vatRate: t.vatRate.toFixed(2) });
+      }
+      // само ако е уште нацрт (паралелно издавање)
+      const r = await db.update(invoices).set(upd).where(and(eq(invoices.id, inv.id), eq(invoices.status, "draft"))).returning({ id: invoices.id });
+      if (!r.length) throw new TRPCError({ code: "CONFLICT", message: `${inv.invoiceNumber} веќе е издадена` });
+      if (input.items) {
+        await db.delete(documentItems).where(and(eq(documentItems.documentId, inv.id), eq(documentItems.documentType, "invoice")));
+        await db.insert(documentItems).values(input.items.map((i) => ({ ...i, documentId: inv.id, documentType: "invoice" as const })));
+      }
+      await logAudit({ action: "UPDATE", entityType: "invoice", entityId: inv.id, description: `Изменет нацрт ${inv.invoiceNumber}` });
+      return { success: true, id: inv.id };
+    }),
+
+  /**
+   * Нацрт → издадена. Дури тогаш фактурата е во главната книга, ДДВ, побарувањата и наплатата.
+   * Проверки: отворен период, датум по ред со бројот, ставки и ДДВ, залиха на готови производи (без испратница).
+   */
+  invoiceIssue: publicQuery
+    .input(z.object({
+      id: z.number(),
+      issueDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+      dueDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
+    }))
+    .mutation(async ({ input }) => {
+      const db = getDb();
+      const inv: any = (await db.select().from(invoices).where(eq(invoices.id, input.id)))[0];
+      if (!inv) throw new TRPCError({ code: "NOT_FOUND", message: "Фактурата не постои" });
+      const label = inv.invoiceType === "proforma" ? "Про-фактурата" : inv.invoiceType === "credit_note" ? "Книжното одобрување" : "Фактурата";
+      if (inv.status !== "draft") throw new TRPCError({ code: "BAD_REQUEST", message: `${label} ${inv.invoiceNumber} веќе е издадена` });
+      const date = input.issueDate ?? iso(inv.issueDate);
+      const due = input.dueDate === undefined ? (inv.dueDate ? iso(inv.dueDate) : null) : input.dueDate;
+      const dmy = (d: string) => `${d.slice(8, 10)}.${d.slice(5, 7)}.${d.slice(0, 4)}`;
+      if (date > mkToday()) throw new TRPCError({ code: "BAD_REQUEST", message: `Датумот на издавање ${dmy(date)} е во иднина` });
+      if (due && due < date) throw new TRPCError({ code: "BAD_REQUEST", message: "Рокот за плаќање не смее да е пред датумот на издавање" });
+      const items = await db.select().from(documentItems).where(and(eq(documentItems.documentId, inv.id), eq(documentItems.documentType, "invoice")));
+      const kind = seqKindOf(inv.invoiceType);
+      if (kind) {
+        await assertOpen(date, `${label} ${inv.invoiceNumber}`);
+        if (inv.invoiceType === "standard" && !items.length) throw new TRPCError({ code: "BAD_REQUEST", message: `${label} ${inv.invoiceNumber} нема ставки` });
+        if (!(Math.abs(Number(inv.totalAmount)) > 0)) throw new TRPCError({ code: "BAD_REQUEST", message: `${label} ${inv.invoiceNumber} е на нула` });
+        assertTotals(inv, items);
+      }
+      // готовите производи излегуваат од залиха со издавањето, освен ако нарачката веќе има испратница;
+      // испорачаното се запишува и на нарачката, за подоцнежна испратница да не ги одземе уште еднаш
+      const movesStock = inv.invoiceType === "standard" && !inv.deliveryNoteId && !(await orderHasDeliveryNote(inv.orderId));
+      const { linkOrderItems, checkSaleStock, applySaleStock, refreshOrderDeliveryStatus } = await import("./sales-stock");
+      const saleLines = movesStock ? items.filter((i: any) => i.itemType === "product" && i.productId).map((i: any) => ({
+        itemId: Number(i.id), description: String(i.description), quantity: Number(i.quantity) || 0, itemType: "product",
+        productId: Number(i.productId), orderItemId: null as number | null,
+      })) : [];
+      if (saleLines.length) {
+        await linkOrderItems(saleLines, inv.orderId);
+        await checkSaleStock(saleLines, inv.orderId);
+      }
+      // Нацрт без број: го добива следниот број по ред за годината на датумот на издавање.
+      // Ако двајца издаваат истовремено, вториот добива дупликат (UNIQUE) → нов обид со следниот број.
+      const assign = !!kind && isDraftNumber(inv.invoiceNumber);
+      let number: string = inv.invoiceNumber;
+      for (let attempt = 0; ; attempt++) {
+        if (assign) number = await nextSequential(kind!, Number(date.slice(0, 4)));
+        if (kind) await assertChronology(inv.invoiceType, number, date, inv.id);
+        try {
+          const upd = await getPool().query(`UPDATE invoices SET status = 'issued', invoice_number = $4, issue_date = $2, due_date = $3, updated_at = now() WHERE id = $1 AND status = 'draft'`, [inv.id, date, due, number]);
+          if (!upd.rowCount) throw new TRPCError({ code: "CONFLICT", message: `${label} ${inv.invoiceNumber} веќе е издадена` });
+          break;
+        } catch (e: any) {
+          if (assign && e?.code === "23505" && attempt < 4) continue;
+          throw e;
+        }
+      }
+      if (saleLines.length) {
+        await applySaleStock(saleLines, { docType: "invoice", docId: inv.id, number });
+        for (const l of saleLines) if (l.orderItemId) await getPool().query(`UPDATE document_items SET order_item_id = $1 WHERE id = $2`, [l.orderItemId, l.itemId]);
+        await getPool().query(`UPDATE invoices SET stock_moved = true WHERE id = $1`, [inv.id]);
+        await refreshOrderDeliveryStatus(inv.orderId);
+      }
+      await refreshPaymentStatus("invoice", inv.id);
+      await logAudit({ action: "CONFIRM", entityType: "invoice", entityId: inv.id, description: `Издадена ${inv.invoiceType === "proforma" ? "про-фактура" : inv.invoiceType === "credit_note" ? "книжно одобрување" : "фактура"} ${number} (${dmy(date)})${assign ? ` — нацрт ${inv.invoiceNumber}` : ""}` });
+      return { success: true, invoiceNumber: number };
     }),
 
   invoiceDelete: publicQuery
@@ -246,7 +514,7 @@ export const accountingRouter = createRouter({
         // Издадена фактура не се брише: се откажува или сторнира со книжно одобрување (бројот останува)
         if (cur.status !== "draft") throw new TRPCError({ code: "BAD_REQUEST", message: `${cur.invoiceType === "credit_note" ? "Книжното одобрување" : "Фактурата"} ${cur.invoiceNumber} е издадена и не се брише — откажи ја или издади книжно одобрување (сторно)` });
         if (!(await isLastInSequence(cur.invoiceType === "credit_note" ? "creditNote" : "invoice", cur.invoiceNumber)))
-          throw new TRPCError({ code: "BAD_REQUEST", message: `Нацртот ${cur.invoiceNumber} не е последен број — бришењето би оставило празнина. Откажи го наместо да го бришеш.` });
+          throw new TRPCError({ code: "BAD_REQUEST", message: `Нацртот ${cur.invoiceNumber} не е последен број — бришењето би оставило празнина. Откажи го наместо да го бришеш (копче „Откажи нацрт“ во деталите).` });
         await assertOpen(cur.issueDate, `Фактура ${cur.invoiceNumber}`);
       }
       await db.delete(documentItems).where(and(eq(documentItems.documentId, input.id), eq(documentItems.documentType, "invoice")));
@@ -602,6 +870,15 @@ export const accountingRouter = createRouter({
     .mutation(async ({ input }) => {
       const db = getDb();
       const { id, ...data } = input;
+      const rc: any = (await db.select().from(receipts).where(eq(receipts.id, id)))[0];
+      if (!rc) throw new TRPCError({ code: "NOT_FOUND", message: "Приемницата не постои" });
+      // статусот го менува потврдувањето (тогаш влегува залихата); потврдена не се враќа и не се откажува
+      if (data.status && data.status !== rc.status) {
+        if (data.status === "confirmed") throw new TRPCError({ code: "BAD_REQUEST", message: `Приемницата ${rc.receiptNumber} се потврдува со „Потврди“ — тогаш влегува залихата` });
+        if (rc.status === "confirmed") throw new TRPCError({ code: "BAD_REQUEST", message: `Приемницата ${rc.receiptNumber} е потврдена — залихата е веќе зголемена. За грешка направете корекција на залихата.` });
+      }
+      if (rc.status === "confirmed" && (data.transportCost !== undefined || data.customsCost !== undefined || data.otherCost !== undefined))
+        throw new TRPCError({ code: "BAD_REQUEST", message: `Приемницата ${rc.receiptNumber} е потврдена — трошоците (превоз, царина) не се менуваат` });
       await db.update(receipts).set(data).where(eq(receipts.id, id));
       return { success: true };
     }),
@@ -635,13 +912,80 @@ export const accountingRouter = createRouter({
         .leftJoin(customers, eq(deliveryNotes.customerId, customers.id))
         .orderBy(desc(deliveryNotes.createdAt)).limit(listLimit(input as any));
 
-      let filtered = result;
+      // фактура по испратницата, или фактура за целата нарачка (тогаш испратницата не се фактурира посебно)
+      const ids = result.map((r: any) => Number(r.id));
+      const inv = ids.length ? (await getPool().query(`SELECT d.id AS dn_id, i.id, i.invoice_number, i.status, (i.delivery_note_id IS NULL) AS whole_order
+        FROM delivery_notes d JOIN LATERAL (SELECT i.* FROM invoices i WHERE i.invoice_type = 'standard' AND i.status <> 'cancelled'
+          AND (i.delivery_note_id = d.id OR (d.order_id IS NOT NULL AND i.order_id = d.order_id AND i.delivery_note_id IS NULL))
+          ORDER BY (i.delivery_note_id = d.id) DESC NULLS LAST, i.id LIMIT 1) i ON true WHERE d.id = ANY($1::int[])`, [ids])).rows : [];
+      const invBy = new Map(inv.map((r: any) => [Number(r.dn_id), { id: Number(r.id), number: String(r.invoice_number), status: String(r.status), wholeOrder: !!r.whole_order }]));
+      let filtered: any[] = result.map((r: any) => ({ ...r, invoice: invBy.get(Number(r.id)) ?? null }));
       if (input?.status) filtered = filtered.filter((r: any) => r.status === input.status);
       if (input?.search) {
         const s = input.search.toLowerCase();
         filtered = filtered.filter((r: any) => r.dnNumber.toLowerCase().includes(s) || r.customerName?.toLowerCase().includes(s));
       }
       return filtered;
+    }),
+
+  /**
+   * Фактура по испратница (делумна испорака → делумна фактура): нацрт со испорачаните количини.
+   * Цена: од ставката на испратницата, инаку од нарачката (ставката, производот или описот); ДДВ и валута од понудата.
+   * Не смее ако испратницата е веќе фактурирана или ако нарачката е фактурирана во целост. Залихата не се менува (ја одзема испратницата).
+   */
+  deliveryNoteToInvoice: publicQuery
+    .input(z.object({ deliveryNoteId: z.number() }))
+    .mutation(async ({ input }) => {
+      const db = getDb();
+      const pool = getPool();
+      const dn: any = (await db.select().from(deliveryNotes).where(eq(deliveryNotes.id, input.deliveryNoteId)))[0];
+      if (!dn) throw new TRPCError({ code: "NOT_FOUND", message: "Испратницата не постои" });
+      if (dn.status === "cancelled") throw new TRPCError({ code: "BAD_REQUEST", message: `Испратницата ${dn.dnNumber} е откажана` });
+      const done = (await pool.query(`SELECT invoice_number, delivery_note_id FROM invoices WHERE invoice_type = 'standard' AND status <> 'cancelled'
+        AND (delivery_note_id = $1 OR ($2::bigint IS NOT NULL AND order_id = $2 AND delivery_note_id IS NULL)) ORDER BY (delivery_note_id = $1) DESC NULLS LAST LIMIT 1`, [dn.id, dn.orderId ?? null])).rows[0];
+      if (done) throw new TRPCError({ code: "BAD_REQUEST", message: done.delivery_note_id
+        ? `Испратницата ${dn.dnNumber} веќе е фактурирана со ${done.invoice_number}`
+        : `Нарачката е фактурирана во целост со ${done.invoice_number} — испратницата не се фактурира посебно (втора фактура би ја наплатила двапати)` });
+      const dnItems = (await db.select().from(documentItems).where(and(eq(documentItems.documentId, dn.id), eq(documentItems.documentType, "delivery_note"))))
+        .filter((i: any) => Number(i.quantity) > 0);
+      if (!dnItems.length) throw new TRPCError({ code: "BAD_REQUEST", message: `Испратницата ${dn.dnNumber} нема ставки` });
+      const { orderPricing, totalsOf, reserveDraftId, dueDateFor } = await import("./invoice-flow");
+      const pricing = dn.orderId ? await orderPricing(Number(dn.orderId)) : { quotationId: null, currency: "MKD", vatRate: 18, lines: [] as any[] };
+      const used = new Set<number>();
+      const missing: string[] = [];
+      const lines: { description: string; quantity: string; unit: string; unitPrice: string; totalPrice: string; vatRate: number; productId?: number; itemType: string }[] = dnItems.map((it: any) => {
+        const own = Number(it.unitPrice) || 0;
+        const oi = pricing.lines.find((l: any) => it.orderItemId && l.orderItemId === Number(it.orderItemId))
+          ?? pricing.lines.find((l: any) => !used.has(l.orderItemId) && it.productId && l.productId === Number(it.productId))
+          ?? pricing.lines.find((l: any) => !used.has(l.orderItemId) && l.description.trim().toLowerCase() === String(it.description).trim().toLowerCase());
+        if (oi) used.add(oi.orderItemId);
+        const unitPrice = own > 0 ? own : (oi?.unitPrice ?? 0);
+        if (!(unitPrice > 0)) missing.push(String(it.description));
+        const qty = Number(it.quantity) || 0;
+        return { description: String(it.description), quantity: String(qty), unit: String(it.unit || oi?.unit || "ком"), unitPrice: unitPrice.toFixed(2),
+          totalPrice: round2(qty * unitPrice).toFixed(2), vatRate: oi?.vatRate ?? pricing.vatRate, productId: it.productId ?? undefined,
+          itemType: it.productId ? "product" : "manual" };
+      });
+      if (missing.length) throw new TRPCError({ code: "BAD_REQUEST", message: `Нема цена за: ${missing.join(", ")} — ${dn.orderId ? "ставките не се најдени во нарачката" : "испратницата нема нарачка"}. Направи ја фактурата рачно (Нова фактура).` });
+      const t = totalsOf(lines.map((l) => ({ totalPrice: Number(l.totalPrice), vatRate: l.vatRate })));
+      const today = mkToday();
+      await assertOpen(today, "Фактура");
+      const draft = await reserveDraftId();
+      try {
+        await db.insert(invoices).values({
+          id: draft.id, invoiceNumber: draft.number, customerId: dn.customerId, orderId: dn.orderId ?? null, quotationId: pricing.quotationId,
+          deliveryNoteId: dn.id, invoiceType: "standard", status: "draft",
+          issueDate: today, dueDate: await dueDateFor(dn.customerId, today), supplyDate: dn.deliveryDate ? iso(dn.deliveryDate) : iso(dn.issueDate),
+          subtotal: t.subtotal.toFixed(2), vatRate: t.vatRate.toFixed(2), vatAmount: t.vat.toFixed(2), totalAmount: t.total.toFixed(2),
+          currency: pricing.currency, notes: `По испратница ${dn.dnNumber}`,
+        } as any);
+      } catch (e: any) {
+        if (/invoices_from_dn_once/.test(String(e?.message ?? "") + String(e?.constraint ?? ""))) throw new TRPCError({ code: "BAD_REQUEST", message: `Испратницата ${dn.dnNumber} веќе е фактурирана` });
+        throw e;
+      }
+      await db.insert(documentItems).values(lines.map((l) => ({ ...l, vatRate: Number(l.vatRate).toFixed(2), discount: "0", documentId: draft.id, documentType: "invoice" as const })) as any);
+      await logAudit({ action: "CREATE", entityType: "invoice", entityId: draft.id, description: `Фактура (нацрт) по испратница ${dn.dnNumber}` });
+      return { success: true, id: draft.id, invoiceNumber: draft.number };
     }),
 
   deliveryNoteById: publicQuery
@@ -660,7 +1004,8 @@ export const accountingRouter = createRouter({
       dnNumber: z.string().min(1),
       customerId: z.number(),
       orderId: z.number().optional(),
-      status: z.enum(["draft", "issued", "delivered", "cancelled"]).default("draft"),
+      // робата излегува од магацин при креирање, па испратницата е веднаш „Издадена“ (нема нацрт)
+      status: z.enum(["issued", "delivered"]).default("issued"),
       issueDate: z.string(),
       deliveryDate: z.string().optional(),
       totalItems: z.number().default(0),
@@ -680,41 +1025,33 @@ export const accountingRouter = createRouter({
       })).optional(),
     }))
     .mutation(async ({ input }) => {
+      const db = getDb();
+      const { items, ...data } = input;
+      const { linkOrderItems, checkSaleStock, applySaleStock, refreshOrderDeliveryStatus } = await import("./sales-stock");
+      const { remainingToDeliver } = await import("./fg-stock-helper");
+      const bad = (message: string) => new TRPCError({ code: "BAD_REQUEST", message });
+      if (data.orderId) {
+        const o = (await getPool().query(`SELECT customer_id, status, order_number FROM orders WHERE id = $1`, [data.orderId])).rows[0];
+        if (!o) throw bad("Нарачката не постои");
+        if (o.status === "cancelled") throw bad(`Нарачката ${o.order_number} е откажана`);
+        if (Number(o.customer_id) !== Number(data.customerId)) throw bad(`Нарачката ${o.order_number} е на друг клиент`);
+      }
+      if ((await getPool().query(`SELECT 1 FROM delivery_notes WHERE dn_number = $1`, [data.dnNumber])).rows.length)
+        throw bad(`Бројот ${data.dnNumber} веќе постои — земете го следниот предложен број`);
+      if (!(items ?? []).some((i) => (parseFloat(i.quantity) || 0) > 0)) throw bad("Испратницата нема ставки — додадете барем една со количина");
+
+      // Проверка пред да се запише било што: остаток по нарачка, готови производи и материјал на залиха
+      const lines = (items ?? []).map((i) => ({ ...i, quantity: parseFloat(i.quantity) || 0, orderItemId: i.orderItemId ?? null }));
+      await linkOrderItems(lines, data.orderId);
+      await checkSaleStock(lines, data.orderId);
       {
         const { bumpDocCounter } = await import("./counters-helper");
         await bumpDocCounter("deliveryNote", input.dnNumber).catch(() => {});
       }
-      const db = getDb();
-      const { items, ...data } = input;
-      const { deductFg, applyDeliveryToOrderItem, remainingToDeliver } = await import("./fg-stock-helper");
-
-      // Валидација: FG залиха + остаток на нарачка
-      if (items) {
-        for (const item of items) {
-          const qty = parseFloat(item.quantity) || 0;
-          if (qty <= 0) continue;
-          if (item.orderItemId) {
-            const row = (await getPool().query(
-              `SELECT quantity, COALESCE(delivered_qty,0) AS delivered_qty FROM order_items WHERE id = $1 AND ($2::int IS NULL OR order_id = $2)`,
-              [item.orderItemId, data.orderId ?? null],
-            )).rows[0];
-            if (!row) throw new Error(`Ставка од нарачка #${item.orderItemId} не постои`);
-            const rem = remainingToDeliver(Number(row.quantity), Number(row.delivered_qty));
-            if (qty - rem > 0.0005) throw new Error(`„${item.description}“: бараш ${qty}, остануваат ${rem} (backorder)`);
-          }
-          if (item.itemType === "product" && item.productId) {
-            const { physicalFgQty, ensureFgStockRow } = await import("./fg-stock-helper");
-            await ensureFgStockRow(item.productId);
-            const totalStock = await physicalFgQty(item.productId);
-            if (totalStock < qty) {
-              throw new Error(`Нема доволно FG залиха за „${item.description}“ (на залиха: ${totalStock.toFixed(3)}, потребно: ${qty.toFixed(3)}). Заведи производство во ГЛ-ПРОД или намали ја количината.`);
-            }
-          }
-        }
-      }
 
       const result = await db.insert(deliveryNotes).values({
         ...data,
+        totalItems: (items ?? []).length, // бројот на ставки се брои, не се внесува
         issueDate: new Date(data.issueDate),
         deliveryDate: data.deliveryDate ? new Date(data.deliveryDate) : null,
         orderId: data.orderId ?? null,
@@ -722,83 +1059,55 @@ export const accountingRouter = createRouter({
       const insertId = Number(result[0].insertId);
       const backorders: { orderItemId?: number; description: string; remaining: number }[] = [];
       if (items && items.length > 0) {
-        await db.insert(documentItems).values(items.map(i => ({
+        await db.insert(documentItems).values(items.map((i, k) => ({
           description: i.description, quantity: i.quantity, unit: i.unit, unitPrice: i.unitPrice,
-          totalPrice: i.totalPrice, notes: i.notes, productId: i.productId, materialId: i.materialId,
+          totalPrice: i.totalPrice, notes: i.notes, productId: i.productId, materialId: i.materialId, orderItemId: lines[k].orderItemId ?? undefined,
           weightKg: i.weightKg, itemType: i.itemType, documentId: insertId, documentType: "delivery_note" as const,
         })));
-
-        for (const item of items) {
-          const qty = parseFloat(item.quantity) || 0;
-          if (qty <= 0) continue;
-          if (item.itemType === "product" && item.productId) {
-            await deductFg(item.productId, qty);
-          }
-          if (item.orderItemId) {
-            const { backorder } = await applyDeliveryToOrderItem(item.orderItemId, qty);
-            if (backorder > 0.0005) backorders.push({ orderItemId: item.orderItemId, description: item.description, remaining: backorder });
-          } else if (data.orderId && item.productId) {
-            // legacy match by product_id
-            const oi = (await getPool().query(
-              `SELECT id FROM order_items WHERE order_id = $1 AND product_id = $2
-               AND (quantity::numeric - COALESCE(delivered_qty,0)) > 0.0005 ORDER BY id LIMIT 1`,
-              [data.orderId, item.productId],
-            )).rows[0];
-            if (oi) {
-              const { backorder } = await applyDeliveryToOrderItem(oi.id, qty);
-              if (backorder > 0.0005) backorders.push({ orderItemId: oi.id, description: item.description, remaining: backorder });
-            }
-          }
+        // готови производи и материјал излегуваат од залиха, испорачаното се запишува на нарачката
+        await applySaleStock(lines, { docType: "delivery_note", docId: insertId, number: data.dnNumber });
+        for (const l of lines) {
+          if (!l.orderItemId) continue;
+          const r = (await getPool().query(`SELECT quantity, COALESCE(delivered_qty,0) AS d FROM order_items WHERE id = $1`, [l.orderItemId])).rows[0];
+          const rem = r ? remainingToDeliver(Number(r.quantity), Number(r.d)) : 0;
+          if (rem > 0.0005 && !backorders.some((b) => b.orderItemId === l.orderItemId)) backorders.push({ orderItemId: l.orderItemId, description: l.description, remaining: rem });
         }
       }
-
-      // Ако нарачката е целосно испорачана — статусот delivered
-      if (data.orderId) {
-        const open = (await getPool().query(
-          `SELECT COUNT(*)::int AS n FROM order_items WHERE order_id = $1
-           AND (quantity::numeric - COALESCE(delivered_qty,0)) > 0.0005`, [data.orderId])).rows[0]?.n ?? 0;
-        if (Number(open) === 0) {
-          await getPool().query(`UPDATE orders SET status = 'delivered', updated_at = now() WHERE id = $1 AND status <> 'cancelled'`, [data.orderId]);
-        }
-      }
+      // целосно испорачана нарачка → „Испорачана“
+      await refreshOrderDeliveryStatus(data.orderId);
 
       await logAudit({ action: "CREATE", entityType: "delivery_note", entityId: insertId, description: `Креирана испратница ${data.dnNumber}` }).catch(() => {});
       return { success: true, id: insertId, backorders };
     }),
 
+  /**
+   * Откажување испратница: готовите производи и материјалот се враќаат на залиха, испорачаното по нарачка се враќа.
+   * Бројот останува (без празнина). Фактурирана испратница прво бара откажана фактура.
+   */
+  deliveryNoteCancel: publicQuery
+    .input(z.object({ id: z.number() }))
+    .mutation(async ({ input }) => {
+      const dn = (await getPool().query(`SELECT * FROM delivery_notes WHERE id = $1`, [input.id])).rows[0];
+      if (!dn) throw new TRPCError({ code: "NOT_FOUND", message: "Испратницата не постои" });
+      if (dn.status === "cancelled") throw new TRPCError({ code: "BAD_REQUEST", message: `Испратницата ${dn.dn_number} е веќе откажана` });
+      await undoDeliveryNote(dn);
+      await getPool().query(`UPDATE delivery_notes SET status = 'cancelled' WHERE id = $1`, [input.id]);
+      await logAudit({ action: "UPDATE", entityType: "delivery_note", entityId: input.id, description: `Откажана испратница ${dn.dn_number} — робата е вратена на залиха` }).catch(() => {});
+      return { success: true };
+    }),
+
   deliveryNoteDelete: publicQuery
     .input(z.object({ id: z.number() }))
     .mutation(async ({ input }) => {
-      const db = getDb();
-      // Врати ја залихата за готови производи од избришаната испратница
-      const items = await db.select().from(documentItems).where(and(eq(documentItems.documentId, input.id), eq(documentItems.documentType, "delivery_note")));
-      for (const item of items) {
-        if (item.itemType === "product" && item.productId) {
-          const qty = parseFloat(String(item.quantity)) || 0;
-          if (qty <= 0) continue;
-          const stockEntries = await db.select().from(finishedGoodsStock)
-            .where(eq(finishedGoodsStock.productId, item.productId))
-            .orderBy(finishedGoodsStock.id);
-          if (stockEntries.length > 0) {
-            const entry = stockEntries[stockEntries.length - 1];
-            await db.update(finishedGoodsStock)
-              .set({ quantity: (parseFloat(String(entry.quantity)) + qty).toFixed(3), updatedAt: new Date() } as any)
-              .where(eq(finishedGoodsStock.id, entry.id));
-          } else {
-            const allWh = await db.select().from(warehouses);
-            const fgWh = allWh.find((w: any) => w.code === "GL-PROD") || allWh.find((w: any) => w.type === "finished_goods");
-            if (fgWh) {
-              await db.insert(finishedGoodsStock).values({
-                productId: item.productId, warehouseId: fgWh.id,
-                quantity: qty.toFixed(3), unitCost: "0",
-                notes: `Вратено од избришана испратница`,
-              } as any);
-            }
-          }
-        }
-      }
-      await db.delete(documentItems).where(and(eq(documentItems.documentId, input.id), eq(documentItems.documentType, "delivery_note")));
-      await db.delete(deliveryNotes).where(eq(deliveryNotes.id, input.id));
+      const dn = (await getPool().query(`SELECT * FROM delivery_notes WHERE id = $1`, [input.id])).rows[0];
+      if (!dn) return { success: true };
+      // откажана испратница веќе ја вратила робата; инаку се враќа сега
+      if (dn.status !== "cancelled") await undoDeliveryNote(dn);
+      else await assertDnNotInvoiced(dn);
+      await getPool().query(`DELETE FROM dn_certificates WHERE delivery_note_id = $1`, [input.id]);
+      await getPool().query(`DELETE FROM document_items WHERE document_id = $1 AND document_type = 'delivery_note'`, [input.id]);
+      await getPool().query(`DELETE FROM delivery_notes WHERE id = $1`, [input.id]);
+      await logAudit({ action: "DELETE", entityType: "delivery_note", entityId: input.id, description: `Избришана испратница ${dn.dn_number}` }).catch(() => {});
       return { success: true };
     }),
 
@@ -931,17 +1240,22 @@ export const accountingRouter = createRouter({
       vatAmount: z.string(),
       totalAmount: z.string(),
       notes: z.string().optional(),
+      /** ставките што се одобруваат (позитивни износи, како на фактурата) — за печат и ДДВ по стапки */
       items: z.array(z.object({
         description: z.string().min(1),
         quantity: z.string(),
         unit: z.string().default("ком"),
         unitPrice: z.string(),
+        discount: z.string().default("0"),
         totalPrice: z.string(),
         vatRate: z.string().default("18"),
+        productId: z.number().optional(),
+        itemType: z.enum(["product", "service", "manual"]).default("manual"),
       })).optional(),
     }))
     .mutation(async ({ input }) => {
       const db = getDb();
+      if (input.items?.length) assertTotals({ subtotal: input.subtotal, vatAmount: input.vatAmount, totalAmount: input.totalAmount, invoiceNumber: input.creditNoteNumber }, input.items);
       const orig = await db.select().from(invoices).where(eq(invoices.id, input.originalInvoiceId));
       if (!orig[0]) throw new Error("Оригиналната фактура не постои");
       // Исправката оди во тековниот (отворен) период, со следен број по ред
@@ -972,6 +1286,10 @@ export const accountingRouter = createRouter({
         currency: orig[0].currency,
         notes: input.notes,
         originalInvoiceId: input.originalInvoiceId,
+        // ист јазик и основ за 0% како фактурата
+        language: (orig[0] as any).language ?? "mk",
+        vatExemptReason: (orig[0] as any).vatExemptReason ?? null,
+        salesperson: (orig[0] as any).salesperson ?? null,
       } as any);
       const insertId = Number(result[0].insertId);
 
@@ -992,13 +1310,14 @@ export const accountingRouter = createRouter({
   ujpSendInvoice: publicQuery
     .input(z.object({
       invoiceId: z.number(),
-      sellerEdb: z.string(),
-      sellerName: z.string(),
+      // празно → од Подесувања (фирмата) и од клиентот
+      sellerEdb: z.string().optional(),
+      sellerName: z.string().optional(),
       sellerAddress: z.string().optional(),
       sellerCity: z.string().optional(),
       sellerVatNumber: z.string().optional(),
-      buyerEdb: z.string(),
-      buyerName: z.string(),
+      buyerEdb: z.string().optional(),
+      buyerName: z.string().optional(),
       buyerAddress: z.string().optional(),
       buyerCity: z.string().optional(),
       buyerVatNumber: z.string().optional(),
@@ -1007,32 +1326,40 @@ export const accountingRouter = createRouter({
     }))
     .mutation(async ({ input }) => {
       const db = getDb();
-      const { invoiceId, certId, certificateData, ...sellerBuyerData } = input;
+      const { invoiceId, certId, certificateData, ...sb } = input;
       const inv = await db.select().from(invoices).where(eq(invoices.id, invoiceId));
       if (!inv[0]) throw new Error("Фактурата не постои");
+      const i0: any = inv[0];
+      // во е-фактура оди само издадена фактура / книжно одобрување (не нацрт, не про-фактура, не откажана)
+      if (!["standard", "credit_note"].includes(i0.invoiceType)) throw new TRPCError({ code: "BAD_REQUEST", message: "Про-фактура не се праќа во УЈП — само издадена фактура или книжно одобрување" });
+      if (i0.status === "draft") throw new TRPCError({ code: "BAD_REQUEST", message: `${i0.invoiceNumber} е нацрт — прво издади ја („Издади“), па прати ја во УЈП` });
+      if (i0.status === "cancelled") throw new TRPCError({ code: "BAD_REQUEST", message: `${i0.invoiceNumber} е откажана` });
+      if (i0.eInvoiceId) throw new TRPCError({ code: "BAD_REQUEST", message: `${i0.invoiceNumber} веќе е пратена во УЈП (EUID ${i0.eInvoiceId})` });
       const items = await db.select().from(documentItems).where(and(eq(documentItems.documentId, invoiceId), eq(documentItems.documentType, "invoice")));
-      const cust = await db.select().from(customers).where(eq(customers.id, inv[0].customerId));
-      const customer = cust[0];
+      const customer: any = (await db.select().from(customers).where(eq(customers.id, i0.customerId)))[0] ?? {};
+      const co: any = (await getPool().query(`SELECT name, edb, address FROM company_settings LIMIT 1`)).rows[0] ?? {};
+      const sellerEdb = sb.sellerEdb || co.edb || "", sellerName = sb.sellerName || co.name || "";
+      const buyerEdb = sb.buyerEdb || customer.edb || customer.taxNumber || "", buyerName = sb.buyerName || customer.company || customer.name || "";
+      if (!sellerEdb || !sellerName) throw new TRPCError({ code: "BAD_REQUEST", message: "Во Подесувања фали ЕДБ или назив на фирмата" });
+      if (!buyerEdb) throw new TRPCError({ code: "BAD_REQUEST", message: `Клиентот ${buyerName} нема ЕДБ — внеси го кај клиентот` });
 
       const payload: UJPInvoicePayload = {
-        invoiceNumber: inv[0].invoiceNumber,
-        issueDate: inv[0].issueDate ? String(inv[0].issueDate).split("T")[0] : new Date().toISOString().split("T")[0],
-        dueDate: inv[0].dueDate ? String(inv[0].dueDate).split("T")[0] : undefined,
-        sellerEdb: sellerBuyerData.sellerEdb,
-        sellerName: sellerBuyerData.sellerName,
-        sellerAddress: sellerBuyerData.sellerAddress || "",
-        sellerCity: sellerBuyerData.sellerCity || "",
-        sellerVatNumber: sellerBuyerData.sellerVatNumber || null,
-        buyerEdb: sellerBuyerData.buyerEdb,
-        buyerName: sellerBuyerData.buyerName,
-        buyerAddress: sellerBuyerData.buyerAddress || customer?.address || "",
-        buyerCity: sellerBuyerData.buyerCity || customer?.city || "",
-        buyerVatNumber: sellerBuyerData.buyerVatNumber || null,
-        currency: inv[0].currency,
+        invoiceNumber: i0.invoiceNumber,
+        issueDate: iso(i0.issueDate),
+        dueDate: i0.dueDate ? iso(i0.dueDate) : undefined,
+        sellerEdb, sellerName,
+        sellerAddress: sb.sellerAddress || co.address || "",
+        sellerCity: sb.sellerCity || "",
+        sellerVatNumber: sb.sellerVatNumber || null,
+        buyerEdb, buyerName,
+        buyerAddress: sb.buyerAddress || customer.address || "",
+        buyerCity: sb.buyerCity || customer.city || "",
+        buyerVatNumber: sb.buyerVatNumber || null,
+        currency: i0.currency,
         paymentType: "42",
-        subtotal: parseFloat(inv[0].subtotal),
-        vatAmount: parseFloat(inv[0].vatAmount),
-        totalAmount: parseFloat(inv[0].totalAmount),
+        subtotal: parseFloat(i0.subtotal),
+        vatAmount: parseFloat(i0.vatAmount),
+        totalAmount: parseFloat(i0.totalAmount),
         items: items.map((item: any, idx: any) => ({
           lineNumber: idx + 1,
           description: item.description,
@@ -1043,10 +1370,13 @@ export const accountingRouter = createRouter({
           vatRate: parseFloat(item.vatRate),
           vatAmount: parseFloat(item.totalPrice) * parseFloat(item.vatRate) / 100,
         })),
-        notes: inv[0].notes || undefined,
+        notes: i0.notes || undefined,
       };
 
+      // без сертификат: само симулација (тест) — ништо не се запишува, фактурата останува „неиспратена“
+      const simulated = !certId && !certificateData;
       const response = await sendInvoice(payload, certId, certificateData);
+      if (simulated) return { ...response, simulated: true, euid: undefined, qr_link: undefined, testEuid: response.euid };
       if (response.euid) {
         await db.insert(eInvoices).values({
           invoiceId,
@@ -1055,9 +1385,9 @@ export const accountingRouter = createRouter({
           responseMessage: response.message,
           sentAt: new Date(),
         } as any);
-        await db.update(invoices).set({ eInvoiceId: response.euid }).where(eq(invoices.id, invoiceId));
+        if (response.status === 200) await db.update(invoices).set({ eInvoiceId: response.euid }).where(eq(invoices.id, invoiceId));
       }
-      return response;
+      return { ...response, simulated: false };
     }),
 
   // ===== CERTIFICATE MANAGEMENT =====
@@ -1095,8 +1425,11 @@ export const accountingRouter = createRouter({
       const inv = await db.select().from(invoices).where(eq(invoices.id, input.invoiceId));
       if (!inv[0]) return null;
       const items = await db.select().from(documentItems).where(and(eq(documentItems.documentId, input.invoiceId), eq(documentItems.documentType, "invoice")));
-      const cust = await db.select().from(customers).where(eq(customers.id, inv[0].customerId));
-      return generateUJPXml({ ...inv[0], items, customer: cust[0] || {} });
+      const c: any = (await db.select().from(customers).where(eq(customers.id, inv[0].customerId)))[0] ?? {};
+      const co: any = (await getPool().query(`SELECT name, edb, address FROM company_settings LIMIT 1`)).rows[0] ?? {};
+      return generateUJPXml({ ...inv[0], items,
+        sellerName: co.name ?? "", sellerEdb: co.edb ?? "", sellerAddress: co.address ?? "",
+        buyerName: c.company || c.name || "", buyerEdb: c.edb || c.taxNumber || "", buyerAddress: c.address ?? "", buyerCity: c.city ?? "", buyerCountry: c.country ?? "" });
     }),
 
   ujpInvoiceList: publicQuery
@@ -1114,6 +1447,8 @@ export const accountingRouter = createRouter({
         })
         .from(invoices)
         .leftJoin(customers, eq(invoices.customerId, customers.id))
+        // во е-фактура: само издадени фактури и книжни одобренија
+        .where(sql`${invoices.invoiceType} IN ('standard','credit_note') AND ${invoices.status} NOT IN ('draft','cancelled')`)
         .orderBy(desc(invoices.createdAt));
       if (input?.search) {
         const s = input.search.toLowerCase();
@@ -1255,8 +1590,8 @@ export const accountingRouter = createRouter({
 
   // ===== PRODUCTS & SERVICES FOR INVOICING =====
   // Само предлог (не троши број): најголемиот постоечки + 1
-  nextInvoiceNumber: publicQuery.query(async () => nextSequential("invoice", new Date().getFullYear())),
-  nextCreditNoteNumber: publicQuery.query(async () => nextSequential("creditNote", new Date().getFullYear())),
+  nextInvoiceNumber: publicQuery.query(async () => nextSequential("invoice", Number(mkToday().slice(0, 4)))),
+  nextCreditNoteNumber: publicQuery.query(async () => nextSequential("creditNote", Number(mkToday().slice(0, 4)))),
 
   productListForInvoice: publicQuery.query(async () => {
     const db = getDb();
@@ -1363,14 +1698,29 @@ export const accountingRouter = createRouter({
     .mutation(async ({ input }) => {
       const { getNextDocNumber } = await import("./counters-helper");
       const { restockFg } = await import("./fg-stock-helper");
+      const { totalsOf } = await import("./invoice-flow");
+      // ДДВ по стапката на секоја ставка (не по првата)
+      const t = totalsOf(input.items.map((i) => ({ totalPrice: parseFloat(i.totalPrice) || 0, vatRate: parseFloat(i.vatRate ?? "18") || 0 })));
+      const subtotal = t.subtotal, vatRate = t.vatRate, vatAmount = t.vat, totalAmount = t.total;
+      // Книжно одобрување: само на издадена фактура на истиот клиент, во отворен период, до остатокот — проверено ПРЕД поврат и залиха
+      let orig: any = null;
+      if (input.createCreditNote && input.invoiceId) {
+        orig = (await getPool().query(`SELECT * FROM invoices WHERE id = $1`, [input.invoiceId])).rows[0];
+        if (!orig) throw new TRPCError({ code: "BAD_REQUEST", message: "Фактурата за книжното одобрување не постои" });
+        if (orig.invoice_type !== "standard" || ["draft", "cancelled"].includes(orig.status))
+          throw new TRPCError({ code: "BAD_REQUEST", message: `Книжно одобрување се издава само на издадена фактура — ${orig.invoice_number} е ${orig.invoice_type !== "standard" ? "про-фактура / книжно" : orig.status === "draft" ? "нацрт" : "откажана"}` });
+        if (Number(orig.customer_id) !== Number(input.customerId)) throw new TRPCError({ code: "BAD_REQUEST", message: `Фактурата ${orig.invoice_number} е на друг клиент` });
+        const { assertOpen } = await import("./period-lock");
+        await assertOpen(input.issueDate, "Книжно одобрување");
+        const prev = (await getPool().query(
+          `SELECT COALESCE(SUM(ABS(subtotal)),0) s FROM invoices WHERE invoice_type = 'credit_note' AND original_invoice_id = $1 AND status <> 'cancelled'`, [input.invoiceId])).rows[0];
+        const leftBase = Math.round((Math.abs(Number(orig.subtotal)) - Number(prev.s)) * 100) / 100;
+        if (subtotal - leftBase > 0.005) throw new TRPCError({ code: "BAD_REQUEST", message: `Книжното (${subtotal.toFixed(2)}) го надминува остатокот од фактурата ${orig.invoice_number} (${leftBase.toFixed(2)})` });
+      }
       const number = await getNextDocNumber("salesReturn").catch(async () => {
-        const y = new Date().getFullYear();
+        const y = Number(mkToday().slice(0, 4));
         return `ВР-001/${y}`;
       });
-      const subtotal = input.items.reduce((s, i) => s + (parseFloat(i.totalPrice) || 0), 0);
-      const vatRate = parseFloat(input.items[0]?.vatRate ?? "18") || 18;
-      const vatAmount = Math.round(subtotal * vatRate) / 100;
-      const totalAmount = Math.round((subtotal + vatAmount) * 100) / 100;
 
       const r = await getPool().query(
         `INSERT INTO sales_returns (number, customer_id, order_id, invoice_id, status, reason, notes, issue_date)
@@ -1415,36 +1765,26 @@ export const accountingRouter = createRouter({
       }
 
       let creditNoteId: number | null = null;
-      if (input.createCreditNote && input.invoiceId) {
-        const year = new Date(input.issueDate).getFullYear();
-        const kn = await (await import("./invoice-numbering")).nextSequential("creditNote", year);
-        // повикај ја истата валидација преку внатрешна логика — директно insert со assert
-        const { assertOpen } = await import("./period-lock");
-        const { assertSequential } = await import("./invoice-numbering");
-        await assertOpen(input.issueDate, "Книжно одобрување");
+      if (orig) {
+        const { nextSequential, assertSequential } = await import("./invoice-numbering");
+        const kn = await nextSequential("creditNote", Number(input.issueDate.slice(0, 4)));
         const knNum = await assertSequential("creditNote", kn, input.issueDate);
-        const orig = (await getPool().query(`SELECT * FROM invoices WHERE id = $1`, [input.invoiceId])).rows[0];
-        if (!orig) throw new Error("Фактурата за книжно не постои");
-        const prev = (await getPool().query(
-          `SELECT COALESCE(SUM(ABS(subtotal)),0) s, COALESCE(SUM(ABS(total_amount)),0) t FROM invoices
-           WHERE invoice_type = 'credit_note' AND original_invoice_id = $1 AND status <> 'cancelled'`, [input.invoiceId])).rows[0];
-        const leftBase = Math.round((Math.abs(Number(orig.subtotal)) - Number(prev.s)) * 100) / 100;
-        if (subtotal - leftBase > 0.005) throw new Error(`Книжното (${subtotal}) ја надминува остатокот од фактурата (${leftBase})`);
         const ins = await getPool().query(
-          `INSERT INTO invoices (invoice_number, customer_id, order_id, status, invoice_type, issue_date, subtotal, vat_rate, vat_amount, total_amount, currency, notes, original_invoice_id, salesperson)
-           VALUES ($1,$2,$3,'issued','credit_note',$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING id`,
+          `INSERT INTO invoices (invoice_number, customer_id, order_id, status, invoice_type, issue_date, subtotal, vat_rate, vat_amount, total_amount, currency, notes, original_invoice_id, salesperson, language, vat_exempt_reason)
+           VALUES ($1,$2,$3,'issued','credit_note',$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) RETURNING id`,
           [knNum, input.customerId, orig.order_id, input.issueDate, subtotal.toFixed(2), String(vatRate), vatAmount.toFixed(2), totalAmount.toFixed(2),
-           orig.currency, input.notes ?? `Поврат ${number}`, input.invoiceId, orig.salesperson ?? null],
+           orig.currency, input.notes ?? `Поврат ${number}`, input.invoiceId, orig.salesperson ?? null, orig.language ?? "mk", orig.vat_exempt_reason ?? null],
         );
         creditNoteId = Number(ins.rows[0].id);
         for (const it of input.items) {
           await getPool().query(
             `INSERT INTO document_items (document_id, document_type, description, quantity, unit, unit_price, total_price, vat_rate, product_id, item_type)
-             VALUES ($1,'invoice',$2,$3,$4,$5,$6,$7,$8,'product')`,
-            [creditNoteId, it.description, it.quantity, it.unit, it.unitPrice, it.totalPrice, it.vatRate ?? "18", it.productId ?? null],
+             VALUES ($1,'invoice',$2,$3,$4,$5,$6,$7,$8,$9)`,
+            [creditNoteId, it.description, it.quantity, it.unit, it.unitPrice, it.totalPrice, it.vatRate ?? "18", it.productId ?? null, it.productId ? "product" : "manual"],
           );
         }
         await getPool().query(`UPDATE sales_returns SET credit_note_id = $1 WHERE id = $2`, [creditNoteId, returnId]);
+        await refreshPaymentStatus("invoice", Number(input.invoiceId));
       }
 
       await logAudit({ action: "CREATE", entityType: "sales_return", entityId: returnId, description: `Поврат ${number}` }).catch(() => {});

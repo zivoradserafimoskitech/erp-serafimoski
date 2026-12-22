@@ -391,7 +391,7 @@ export const stockTransfers = pgTable("stock_transfers", {
   transferNumber: varchar("transfer_number", { length: 50 }).notNull().unique(),
   fromWarehouseId: bigint("from_warehouse_id", { mode: "number" }).notNull(),
   toWarehouseId: bigint("to_warehouse_id", { mode: "number" }).notNull(),
-  status: varchar("status", { length: 50 }).notNull().default("pending"),
+  status: varchar("status", { length: 50 }).notNull().default("draft"),
   transferDate: date("transfer_date").notNull(),
   notes: text("notes"),
   createdBy: bigint("created_by", { mode: "number" }),
@@ -835,6 +835,10 @@ export const invoices = pgTable("invoices", {
   eInvoiceId: varchar("e_invoice_id", { length: 255 }),
   originalInvoiceId: bigint("original_invoice_id", { mode: "number" }), // for credit notes
   quotationId: bigint("quotation_id", { mode: "number" }), // про-фактура креирана од понуда
+  proformaId: bigint("proforma_id", { mode: "number" }), // конечна фактура направена од про-фактура (го затвора нејзиниот аванс)
+  deliveryNoteId: bigint("delivery_note_id", { mode: "number" }), // фактура по испратница (делумно фактурирање на нарачката)
+  supplyDate: date("supply_date"), // датум на промет (испорака), ако е различен од датумот на издавање
+  vatExemptReason: varchar("vat_exempt_reason", { length: 30 }), // основ за 0% ДДВ: export | reverse_charge | exempt
   language: varchar("language", { length: 5 }).default("mk"), // mk | en — јазик на печатење
   paymentSchedule: text("payment_schedule"), // JSON рати на плаќање (од понудата / про-фактурата)
   createdBy: bigint("created_by", { mode: "number" }),
@@ -893,6 +897,7 @@ export const documentItems = pgTable("document_items", {
   productId: bigint("product_id", { mode: "number" }),
   serviceId: bigint("service_id", { mode: "number" }),
   materialId: bigint("material_id", { mode: "number" }),
+  orderItemId: bigint("order_item_id", { mode: "number" }), // испратница: ставката од нарачката (за цената при фактурирање)
   weightKg: decimal("weight_kg", { precision: 12, scale: 3 }).default("0"),
   itemType: varchar("item_type", { length: 50 }).notNull(),
   notes: text("notes"),
@@ -953,7 +958,7 @@ export const deliveryNotes = pgTable("delivery_notes", {
   dnNumber: varchar("dn_number", { length: 50 }).notNull().unique(),
   customerId: bigint("customer_id", { mode: "number" }).notNull(),
   orderId: bigint("order_id", { mode: "number" }),
-  status: varchar("status", { length: 50 }).notNull().default("pending"),
+  status: varchar("status", { length: 50 }).notNull().default("issued"),
   issueDate: date("issue_date").notNull(),
   deliveryDate: date("delivery_date"),
   totalItems: integer("total_items").default(0).notNull(),

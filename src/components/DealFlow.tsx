@@ -5,7 +5,7 @@ import { toast } from "sonner";
 import { Check, ChevronRight, Loader2, ExternalLink, Minus } from "lucide-react";
 
 export type DealStage = { key: string; label: string; status: "done" | "current" | "todo" | "skipped"; detail: string; href?: string; action?: string; actionLabel?: string; refId?: number };
-export type Deal = { quotationId: number; quoteNumber: string; customer: string | null; total: number; currency: string; orderId: number | null; closed: boolean; currentStage: string | null; stages: DealStage[] };
+export type Deal = { dealKey: string; quotationId: number | null; quoteNumber: string; customer: string | null; total: number; currency: string; orderId: number | null; closed: boolean; currentStage: string | null; stages: DealStage[] };
 
 /** Мала лента (за листа): точки со боја по статус. */
 export function DealFlowMini({ stages }: { stages: DealStage[] }) {
@@ -25,10 +25,11 @@ export function DealFlowMini({ stages }: { stages: DealStage[] }) {
  * Цела картичка: лента со чекори + копче за следниот чекор.
  * onProforma: кога е вградена во Понуди, про-фактурата се отвора таму; инаку се оди на понудата.
  */
-export default function DealFlow({ quotationId, onProforma, compact = false }: { quotationId: number; onProforma?: () => void; compact?: boolean }) {
+export default function DealFlow({ quotationId, orderId, onProforma, compact = false }: { quotationId?: number; orderId?: number; onProforma?: () => void; compact?: boolean }) {
   const navigate = useNavigate();
   const utils = trpc.useUtils();
-  const { data: deal, isLoading } = trpc.ops.dealFlow.useQuery({ quotationId });
+  // зделка по понуда, или нарачка внесена без понуда
+  const { data: deal, isLoading } = trpc.ops.dealFlow.useQuery({ quotationId, orderId });
   const refresh = () => { utils.ops.dealFlow.invalidate(); utils.ops.dealList.invalidate(); utils.quotation.invalidate(); utils.production.workOrderList.invalidate(); utils.accounting.invoiceList.invalidate(); };
   const onErr = (e: any) => toast.error(e.message);
   const accept = trpc.quotation.quotationUpdate.useMutation({ onSuccess: () => { toast.success("Понудата е прифатена"); refresh(); }, onError: onErr });
@@ -42,14 +43,12 @@ export default function DealFlow({ quotationId, onProforma, compact = false }: {
   const run = async (s: DealStage) => {
     if (!deal) return;
     switch (s.action) {
-      case "accept": accept.mutate({ id: deal.quotationId, status: "accepted" }); break;
+      case "accept": if (deal.quotationId) accept.mutate({ id: deal.quotationId, status: "accepted" }); break;
       case "proforma": onProforma ? onProforma() : navigate(`/ponudi?open=${deal.quotationId}&action=proforma`); break;
-      case "convert": {
-        const num = await utils.settings.nextDocNumber.fetch({ kind: "order" });
-        convert.mutate({ quotationId: deal.quotationId, orderNumber: num });
-        break;
-      }
+      // бројот на нарачката го доделува серверот (следниот по ред)
+      case "convert": if (deal.quotationId) convert.mutate({ quotationId: deal.quotationId }); break;
       case "workorder": {
+        if (!deal.quotationId) { if (deal.orderId) chainWo.mutate({ orderId: deal.orderId }); break; }
         const r = await linkWo.mutateAsync({ quotationId: deal.quotationId });
         if (r.linked) { toast.success(`Налогот ${r.woNumber} е поврзан со нарачката`); refresh(); }
         else chainWo.mutate({ orderId: r.orderId });
@@ -57,6 +56,8 @@ export default function DealFlow({ quotationId, onProforma, compact = false }: {
       }
       case "delivery": if (s.refId) dn.mutate({ workOrderId: s.refId }); break;
       case "invoice": if (s.refId) inv.mutate({ workOrderId: s.refId }); break;
+      case "invoice_pf": if (s.refId) navigate(`/smetkovodstvo?fromProforma=${s.refId}`); break;
+      case "open": if (s.href) navigate(s.href); break;
       case "payment": navigate(`/finansii?tab=cash${s.refId ? `&invoice=${s.refId}` : ""}`); break;
     }
   };
@@ -66,21 +67,21 @@ export default function DealFlow({ quotationId, onProforma, compact = false }: {
 
   return (
     <div className="rounded-xl border bg-white">
-      <div className={`grid grid-cols-4 md:grid-cols-8 ${compact ? "" : "border-b"}`}>
+      <div className={`grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 ${compact ? "" : "border-b"}`}>
         {deal.stages.map((s, i) => {
           const done = s.status === "done", cur = s.status === "current", skip = s.status === "skipped";
           return (
             <button key={s.key} onClick={() => s.href && navigate(s.href)} disabled={!s.href}
-              className={`relative text-left px-3 py-2.5 border-r last:border-r-0 ${cur ? "bg-primary/10" : ""} ${s.href ? "hover:bg-gray-50" : "cursor-default"}`}
+              className={`relative text-left px-3 lg:px-2 py-2.5 border-r last:border-r-0 ${cur ? "bg-primary/10" : ""} ${s.href ? "hover:bg-gray-50" : "cursor-default"}`}
               title={s.detail}>
-              <div className="flex items-start gap-1.5">
-                <span className={`h-5 w-5 shrink-0 rounded-full flex items-center justify-center text-[10px] font-bold
-                  ${done ? "bg-emerald-500 text-white" : cur ? "bg-primary text-white" : skip ? "bg-gray-100 text-gray-300" : "bg-gray-200 text-gray-500"}`}>
+              <div className="flex items-start gap-1.5 lg:gap-1">
+                <span className={`h-5 w-5 shrink-0 rounded-full flex items-center justify-center text-[11px] font-bold
+                  ${done ? "bg-emerald-600 text-white" : cur ? "bg-primary text-white" : skip ? "bg-gray-100 text-gray-400" : "bg-gray-200 text-gray-600"}`}>
                   {done ? <Check className="h-3 w-3" /> : skip ? <Minus className="h-3 w-3" /> : i + 1}
                 </span>
-                <span className={`text-[11.5px] font-semibold leading-tight ${skip ? "text-gray-300" : cur ? "text-foreground/80" : done ? "text-gray-700" : "text-gray-400"}`}>{s.label}</span>
+                <span className={`text-xs font-semibold leading-tight tracking-tight ${skip ? "text-gray-400" : cur ? "text-foreground" : done ? "text-gray-700" : "text-gray-500"}`}>{s.label}</span>
               </div>
-              {!compact && <p className={`text-[10.5px] mt-1 leading-tight line-clamp-2 ${skip ? "text-gray-300" : "text-gray-500"}`}>{s.detail}</p>}
+              {!compact && <p className={`text-[11px] mt-1 leading-tight line-clamp-2 ${skip ? "text-gray-400" : "text-gray-500"}`}>{s.detail}</p>}
             </button>
           );
         })}
@@ -92,7 +93,7 @@ export default function DealFlow({ quotationId, onProforma, compact = false }: {
           ) : current ? (
             <p className="text-sm text-gray-600">Следен чекор: <b className="text-gray-900">{current.label}</b> <span className="text-gray-400">— {current.detail}</span></p>
           ) : <span />}
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
             {current?.action && (
               <Button size="sm" disabled={busy} onClick={() => run(current)}>
                 {busy ? <Loader2 className="h-4 w-4 mr-1.5 animate-spin" /> : <ChevronRight className="h-4 w-4 mr-1" />}{current.actionLabel}

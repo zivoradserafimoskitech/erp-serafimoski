@@ -17,17 +17,17 @@ import {
   Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
 } from "@/components/ui/table";
 import { ASSET_CATEGORIES, rateFromLife, lifeFromRate } from "@contracts/depreciation";
-import {
-  Plus, Search, Pencil, Trash2, Archive, RotateCcw, Calculator,
-  Building2, TrendingDown, Coins, Eye,
-} from "lucide-react";
+import { Plus, Search, Pencil, Trash2, Archive, RotateCcw, Calculator, Eye } from "lucide-react";
+import { todayIso } from "@/lib/utils";
+import { PageTitle } from "@/components/layout/PageHeader";
+import StatStrip from "@/components/StatStrip";
 
 const den = (v: any) =>
   Number(v ?? 0).toLocaleString("mk-MK", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
 const emptyForm = () => ({
   inventoryNo: "", name: "", category: "machine", description: "", location: "",
-  invoiceRef: "", acquisitionDate: new Date().toISOString().slice(0, 10),
+  invoiceRef: "", acquisitionDate: todayIso(),
   acquisitionValue: "", salvageValue: "0", usefulLifeYears: "5", rate: "20",
   depreciationStart: "",
 });
@@ -44,7 +44,7 @@ export default function Assets() {
   const [form, setForm] = useState(emptyForm());
   const [detailId, setDetailId] = useState<number | null>(null);
   const [disposeFor, setDisposeFor] = useState<any>(null);
-  const [disposal, setDisposal] = useState({ date: new Date().toISOString().slice(0, 10), value: "0", note: "" });
+  const [disposal, setDisposal] = useState({ date: todayIso(), value: "0", note: "" });
   const [runYear, setRunYear] = useState(thisYear);
   const [runOpen, setRunOpen] = useState(false);
   const [err, setErr] = useState<string | null>(null);
@@ -129,11 +129,8 @@ export default function Assets() {
   return (
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-        <div>
-          <h2 className="text-2xl font-bold text-gray-800">Основни средства</h2>
-          <p className="text-gray-500 mt-1">Регистар, амортизација и расход</p>
-        </div>
-        <div className="flex gap-2">
+        <PageTitle title="Основни средства" description="Регистар, амортизација и расход" />
+        <div className="flex flex-wrap gap-2">
           <Button variant="outline" onClick={() => { setRunYear(thisYear); setRunOpen(true); }}>
             <Calculator className="h-4 w-4 mr-2" />Годишна амортизација
           </Button>
@@ -143,28 +140,12 @@ export default function Assets() {
         </div>
       </div>
 
-      <div className="grid grid-cols-1 sm:grid-cols-4 gap-4">
-        <Card><CardContent className="p-4 flex items-center gap-3">
-          <div className="bg-blue-50 p-2.5 rounded-lg"><Building2 className="h-5 w-5 text-blue-600" /></div>
-          <div><p className="text-sm text-gray-500">Средства во употреба</p><p className="text-xl font-bold">{stats?.count ?? 0}</p></div>
-        </CardContent></Card>
-        <Card><CardContent className="p-4 flex items-center gap-3">
-          <div className="bg-gray-100 p-2.5 rounded-lg"><Coins className="h-5 w-5 text-gray-600" /></div>
-          <div><p className="text-sm text-gray-500">Набавна вредност</p><p className="text-xl font-bold">{den(stats?.acquisition)}</p></div>
-        </CardContent></Card>
-        <Card><CardContent className="p-4 flex items-center gap-3">
-          <div className="bg-primary/10 p-2.5 rounded-lg"><TrendingDown className="h-5 w-5 text-primary" /></div>
-          <div><p className="text-sm text-gray-500">Собрана амортизација</p><p className="text-xl font-bold text-primary">{den(stats?.accumulated)}</p></div>
-        </CardContent></Card>
-        <Card><CardContent className="p-4 flex items-center gap-3">
-          <div className="bg-emerald-50 p-2.5 rounded-lg"><Coins className="h-5 w-5 text-emerald-600" /></div>
-          <div>
-            <p className="text-sm text-gray-500">Сегашна вредност</p>
-            <p className="text-xl font-bold text-emerald-700">{den(stats?.bookValue)}</p>
-            <p className="text-[11px] text-gray-400">месечно {den(stats?.monthly)} ден</p>
-          </div>
-        </CardContent></Card>
-      </div>
+      <StatStrip items={[
+        { label: "Средства во употреба", value: stats?.count ?? 0 },
+        { label: "Набавна вредност", value: den(stats?.acquisition), unit: "ден" },
+        { label: "Собрана амортизација", value: den(stats?.accumulated), unit: "ден" },
+        { label: "Сегашна вредност", value: den(stats?.bookValue), unit: "ден", hint: `месечно ${den(stats?.monthly)} ден` },
+      ]} />
 
       {msg && (
         <div className="bg-emerald-50 border border-emerald-200 text-emerald-800 text-sm rounded-lg px-4 py-2.5 flex justify-between">
@@ -223,22 +204,22 @@ export default function Assets() {
                   <TableCell className="font-mono text-xs">{a.inventoryNo}</TableCell>
                   <TableCell>
                     <div className="text-sm font-medium leading-tight">{a.name}</div>
-                    <div className="text-[11px] text-gray-400">
+                    <div className="text-xs text-gray-400">
                       {ASSET_CATEGORIES[a.category]?.label ?? a.category}
                       {a.location ? ` · ${a.location}` : ""}
-                      {a.fullyDepreciated && <span className="text-primary"> · целосно амортизирано</span>}
+                      {a.fullyDepreciated && <span className="text-gray-500"> · целосно амортизирано</span>}
                     </div>
                   </TableCell>
                   <TableCell className="text-xs">{String(a.acquisitionDate).slice(0, 10)}</TableCell>
                   <TableCell className="text-right text-sm">{den(a.acquisitionValue)}</TableCell>
                   <TableCell className="text-right text-sm">
-                    <span className="text-primary">{den(a.accumulated)}</span>
-                    <div className="text-[11px] text-gray-400">{a.rate}% год.</div>
+                    <span className="text-gray-600">{den(a.accumulated)}</span>
+                    <div className="text-xs text-gray-400">{a.rate}% год.</div>
                   </TableCell>
                   <TableCell className="text-right">
                     <span className="font-bold">{den(a.bookValue)}</span>
                     {a.finishesIn && !a.fullyDepreciated && (
-                      <div className="text-[11px] text-gray-400">до {a.finishesIn}</div>
+                      <div className="text-xs text-gray-400">до {a.finishesIn}</div>
                     )}
                   </TableCell>
                   <TableCell>
@@ -249,7 +230,7 @@ export default function Assets() {
                         onClick={() => openEdit(a)}><Pencil className="h-3.5 w-3.5" /></Button>
                       {a.status === "active" ? (
                         <Button size="sm" variant="outline" title="Расходувај"
-                          onClick={() => { setDisposeFor(a); setDisposal({ date: new Date().toISOString().slice(0, 10), value: "0", note: "" }); }}>
+                          onClick={() => { setDisposeFor(a); setDisposal({ date: todayIso(), value: "0", note: "" }); }}>
                           <Archive className="h-3.5 w-3.5" />
                         </Button>
                       ) : (
@@ -273,7 +254,7 @@ export default function Assets() {
 
       {/* Ново / измена */}
       <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
-        <DialogContent className="max-w-2xl max-h-[92vh] overflow-y-auto">
+        <DialogContent className="sm:max-w-2xl max-h-[92vh] overflow-y-auto">
           <DialogHeader><DialogTitle>{editing ? `Измени: ${editing.name}` : "Ново основно средство"}</DialogTitle></DialogHeader>
           <div className="space-y-4">
             {err && <div className="bg-red-50 border border-red-200 text-red-800 text-sm rounded-lg px-3 py-2">{err}</div>}
@@ -311,7 +292,7 @@ export default function Assets() {
                   onChange={(e) => setForm({ ...form, acquisitionValue: e.target.value })} />
               </div>
             </div>
-            <div className="grid grid-cols-3 gap-4">
+            <div className="grid grid-cols-2 gap-4 sm:grid-cols-3">
               <div className="space-y-2">
                 <Label>Стапка (% год.)</Label>
                 <Input type="number" step="0.01" value={form.rate} onChange={(e) => setRate(e.target.value)} />
@@ -326,7 +307,7 @@ export default function Assets() {
                   onChange={(e) => setForm({ ...form, salvageValue: e.target.value })} />
               </div>
             </div>
-            <p className="text-[11px] text-gray-400">
+            <p className="text-xs text-gray-400">
               Стапката и корисниот век се поврзани — менуваш едно, другото се пресметува.
               Месечна амортизација ≈ {den(((Number(form.acquisitionValue) || 0) - (Number(form.salvageValue) || 0)) * (Number(form.rate) || 0) / 100 / 12)} ден.
             </p>
@@ -360,21 +341,21 @@ export default function Assets() {
 
       {/* План на амортизација */}
       <Dialog open={!!detailId} onOpenChange={(v) => { if (!v) setDetailId(null); }}>
-        <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
+        <DialogContent className="sm:max-w-2xl max-h-[90vh] overflow-y-auto">
           <DialogHeader><DialogTitle>План на амортизација — {detail?.name}</DialogTitle></DialogHeader>
           {detail && (
             <div className="space-y-4">
-              <div className="grid grid-cols-3 gap-3 text-sm">
+              <div className="grid grid-cols-2 gap-3 text-sm sm:grid-cols-3">
                 <div className="bg-gray-50 rounded-lg px-3 py-2">
-                  <div className="text-[11px] text-gray-500">Набавна</div>
+                  <div className="text-xs text-gray-500">Набавна</div>
                   <div className="font-bold">{den(detail.acquisitionValue)}</div>
                 </div>
-                <div className="bg-primary/10 rounded-lg px-3 py-2">
-                  <div className="text-[11px] text-primary">Собрана амортизација</div>
+                <div className="bg-gray-50 rounded-lg px-3 py-2">
+                  <div className="text-xs text-gray-500">Собрана амортизација</div>
                   <div className="font-bold text-foreground/80">{den(detail.accumulated)}</div>
                 </div>
                 <div className="bg-emerald-50 rounded-lg px-3 py-2">
-                  <div className="text-[11px] text-emerald-700">Сегашна вредност</div>
+                  <div className="text-xs text-emerald-700">Сегашна вредност</div>
                   <div className="font-bold text-emerald-800">{den(detail.bookValue)}</div>
                 </div>
               </div>
@@ -400,7 +381,7 @@ export default function Assets() {
                         <TableCell className="text-right text-gray-500">{den(r.accumulated)}</TableCell>
                         <TableCell className="text-right font-medium">{den(r.bookValue)}</TableCell>
                         <TableCell>
-                          {posted ? <Badge variant="outline" className="border-emerald-300 text-emerald-700 bg-emerald-50">да</Badge> : <span className="text-gray-300 text-xs">—</span>}
+                          {posted ? <Badge variant="outline" className="border-emerald-300 text-emerald-700 bg-emerald-50">да</Badge> : <span className="text-gray-400 text-xs">—</span>}
                         </TableCell>
                       </TableRow>
                     );
@@ -414,7 +395,7 @@ export default function Assets() {
 
       {/* Расход */}
       <Dialog open={!!disposeFor} onOpenChange={(v) => { if (!v) setDisposeFor(null); }}>
-        <DialogContent className="max-w-md">
+        <DialogContent className="sm:max-w-md">
           <DialogHeader><DialogTitle>Расход на {disposeFor?.name}</DialogTitle></DialogHeader>
           {disposeFor && (
             <div className="space-y-4">
@@ -430,7 +411,7 @@ export default function Assets() {
                 <Label>Продажна вредност (0 ако е отпис)</Label>
                 <Input type="number" step="0.01" value={disposal.value}
                   onChange={(e) => setDisposal({ ...disposal, value: e.target.value })} />
-                <p className="text-[11px] text-gray-500">
+                <p className="text-xs text-gray-500">
                   {Number(disposal.value) - Number(disposeFor.bookValue) >= 0
                     ? `Добивка ${den(Number(disposal.value) - Number(disposeFor.bookValue))} ден`
                     : `Загуба ${den(Number(disposeFor.bookValue) - Number(disposal.value))} ден`}
@@ -456,7 +437,7 @@ export default function Assets() {
 
       {/* Годишна амортизација */}
       <Dialog open={runOpen} onOpenChange={setRunOpen}>
-        <DialogContent className="max-w-3xl max-h-[92vh] overflow-y-auto">
+        <DialogContent className="sm:max-w-3xl max-h-[92vh] overflow-y-auto">
           <DialogHeader><DialogTitle>Годишна амортизација</DialogTitle></DialogHeader>
           <div className="space-y-4">
             <div className="flex items-center gap-3">
@@ -502,11 +483,11 @@ export default function Assets() {
               </TableBody>
             </Table>
 
-            <div className="flex justify-between items-center">
-              <p className="text-[11px] text-gray-400 max-w-md">
+            <div className="flex flex-wrap justify-between items-center gap-2 sm:flex-nowrap">
+              <p className="text-xs text-gray-400 max-w-md">
                 Проведувањето ја запишува пресметката за таа година. Веќе проведените не се повторуваат.
               </p>
-              <div className="flex gap-2">
+              <div className="flex flex-wrap gap-2 sm:flex-nowrap">
                 <Button variant="outline"
                   onClick={() => { if (confirm(`Поништи ги записите за ${runYear}?`)) unpostMut.mutate({ year: runYear }); }}>
                   Поништи година

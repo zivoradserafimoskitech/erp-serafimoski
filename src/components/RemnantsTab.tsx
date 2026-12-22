@@ -17,9 +17,8 @@ import {
 } from "@/components/ui/table";
 import { MaterialPicker } from "@/components/MaterialPicker";
 import { printRemnantLabels } from "@/lib/print-documents";
-import {
-  Search, Plus, Ruler, Printer, Scissors, Trash2, RotateCcw, Settings2, Weight, Coins,
-} from "lucide-react";
+import { Search, Plus, Printer, Scissors, Trash2, RotateCcw, Settings2 } from "lucide-react";
+import StatStrip from "@/components/StatStrip";
 
 const STATUS_MK: Record<string, string> = {
   available: "Достапен",
@@ -155,34 +154,12 @@ export default function RemnantsTab() {
   return (
     <div className="space-y-5">
       {/* Статистика */}
-      <div className="grid grid-cols-1 sm:grid-cols-4 gap-4">
-        <Card><CardContent className="p-4 flex items-center gap-3">
-          <div className="bg-primary/10 p-2.5 rounded-lg"><Scissors className="h-5 w-5 text-primary" /></div>
-          <div><p className="text-sm text-gray-500">Достапни парчиња</p><p className="text-xl font-bold">{stats?.totalPieces ?? 0}</p></div>
-        </CardContent></Card>
-        <Card><CardContent className="p-4 flex items-center gap-3">
-          <div className="bg-blue-50 p-2.5 rounded-lg"><Ruler className="h-5 w-5 text-blue-600" /></div>
-          <div><p className="text-sm text-gray-500">Вкупна должина</p><p className="text-xl font-bold">{stats?.totalMeters ?? 0} м</p></div>
-        </CardContent></Card>
-        <Card><CardContent className="p-4 flex items-center gap-3">
-          <div className="bg-slate-100 p-2.5 rounded-lg"><Weight className="h-5 w-5 text-slate-600" /></div>
-          <div>
-            <p className="text-sm text-gray-500">Тежина</p>
-            <p className="text-xl font-bold">
-              {(stats?.totalWeightKg ?? 0).toLocaleString("mk-MK")} <span className="text-sm font-semibold text-gray-400">кг</span>
-            </p>
-          </div>
-        </CardContent></Card>
-        <Card><CardContent className="p-4 flex items-center gap-3">
-          <div className="bg-emerald-50 p-2.5 rounded-lg"><Coins className="h-5 w-5 text-emerald-600" /></div>
-          <div>
-            <p className="text-sm text-gray-500">Приближна вредност</p>
-            <p className="text-xl font-bold text-emerald-700">
-              {(stats?.totalValue ?? 0).toLocaleString("mk-MK")} <span className="text-sm font-semibold text-gray-400">ден</span>
-            </p>
-          </div>
-        </CardContent></Card>
-      </div>
+      <StatStrip items={[
+        { label: "Достапни парчиња", value: stats?.totalPieces ?? 0 },
+        { label: "Вкупна должина", value: stats?.totalMeters ?? 0, unit: "м" },
+        { label: "Тежина", value: (stats?.totalWeightKg ?? 0).toLocaleString("mk-MK"), unit: "кг" },
+        { label: "Приближна вредност", value: (stats?.totalValue ?? 0).toLocaleString("mk-MK"), unit: "ден" },
+      ]} />
 
       {(stats?.unweighable ?? 0) > 0 && (
         <div className="text-xs text-gray-500 bg-gray-50 border border-gray-200 rounded-lg px-4 py-2">
@@ -264,12 +241,12 @@ export default function RemnantsTab() {
                     <TableCell className="font-mono text-xs font-semibold text-primary">{r.code}</TableCell>
                     <TableCell>
                       <div className="font-medium text-sm leading-tight">{r.materialName ?? "—"}</div>
-                      <div className="text-[11px] text-gray-400 font-mono">{r.materialCode ?? ""}</div>
+                      <div className="text-xs text-gray-400 font-mono">{r.materialCode ?? ""}</div>
                     </TableCell>
                     <TableCell className="text-right">
                       <span className="font-bold">{Number(r.lengthMm).toFixed(0)}</span>
                       <span className="text-xs text-gray-400 ml-1">mm</span>
-                      <div className="text-[11px] text-gray-400">{(Number(r.lengthMm) / 1000).toFixed(2)} м</div>
+                      <div className="text-xs text-gray-400">{(Number(r.lengthMm) / 1000).toFixed(2)} м</div>
                     </TableCell>
                     <TableCell className="text-right">
                       {Number(r.weightKg ?? 0) > 0 ? (
@@ -277,12 +254,12 @@ export default function RemnantsTab() {
                           <span className="font-medium">{Number(r.weightKg).toFixed(1)}</span>
                           <span className="text-xs text-gray-400 ml-1">кг</span>
                           {Number(r.estValue ?? 0) > 0 && (
-                            <div className="text-[11px] text-emerald-600">
+                            <div className="text-xs text-emerald-600">
                               ≈ {Number(r.estValue).toLocaleString("mk-MK")} ден
                             </div>
                           )}
                         </>
-                      ) : <span className="text-gray-300">—</span>}
+                      ) : <span className="text-gray-400">—</span>}
                     </TableCell>
                     <TableCell className="text-center">{r.quantity ?? 1}</TableCell>
                     <TableCell className="text-sm text-gray-600">{r.location || "—"}</TableCell>
@@ -292,7 +269,7 @@ export default function RemnantsTab() {
                           : r.status === "used" ? "border-gray-300 text-gray-500"
                           : "border-red-300 text-red-600 bg-red-50"
                       }>{STATUS_MK[r.status] ?? r.status}</Badge>
-                      {r.usedInRef && <div className="text-[11px] text-gray-400 mt-0.5">{r.usedInRef}</div>}
+                      {r.usedInRef && <div className="text-xs text-gray-400 mt-0.5">{r.usedInRef}</div>}
                     </TableCell>
                     <TableCell>
                       <div className="flex gap-1">
@@ -335,7 +312,7 @@ export default function RemnantsTab() {
 
       {/* Дијалог: нов остаток */}
       <Dialog open={newOpen} onOpenChange={setNewOpen}>
-        <DialogContent className="max-w-md">
+        <DialogContent className="sm:max-w-md">
           <DialogHeader><DialogTitle>Нов остаток</DialogTitle></DialogHeader>
           <form onSubmit={handleCreate} className="space-y-4">
             <div className="space-y-2">
@@ -353,7 +330,7 @@ export default function RemnantsTab() {
                 <Input type="number" step="1" min="1" value={form.lengthMm} autoFocus
                   onChange={(e) => setForm({ ...form, lengthMm: e.target.value })} required />
                 {form.lengthMm && (
-                  <p className="text-[11px] text-gray-400">{(Number(form.lengthMm) / 1000).toFixed(3)} м</p>
+                  <p className="text-xs text-gray-400">{(Number(form.lengthMm) / 1000).toFixed(3)} м</p>
                 )}
               </div>
               <div className="space-y-2">
@@ -384,7 +361,7 @@ export default function RemnantsTab() {
 
       {/* Дијалог: искористи */}
       <Dialog open={useOpen} onOpenChange={setUseOpen}>
-        <DialogContent className="max-w-md">
+        <DialogContent className="sm:max-w-md">
           <DialogHeader><DialogTitle>Искористи остаток {selected?.code}</DialogTitle></DialogHeader>
           {selected && (
             <form onSubmit={handleUse} className="space-y-4">
@@ -401,7 +378,7 @@ export default function RemnantsTab() {
                   value={useForm.usedLengthMm}
                   onChange={(e) => setUseForm({ ...useForm, usedLengthMm: e.target.value })} required />
                 {useForm.usedLengthMm && (
-                  <p className="text-[11px] text-gray-500">
+                  <p className="text-xs text-gray-500">
                     Останува ≈ {Math.max(0, Number(selected.lengthMm) - Number(useForm.usedLengthMm) - (cutParams?.kerf ?? 2)).toFixed(0)} mm
                     <span className="text-gray-400"> (по рез од {cutParams?.kerf ?? 2} mm)</span>
                   </p>
@@ -430,20 +407,20 @@ export default function RemnantsTab() {
 
       {/* Дијалог: параметри */}
       <Dialog open={paramsOpen} onOpenChange={setParamsOpen}>
-        <DialogContent className="max-w-sm">
+        <DialogContent className="sm:max-w-sm">
           <DialogHeader><DialogTitle>Параметри за кроење</DialogTitle></DialogHeader>
           <div className="space-y-4">
             <div className="space-y-2">
               <Label>Ширина на рез — kerf (mm)</Label>
               <Input type="number" step="0.5" min="0" value={paramForm.kerf}
                 onChange={(e) => setParamForm({ ...paramForm, kerf: e.target.value })} />
-              <p className="text-[11px] text-gray-400">Колку материјал „изеде“ секој рез. Лентова пила ≈ 2 mm.</p>
+              <p className="text-xs text-gray-400">Колку материјал „изеде“ секој рез. Лентова пила ≈ 2 mm.</p>
             </div>
             <div className="space-y-2">
               <Label>Минимален употреблив остаток (mm)</Label>
               <Input type="number" step="10" min="0" value={paramForm.minRemnant}
                 onChange={(e) => setParamForm({ ...paramForm, minRemnant: e.target.value })} />
-              <p className="text-[11px] text-gray-400">Под оваа должина парчето се смета за отпад.</p>
+              <p className="text-xs text-gray-400">Под оваа должина парчето се смета за отпад.</p>
             </div>
             <div className="flex justify-end gap-2">
               <Button variant="outline" onClick={() => setParamsOpen(false)}>Откажи</Button>

@@ -36,6 +36,7 @@ export default function RoutingEditor({ productId }: { productId: number }) {
         <span className="text-xs text-gray-500">подготовка {setup} мин · {perUnit} мин/ком</span>
       </div>
       <p className="text-xs text-gray-500">Кога ќе се отвори работен налог за овој производ, операциите се прават сами со пресметано време (подготовка + време по парче × количина) и цена на машината.</p>
+      <div className="overflow-x-auto"><div className="min-w-[44rem] space-y-2">
       {steps.map((s, i) => (
         <div key={i} className="grid grid-cols-[1.5rem_9rem_1fr_9rem_4.5rem_4.5rem_4.5rem] gap-1.5 items-center">
           <span className="text-xs text-gray-400 text-right">{(i + 1) * 10}</span>
@@ -57,6 +58,7 @@ export default function RoutingEditor({ productId }: { productId: number }) {
           </div>
         </div>
       ))}
+      </div></div>
       <div className="flex justify-between">
         <Button size="sm" variant="ghost" onClick={() => { setSteps([...steps, { operation: "cutting_laser", description: "", machineId: "", setupMin: "0", runMin: "0" }]); setDirty(true); }}><Plus className="h-3.5 w-3.5 mr-1" />Операција</Button>
         <Button size="sm" disabled={!dirty || save.isPending}

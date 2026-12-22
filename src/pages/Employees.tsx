@@ -12,6 +12,8 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { toast } from "sonner";
 import { Users, Banknote, Plus, Pencil, Calculator, CheckCircle2, Undo2, Download, FileText, FileCode, CalendarDays } from "lucide-react";
+import { PageTitle } from "@/components/layout/PageHeader";
+import StatStrip from "@/components/StatStrip";
 
 const fmt = (n: number) => n.toLocaleString("mk-MK", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const thisMonth = () => new Date().toISOString().slice(0, 7);
@@ -39,10 +41,10 @@ function EmployeesTab() {
           <TableBody>
             {!data?.length ? <TableRow><TableCell colSpan={7} className="text-center py-10 text-gray-400">Нема внесени вработени</TableCell></TableRow>
               : data.map(e => (
-                <TableRow key={e.id} className={e.isActive !== "active" ? "opacity-50" : ""}>
+                <TableRow key={e.id} className={e.isActive !== "active" ? "is-off" : ""}>
                   <TableCell className="font-medium">{e.fullName}{e.isActive !== "active" && <Badge className="ml-2 bg-gray-100 text-gray-500">неактивен</Badge>}</TableCell>
                   <TableCell className="text-gray-600">{e.position}</TableCell>
-                  <TableCell className="text-gray-500 text-sm">{e.scanName || <span className="text-gray-300">{e.fullName}</span>}</TableCell>
+                  <TableCell className="text-gray-500 text-sm">{e.scanName || <span className="text-gray-400">{e.fullName}</span>}</TableCell>
                   <TableCell className="text-right tabular-nums">{fmt(e.grossSalary)}</TableCell>
                   <TableCell className="text-right tabular-nums text-gray-500">{e.hourlyCost ? fmt(e.hourlyCost) : "—"}</TableCell>
                   <TableCell className="text-right tabular-nums">{e.hoursThisPeriod ? `${e.hoursThisPeriod} ч` : "—"}</TableCell>
@@ -165,11 +167,12 @@ function PayrollTab() {
       </CardContent></Card>
 
       {!run ? <p className="text-sm text-gray-400 py-8 text-center">Нема пресметка за {period}. Кликни „Пресметај“.</p> : (<>
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-          {[{ l: "Бруто", v: tot.gross }, { l: "Придонеси", v: tot.contributions }, { l: "Персонален данок", v: tot.incomeTax }, { l: "Нето за исплата", v: tot.net }].map(k => (
-            <Card key={k.l}><CardContent className="p-4"><p className="text-[11px] uppercase tracking-wider text-gray-400 font-semibold">{k.l}</p><p className="text-2xl font-bold tabular-nums">{fmt(k.v)}</p></CardContent></Card>
-          ))}
-        </div>
+        <StatStrip items={[
+          { label: "Бруто", value: fmt(tot.gross), unit: "ден" },
+          { label: "Придонеси", value: fmt(tot.contributions), unit: "ден" },
+          { label: "Персонален данок", value: fmt(tot.incomeTax), unit: "ден" },
+          { label: "Нето за исплата", value: fmt(tot.net), unit: "ден" },
+        ]} />
         <Card><CardContent className="p-0">
           <Table>
             <TableHeader><TableRow>
@@ -193,7 +196,7 @@ function PayrollTab() {
         </CardContent></Card>
         <div className="flex flex-wrap items-center justify-between gap-3">
           <Badge className={posted ? "bg-emerald-100 text-emerald-700" : "bg-gray-100 text-gray-600"}>{posted ? "Книжено во главната книга" : "Нацрт — не е книжено"}</Badge>
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
             <Button variant="outline" onClick={exportCsv}><Download className="h-4 w-4 mr-1.5" />Листа за банка (CSV)</Button>
             <Button variant="outline" onClick={() => void payslipsPdf()}><FileText className="h-4 w-4 mr-1.5" />Платни листи (PDF)</Button>
             <Button variant="outline" onClick={() => void mpin()}><FileCode className="h-4 w-4 mr-1.5" />МПИН (XML)</Button>
@@ -221,19 +224,16 @@ export default function Employees() {
   }
   return (
     <div className="space-y-6">
-      <div>
-        <h2 className="text-2xl font-bold text-gray-800">Вработени и плати</h2>
-        <p className="text-gray-500 mt-1">Регистар на вработени, часови од подот и месечна пресметка на плата</p>
-      </div>
+      <PageTitle title="Вработени и плати" description="Регистар на вработени, часови од подот и месечна пресметка на плата" />
       <Tabs defaultValue="employees">
-        <TabsList className="bg-primary/10">
+        <TabsList>
           <TabsTrigger value="employees"><Users className="h-4 w-4 mr-1.5" />Вработени</TabsTrigger>
           <TabsTrigger value="payroll"><Banknote className="h-4 w-4 mr-1.5" />Плати</TabsTrigger>
           <TabsTrigger value="absences"><CalendarDays className="h-4 w-4 mr-1.5" />Отсуства</TabsTrigger>
         </TabsList>
-        <TabsContent value="absences" className="mt-4"><AbsencesTab /></TabsContent>
-        <TabsContent value="employees" className="mt-4"><EmployeesTab /></TabsContent>
-        <TabsContent value="payroll" className="mt-4"><PayrollTab /></TabsContent>
+        <TabsContent value="absences"><AbsencesTab /></TabsContent>
+        <TabsContent value="employees"><EmployeesTab /></TabsContent>
+        <TabsContent value="payroll"><PayrollTab /></TabsContent>
       </Tabs>
     </div>
   );

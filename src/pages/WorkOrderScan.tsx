@@ -7,6 +7,7 @@ import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import { Play, Pause, Check, ArrowLeft, AlertCircle, User, Clock, PackageCheck, Package, TriangleAlert, Plus } from "lucide-react";
 import { MaterialPicker } from "@/components/MaterialPicker";
+import { todayIso } from "@/lib/utils";
 
 const OPERATION_MK: Record<string, string> = {
   cutting_laser: "Ласерско сечење", cutting_plasma: "Плазма сечење", bending: "Виткање",
@@ -105,7 +106,7 @@ export default function WorkOrderScan() {
     onSuccess: () => { setProblem(null); setMsg("Дефектот на машината е пријавен"); },
     onError: (e) => setMsg(`Грешка: ${e.message}`),
   });
-  const today = new Date().toISOString().slice(0, 10);
+  const today = todayIso();
 
   const closeSessions = trpc.production.closeOpenSessions.useMutation();
   const finishMut = trpc.production.workOrderUpdate.useMutation({
@@ -131,8 +132,8 @@ export default function WorkOrderScan() {
 
   if (askName) {
     return (
-      <div className="min-h-screen bg-gray-50 flex items-center justify-center p-5">
-        <div className="w-full max-w-sm bg-white rounded-xl border shadow-sm p-6 space-y-4">
+      <div className="min-h-screen bg-background flex items-center justify-center p-5">
+        <div className="w-full max-w-sm bg-white rounded-lg border shadow-xs p-6 space-y-4">
           <div className="flex items-center gap-2">
             <User className="h-5 w-5 text-primary" />
             <h1 className="font-semibold">Кој си ти?</h1>
@@ -159,7 +160,7 @@ export default function WorkOrderScan() {
   if (!wo) {
     return (
       <div className="min-h-screen flex flex-col items-center justify-center gap-4 p-6 text-center">
-        <AlertCircle className="h-12 w-12 text-primary" />
+        <AlertCircle className="h-12 w-12 text-amber-600" />
         <p className="font-semibold">Работниот налог не е пронајден</p>
         <Button variant="outline" onClick={() => navigate("/proizvodstvo")}>
           <ArrowLeft className="h-4 w-4 mr-2" />Кон производство
@@ -174,13 +175,13 @@ export default function WorkOrderScan() {
   const showFinish = finishWo || (allOpsDone && wo.status !== "completed");
 
   return (
-    <div className="min-h-screen bg-gray-50 p-4">
+    <div className="min-h-screen bg-background p-4">
       <div className="max-w-md mx-auto space-y-4">
         {/* Заглавие */}
-        <div className="bg-white rounded-xl border shadow-sm p-5">
+        <div className="bg-white rounded-lg border shadow-xs p-5">
           <div className="flex items-start justify-between gap-3">
             <div className="min-w-0">
-              <div className="font-mono text-xl font-extrabold text-primary">{wo.woNumber}</div>
+              <div className="font-mono text-xl font-semibold">{wo.woNumber}</div>
               <div className="text-sm mt-1 leading-snug">{wo.description}</div>
             </div>
             <Badge variant="outline" className={
@@ -204,7 +205,7 @@ export default function WorkOrderScan() {
         </div>
 
         {showFinish && (
-          <div className="bg-emerald-50 border-2 border-emerald-300 rounded-xl p-5 space-y-3">
+          <div className="bg-emerald-50 border-2 border-emerald-300 rounded-lg p-5 space-y-3">
             <div className="flex items-center gap-2 font-semibold text-emerald-900">
               <PackageCheck className="h-5 w-5" />Сите операции се завршени
             </div>
@@ -229,7 +230,7 @@ export default function WorkOrderScan() {
         )}
 
         {msg && (
-          <div className="bg-emerald-50 border border-emerald-200 text-emerald-800 text-sm rounded-xl px-4 py-3 flex items-center justify-between">
+          <div className="bg-emerald-50 border border-emerald-200 text-emerald-800 text-sm rounded-lg px-4 py-3 flex items-center justify-between">
             <span>{msg}</span>
             <button onClick={() => setMsg(null)} className="text-emerald-500 px-2">×</button>
           </div>
@@ -237,7 +238,7 @@ export default function WorkOrderScan() {
 
         {/* Операции */}
         {ops.length === 0 ? (
-          <div className="bg-white rounded-xl border p-6 text-center text-sm text-gray-500">
+          <div className="bg-white rounded-lg border p-6 text-center text-sm text-gray-500">
             Нема дефинирани операции на овој налог.
           </div>
         ) : ops.map((op) => {
@@ -248,8 +249,8 @@ export default function WorkOrderScan() {
           const over = estH > 0 && loggedMin / 60 > estH;
 
           return (
-            <div key={op.id} className={`bg-white rounded-xl border shadow-sm p-4 ${
-              running ? "border-blue-300 ring-2 ring-blue-100" : done ? "opacity-70" : ""
+            <div key={op.id} className={`rounded-lg border p-4 ${
+              running ? "bg-white border-blue-300 ring-2 ring-blue-100" : done ? "bg-gray-50" : "bg-white shadow-xs"
             }`}>
               <div className="flex items-start justify-between gap-2">
                 <div className="min-w-0">
@@ -283,7 +284,7 @@ export default function WorkOrderScan() {
               </div>
 
               {op.operators?.length > 0 && (
-                <div className="mt-1 text-[11px] text-gray-400">{op.operators.join(", ")}</div>
+                <div className="mt-1 text-xs text-gray-400">{op.operators.join(", ")}</div>
               )}
 
               {qtyFor === op.id ? (
@@ -308,7 +309,7 @@ export default function WorkOrderScan() {
               ) : (
                 <div className="mt-3 flex gap-2">
                   {!done && !running && (
-                    <Button className="flex-1 h-12 bg-blue-600 hover:bg-blue-700 text-white"
+                    <Button className="flex-1 h-12"
                       disabled={clockIn.isPending}
                       onClick={() => clockIn.mutate({ operationId: op.id, operator })}>
                       <Play className="h-4 w-4 mr-1.5" />Почни
@@ -341,7 +342,7 @@ export default function WorkOrderScan() {
         })}
 
         {/* Материјал */}
-        <div className="bg-white rounded-xl border shadow-sm p-4 space-y-3">
+        <div className="bg-white rounded-lg border shadow-xs p-4 space-y-3">
           <div className="flex items-center gap-2 font-semibold"><Package className="h-5 w-5 text-primary" />Материјал</div>
           {(wo.materials ?? []).length === 0 && <p className="text-sm text-gray-400">Нема планиран материјал.</p>}
           {(wo.materials ?? []).map((m: any) => {
@@ -406,7 +407,7 @@ export default function WorkOrderScan() {
               <div className="grid grid-cols-2 gap-2">
                 {([["product", "Дефект на производ"], ["machine", "Дефект на машина"]] as const).map(([k, l]) => (
                   <button key={k} onClick={() => setProblem({ ...problem, kind: k })}
-                    className={`h-12 rounded-xl border text-sm font-medium ${problem.kind === k ? "border-red-400 bg-red-50 text-red-800" : "text-gray-600"}`}>{l}</button>
+                    className={`h-12 rounded-lg border text-sm font-medium ${problem.kind === k ? "border-red-400 bg-red-50 text-red-800" : "text-gray-600"}`}>{l}</button>
                 ))}
               </div>
               {problem.kind === "machine" && (

@@ -97,6 +97,10 @@ export const settingsRouter = createRouter({
     .input(z.object({ id: z.number() }))
     .mutation(async ({ input }) => {
       const db = getDb();
+      const { assertNoLinks } = await import("./delete-guard");
+      await assertNoLinks("Единицата", input.id, [
+        { label: "претворања", sql: `SELECT 1 FROM unit_conversions WHERE from_unit_id = $1 OR to_unit_id = $1` },
+      ], "Прво избришете ги претворањата што ја користат.");
       await db.delete(units).where(eq(units.id, input.id));
       return { success: true };
     }),

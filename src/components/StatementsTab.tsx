@@ -100,7 +100,7 @@ export default function StatementsTab() {
           <div className="space-y-1"><Label className="text-xs text-gray-500">{view === "bs" ? "На датум" : "До"}</Label><DateInput className="h-9 w-40" value={date} onChange={(e) => setDate(e.target.value)} /></div>
           <Button size="sm" variant="ghost" className="h-9" onClick={() => setDate(`${Number(date.slice(0, 4)) - 1}-12-31`)}>31.12.{Number(date.slice(0, 4)) - 1}</Button>
         </div>
-        <div className="flex gap-1.5">
+        <div className="flex flex-wrap gap-1.5">
           <Button size="sm" variant="outline" onClick={() => setEditCodes(!editCodes)}><Hash className="h-3.5 w-3.5 mr-1.5" />{editCodes ? "Откажи" : "Броеви на полиња"}</Button>
           <Button size="sm" variant="outline" disabled={!data} onClick={exportXlsx}><Download className="h-3.5 w-3.5 mr-1.5" />Excel</Button>
           <Button size="sm" variant="outline" disabled={!data} onClick={exportPdf}><FileText className="h-3.5 w-3.5 mr-1.5" />PDF</Button>
@@ -109,7 +109,7 @@ export default function StatementsTab() {
       </div>
 
       {notes.length > 0 && (
-        <div className="rounded-lg border border-primary/40 bg-primary/10 px-3 py-2 text-sm text-warning-foreground space-y-0.5">
+        <div className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900 space-y-0.5">
           {notes.map((n, i) => <p key={i} className="flex items-start gap-1.5"><AlertTriangle className="h-4 w-4 mt-0.5 shrink-0" />{n}</p>)}
         </div>
       )}
@@ -131,7 +131,7 @@ export default function StatementsTab() {
           <tbody>
             {isLoading ? <tr><td colSpan={4} className="text-center py-8 text-gray-400">Вчитување...</td></tr> : lines.map((l) => (
               <Fragment key={l.key}>
-                <tr className={l.kind === "grand" ? "bg-gray-900 text-white" : l.kind === "section" ? "bg-gray-50 font-semibold" : l.kind === "total" ? "bg-primary/10 font-semibold border-t" : "border-b border-gray-100 hover:bg-accent/40"}>
+                <tr className={l.kind === "grand" ? "border-t-2 border-gray-400 bg-gray-100 font-semibold" : l.kind === "section" ? "bg-gray-50 font-semibold" : l.kind === "total" ? "bg-primary/10 font-semibold border-t" : "border-b border-gray-100 hover:bg-accent/40"}>
                   <td className="px-3 py-1.5">
                     {editCodes ? <Input className="h-7 w-16 text-xs" value={codes[l.key] ?? ""} onChange={(e) => setCodes({ ...codes, [l.key]: e.target.value })} />
                       : <span className="font-mono text-xs text-gray-500">{codes[l.key] ?? ""}</span>}
@@ -143,8 +143,8 @@ export default function StatementsTab() {
                       </button>
                     ) : l.label}
                   </td>
-                  <td className={`px-3 py-1.5 text-right tabular-nums ${l.cur !== null && l.cur < 0 ? (l.kind === "grand" ? "text-red-300" : "text-red-600") : ""}`}>{l.cur === null ? "" : fmt(l.cur)}</td>
-                  <td className={`px-3 py-1.5 text-right tabular-nums ${l.kind === "grand" ? "text-gray-300" : "text-gray-500"}`}>{l.prev === null ? "" : fmt(l.prev)}</td>
+                  <td className={`px-3 py-1.5 text-right tabular-nums ${l.cur !== null && l.cur < 0 ? "text-red-600" : ""}`}>{l.cur === null ? "" : fmt(l.cur)}</td>
+                  <td className={`px-3 py-1.5 text-right tabular-nums ${l.kind === "grand" ? "text-gray-600" : "text-gray-500"}`}>{l.prev === null ? "" : fmt(l.prev)}</td>
                 </tr>
                 {open.has(l.key) && l.accounts?.map((a) => (
                   <tr key={l.key + a.code} className="text-xs text-gray-500">

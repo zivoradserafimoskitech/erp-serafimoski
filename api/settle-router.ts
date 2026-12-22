@@ -11,10 +11,11 @@ import { loadRates, iso } from "./rates-helper";
 import { convert, round2 } from "@contracts/finance";
 import { openDocs, paidByDoc, refreshPaymentStatus, manualPartnerBalances } from "./payment-status";
 import { assertOpen } from "./period-lock";
+import { mkToday } from "./today";
 
 const q = async (text: string, params: any[] = []) => (await getPool().query(text, params)).rows as any[];
 const dateStr = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
-const today = () => new Date().toISOString().slice(0, 10);
+const today = () => mkToday();
 const actorName = (ctx: any) => ctx?.actor?.name ?? null;
 const bad = (message: string) => new TRPCError({ code: "BAD_REQUEST", message });
 

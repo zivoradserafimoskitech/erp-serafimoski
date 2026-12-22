@@ -14,7 +14,7 @@ const fmtAt = (v: any) => formatDateTime(v);
 const ymd = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 const ACTION: Record<string, { label: string; cls: string }> = {
   create: { label: "нов налог", cls: "bg-emerald-50 text-emerald-700" },
-  update: { label: "изменет", cls: "bg-primary/10 text-foreground/80" },
+  update: { label: "изменет", cls: "bg-blue-50 text-blue-700" },
   delete: { label: "избришан", cls: "bg-red-50 text-red-700" },
   storno: { label: "сторно", cls: "bg-violet-50 text-violet-700" },
   lock: { label: "заклучено", cls: "bg-slate-100 text-slate-700" },
@@ -46,7 +46,7 @@ export default function PeriodLockTab() {
     <div className="space-y-4">
       <Card><CardContent className="p-4 space-y-3">
         <div className="flex items-start gap-3">
-          <div className={`h-10 w-10 rounded-lg flex items-center justify-center shrink-0 ${cur ? "bg-slate-800 text-white" : "bg-gray-100 text-gray-500"}`}>{cur ? <Lock className="h-5 w-5" /> : <LockOpen className="h-5 w-5" />}</div>
+          <div className={`h-10 w-10 rounded-lg flex items-center justify-center shrink-0 ${cur ? "bg-primary text-white" : "bg-gray-100 text-gray-500"}`}>{cur ? <Lock className="h-5 w-5" /> : <LockOpen className="h-5 w-5" />}</div>
           <div className="flex-1">
             <p className="font-semibold">{cur ? `Заклучено до ${fmtD(cur)}` : "Ниеден период не е заклучен"}</p>
             <p className="text-sm text-gray-600">Откако ќе ја поднесеш ДДВ пријавата за месецот, заклучи го. До тој датум ништо не може да се внесе, смени или избрише — ни фактури, ни плаќања, ни налози. Исправка се прави во тековниот период: книжно одобрување за фактура, сторно за налог.</p>
@@ -56,13 +56,13 @@ export default function PeriodLockTab() {
           <div className="space-y-1"><Label className="text-xs">Заклучи до (вклучително)</Label><DateInput className="h-9 w-44" value={date} onChange={(e) => setDate(e.target.value)} /></div>
           <Button size="sm" variant="ghost" className="h-9" onClick={() => setDate(prevMonthEnd)}>Крај на претходниот месец</Button>
           <div className="space-y-1 flex-1 min-w-[12rem]"><Label className="text-xs">Причина (не е задолжително)</Label><Input className="h-9" value={reason} onChange={(e) => setReason(e.target.value)} placeholder="на пр. ДДВ пријава за септември поднесена" /></div>
-          <Button className="h-9 bg-slate-800 hover:bg-slate-900" disabled={set.isPending || !date || (backwards && !isAdmin) || date === cur}
+          <Button className="h-9" disabled={set.isPending || !date || (backwards && !isAdmin) || date === cur}
             onClick={() => { if (confirm(backwards ? `Да се ОТКЛУЧИ периодот од ${fmtD(date)} до ${fmtD(cur!)}? Ова се бележи во дневникот.` : `Да се заклучи сè до ${fmtD(date)}?`)) set.mutate({ date, reason: reason || undefined }); }}>
             {backwards ? <><LockOpen className="h-4 w-4 mr-1.5" />Отклучи назад до {fmtD(date)}</> : <><Lock className="h-4 w-4 mr-1.5" />Заклучи</>}
           </Button>
           {cur && isAdmin && <Button variant="ghost" className="h-9 text-red-600" onClick={() => { if (confirm("Да се тргне целото заклучување? Ова се бележи во дневникот.")) set.mutate({ date: null, reason: reason || undefined }); }}>Тргни заклучување</Button>}
         </div>
-        {backwards && !isAdmin && <p className="text-xs text-primary">Отклучување смее само администратор.</p>}
+        {backwards && !isAdmin && <p className="text-xs text-amber-700">Отклучување смее само администратор.</p>}
         {!!lock?.history.length && (
           <div className="text-xs text-gray-500 space-y-0.5 border-t pt-2">
             {lock.history.map((h, i) => <p key={i}>{fmtAt(h.at)} · {h.actor} · {h.description}</p>)}
@@ -84,7 +84,7 @@ export default function PeriodLockTab() {
               <button className="w-full flex flex-wrap items-center gap-2 text-left" onClick={() => setOpen(open === r.id ? null : r.id)}>
                 {d ? (open === r.id ? <ChevronDown className="h-3.5 w-3.5 text-gray-400" /> : <ChevronRight className="h-3.5 w-3.5 text-gray-400" />) : <span className="w-3.5" />}
                 <span className="text-xs text-gray-500 w-28">{fmtAt(r.at)}</span>
-                <span className={`text-[11px] rounded px-1.5 py-0.5 ${a.cls}`}>{a.label}</span>
+                <span className={`text-xs rounded px-1.5 py-0.5 ${a.cls}`}>{a.label}</span>
                 {r.entryNumber && <span className="font-mono text-xs">{r.entryNumber}</span>}
                 {r.entryDate && <span className="text-xs text-gray-400">{fmtD(r.entryDate)}</span>}
                 <span className="flex-1 truncate text-gray-700">{r.description}</span>

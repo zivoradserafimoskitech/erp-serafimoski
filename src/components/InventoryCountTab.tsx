@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { DateInput } from "@/components/ui/date-input";
-import { formatDate } from "@/lib/utils";
+import { formatDate, todayIso } from "@/lib/utils";
 import { trpc } from "@/providers/trpc";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -21,7 +21,7 @@ import { ClipboardCheck, Plus, CheckCircle2, ArrowLeft } from "lucide-react";
 import { toast } from "sonner";
 
 const statusCfg: Record<string, { label: string; cls: string }> = {
-  pending: { label: "Во тек", cls: "bg-warning/15 text-primary" },
+  pending: { label: "Во тек", cls: "bg-amber-100 text-amber-700" },
   completed: { label: "Завршен", cls: "bg-emerald-100 text-emerald-700" },
 };
 
@@ -29,7 +29,7 @@ export default function InventoryCountTab() {
   const utils = trpc.useUtils();
   const [selected, setSelected] = useState<number | null>(null);
   const [createOpen, setCreateOpen] = useState(false);
-  const [form, setForm] = useState({ countNumber: "", warehouseId: "", countDate: new Date().toISOString().slice(0, 10), notes: "" });
+  const [form, setForm] = useState({ countNumber: "", warehouseId: "", countDate: todayIso(), notes: "" });
   const [qtyDraft, setQtyDraft] = useState<Record<number, string>>({});
 
   const { data: counts, isLoading } = trpc.warehouse.countList.useQuery();
@@ -42,7 +42,7 @@ export default function InventoryCountTab() {
       utils.warehouse.countList.invalidate();
       toast.success("Пописот е креиран, пополнет со тековна залиха");
       setCreateOpen(false);
-      setForm({ countNumber: "", warehouseId: "", countDate: new Date().toISOString().slice(0, 10), notes: "" });
+      setForm({ countNumber: "", warehouseId: "", countDate: todayIso(), notes: "" });
       setSelected(d.id);
     },
     onError: (e) => toast.error(e.message),
@@ -120,7 +120,7 @@ export default function InventoryCountTab() {
                     <TableRow key={it.id}>
                       <TableCell>
                         <div className="text-sm font-medium">{it.materialName}</div>
-                        <div className="text-[11px] text-gray-400 font-mono">{it.materialCode}</div>
+                        <div className="text-xs text-gray-400 font-mono">{it.materialCode}</div>
                       </TableCell>
                       <TableCell className="text-right text-sm text-gray-500">{Number(it.systemQty).toLocaleString("mk-MK")}</TableCell>
                       <TableCell className="text-right">
@@ -150,6 +150,7 @@ export default function InventoryCountTab() {
         {items.length > 0 && (
           <div className="text-right text-sm text-gray-600">
             Вкупна вредност на разликата: <b className={totalDiff > 0 ? "text-emerald-600" : totalDiff < 0 ? "text-red-600" : ""}>{totalDiff.toLocaleString("mk-MK")} ден.</b>
+            <div className="text-xs text-gray-500 mt-1">При завршување залихата се израмнува на пребројаното — ако во меѓувреме нешто влегло или излегло, разликата се пресметува одново.</div>
           </div>
         )}
       </div>
@@ -174,7 +175,7 @@ export default function InventoryCountTab() {
                 <Label>Магацин *</Label>
                 <Select value={form.warehouseId} onValueChange={(v) => setForm({ ...form, warehouseId: v })}>
                   <SelectTrigger><SelectValue placeholder="Избери магацин" /></SelectTrigger>
-                  <SelectContent>{warehouses?.map((w: any) => <SelectItem key={w.id} value={String(w.id)}>{w.name}</SelectItem>)}</SelectContent>
+                  <SelectContent>{warehouses?.filter((w: any) => w.isActive !== "inactive").map((w: any) => <SelectItem key={w.id} value={String(w.id)}>{w.name}</SelectItem>)}</SelectContent>
                 </Select>
               </div>
               <div className="space-y-2">

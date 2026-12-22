@@ -91,13 +91,12 @@ export default function InvoiceItemForm({
   return (
     <div className="space-y-2">
       {/* Item Type Selector */}
-      <div className="flex gap-2">
+      <div className="flex flex-wrap gap-2">
         <Button
           type="button"
           size="sm"
           variant={itemType === "product" ? "default" : "outline"}
           onClick={() => setItemType("product")}
-          className={itemType === "product" ? "bg-blue-500" : ""}
         >
           Производ (склад)
         </Button>
@@ -106,7 +105,6 @@ export default function InvoiceItemForm({
           size="sm"
           variant={itemType === "service" ? "default" : "outline"}
           onClick={() => setItemType("service")}
-          className={itemType === "service" ? "bg-purple-500" : ""}
         >
           Услуга
         </Button>
@@ -115,7 +113,6 @@ export default function InvoiceItemForm({
           size="sm"
           variant={itemType === "manual" ? "default" : "outline"}
           onClick={() => setItemType("manual")}
-          className={itemType === "manual" ? "bg-gray-500" : ""}
         >
           Рачен опис
         </Button>
@@ -183,7 +180,7 @@ export default function InvoiceItemForm({
       )}
 
       {/* Quantity & Price */}
-      <div className="grid grid-cols-4 gap-2">
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
         <Input type="number" placeholder="Количина" value={quantity} onChange={e => setQuantity(e.target.value)} />
         <Input placeholder="Единица" value={unit} onChange={e => setUnit(e.target.value)} />
         <Input type="number" placeholder="Цена" value={unitPrice} onChange={e => setUnitPrice(e.target.value)} />
@@ -191,6 +188,7 @@ export default function InvoiceItemForm({
           <SelectTrigger><SelectValue /></SelectTrigger>
           <SelectContent>
             <SelectItem value="18">18% ДДВ</SelectItem>
+            <SelectItem value="10">10% ДДВ</SelectItem>
             <SelectItem value="5">5% ДДВ</SelectItem>
             <SelectItem value="0">0% ДДВ</SelectItem>
           </SelectContent>

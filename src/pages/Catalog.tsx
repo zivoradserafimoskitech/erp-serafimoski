@@ -11,9 +11,15 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Badge } from "@/components/ui/badge";
 import { toast } from "sonner";
 import { Cog, Users, Percent, Layers, Calculator, Zap, Wrench, Fuel, Clock } from "lucide-react";
+import { PageTitle } from "@/components/layout/PageHeader";
 
 const machineTypes: Record<string, string> = { laser: "Ласер", plasma: "Плазма", bending: "Апкант", welding: "Заварување", painting: "Фарбање", grinding: "Брусење", drilling: "Бушило", cnc: "ЦНЦ", other: "Друго" };
 const rateTypes: Record<string, string> = { pct_of_labor: "% од труд", per_hour: "по час", per_m2: "по m2", fixed: "фиксен" };
+
+/** Поле со натпис: „0“ само по себе не кажува што е. */
+function Field({ label, children }: { label: string; children: React.ReactNode }) {
+  return <div className="min-w-0 space-y-1"><Label className="text-xs">{label}</Label>{children}</div>;
+}
 
 export default function CatalogPage() {
   const utils = trpc.useUtils();
@@ -30,7 +36,7 @@ export default function CatalogPage() {
   // Machine form
   const [machForm, setMachForm] = useState({ name: "", code: "", type: "laser" as string, costPerHour: "0", costPerMeter: "0", annualAmortization: "0", annualElectricity: "0", annualGas: "0", annualService: "0", annualHours: "2000" });
   const machCreate = trpc.catalog.machineCreate.useMutation({ onSuccess: () => { utils.catalog.machineList.invalidate(); setMachForm({ name: "", code: "", type: "laser", costPerHour: "0", costPerMeter: "0", annualAmortization: "0", annualElectricity: "0", annualGas: "0", annualService: "0", annualHours: "2000" }); } });
-  const machDelete = trpc.catalog.machineDelete.useMutation({ onSuccess: () => utils.catalog.machineList.invalidate() });
+  const machDelete = trpc.catalog.machineDelete.useMutation({ onSuccess: (r: any) => { utils.catalog.machineList.invalidate(); if (r?.deactivated) toast.info(r.message); else toast.success("Машината е избришана"); } });
 
   // Machine hour calculator
   const [calcMachineId, setCalcMachineId] = useState<string>("");
@@ -78,10 +84,10 @@ export default function CatalogPage() {
   });
 
   return (
-    <div className="space-y-4">
-      <h1 className="text-2xl font-bold text-gray-900">Каталог</h1>
+    <div className="space-y-6">
+      <PageTitle title="Каталог" description="Машини, труд, режија и нормативи — основа за пресметка на цените" />
       <Tabs defaultValue="machines">
-        <TabsList className="bg-emerald-50">
+        <TabsList>
           <TabsTrigger value="machines"><Cog className="h-4 w-4 mr-1" /> Машини</TabsTrigger>
           <TabsTrigger value="labor"><Users className="h-4 w-4 mr-1" /> Труд</TabsTrigger>
           <TabsTrigger value="overhead"><Percent className="h-4 w-4 mr-1" /> Режија</TabsTrigger>
@@ -92,15 +98,17 @@ export default function CatalogPage() {
           <Card>
             <CardHeader><CardTitle>Машини</CardTitle></CardHeader>
             <CardContent className="space-y-4">
-              <div className="grid grid-cols-6 gap-2 text-xs">
-                <Input placeholder="Назив" value={machForm.name} onChange={e => setMachForm({ ...machForm, name: e.target.value })} />
-                <Input placeholder="Код" value={machForm.code} onChange={e => setMachForm({ ...machForm, code: e.target.value })} />
-                <Select value={machForm.type} onValueChange={v => setMachForm({ ...machForm, type: v })}>
-                  <SelectTrigger><SelectValue /></SelectTrigger>
-                  <SelectContent>{Object.entries(machineTypes).map(([k, v]) => <SelectItem key={k} value={k}>{v}</SelectItem>)}</SelectContent>
-                </Select>
-                <Input placeholder="Цена/час" value={machForm.costPerHour} onChange={e => setMachForm({ ...machForm, costPerHour: e.target.value })} />
-                <Input placeholder="Цена/метар" value={machForm.costPerMeter} onChange={e => setMachForm({ ...machForm, costPerMeter: e.target.value })} />
+              <div className="grid grid-cols-2 items-end gap-3 md:grid-cols-6">
+                <Field label="Назив"><Input value={machForm.name} onChange={e => setMachForm({ ...machForm, name: e.target.value })} /></Field>
+                <Field label="Код"><Input value={machForm.code} onChange={e => setMachForm({ ...machForm, code: e.target.value })} /></Field>
+                <Field label="Тип">
+                  <Select value={machForm.type} onValueChange={v => setMachForm({ ...machForm, type: v })}>
+                    <SelectTrigger className="w-full"><SelectValue /></SelectTrigger>
+                    <SelectContent>{Object.entries(machineTypes).map(([k, v]) => <SelectItem key={k} value={k}>{v}</SelectItem>)}</SelectContent>
+                  </Select>
+                </Field>
+                <Field label="Цена/час (ден.)"><Input inputMode="decimal" value={machForm.costPerHour} onChange={e => setMachForm({ ...machForm, costPerHour: e.target.value })} /></Field>
+                <Field label="Цена/метар (ден.)"><Input inputMode="decimal" value={machForm.costPerMeter} onChange={e => setMachForm({ ...machForm, costPerMeter: e.target.value })} /></Field>
                 <Button variant="outline" disabled={!machForm.name.trim() || !machForm.code.trim() || machCreate.isPending} title={!machForm.name.trim() || !machForm.code.trim() ? "Внеси назив и шифра" : undefined} onClick={() => machCreate.mutate(machForm as any)}>Додади</Button>
               </div>
               <Table>
@@ -125,7 +133,7 @@ export default function CatalogPage() {
                   (амортизација + струја + гас + сервис + други) / работни часови = ден/час
                 </p>
 
-                <div className="grid grid-cols-2 gap-3">
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                   <div className="space-y-1">
                     <Label className="text-xs">Машина *</Label>
                     <Select value={calcMachineId} onValueChange={(v) => {
@@ -142,42 +150,42 @@ export default function CatalogPage() {
                         });
                       }
                     }}>
-                      <SelectTrigger><SelectValue placeholder="Избери машина..." /></SelectTrigger>
+                      <SelectTrigger className="w-full"><SelectValue placeholder="Избери машина..." /></SelectTrigger>
                       <SelectContent>{machinesData?.map((m: any) => <SelectItem key={m.id} value={m.id.toString()}>{m.name} ({m.code})</SelectItem>)}</SelectContent>
                     </Select>
                   </div>
                   <div className="space-y-1">
-                    <Label className="text-xs flex items-center gap-1"><Zap className="h-3 w-3" />Годишна амортизација (ден.)</Label>
-                    <Input type="number" className="text-xs" value={calcForm.annualAmortization} onChange={e => setCalcForm({ ...calcForm, annualAmortization: e.target.value })} placeholder="напр. 1200000" />
+                    <Label className="text-xs flex items-center gap-1"><Zap className="h-3 w-3 text-gray-400" />Годишна амортизација (ден.)</Label>
+                    <Input type="number" value={calcForm.annualAmortization} onChange={e => setCalcForm({ ...calcForm, annualAmortization: e.target.value })} placeholder="напр. 1200000" />
                   </div>
                 </div>
-                <div className="grid grid-cols-3 gap-3">
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                   <div className="space-y-1">
-                    <Label className="text-xs flex items-center gap-1"><Zap className="h-3 w-3 text-yellow-500" />Струја (ден/год)</Label>
-                    <Input type="number" className="text-xs" value={calcForm.annualElectricity} onChange={e => setCalcForm({ ...calcForm, annualElectricity: e.target.value })} placeholder="300000" />
+                    <Label className="text-xs flex items-center gap-1"><Zap className="h-3 w-3 text-gray-400" />Струја (ден/год)</Label>
+                    <Input type="number" value={calcForm.annualElectricity} onChange={e => setCalcForm({ ...calcForm, annualElectricity: e.target.value })} placeholder="300000" />
                   </div>
                   <div className="space-y-1">
-                    <Label className="text-xs flex items-center gap-1"><Fuel className="h-3 w-3 text-orange-500" />Гас (ден/год)</Label>
-                    <Input type="number" className="text-xs" value={calcForm.annualGas} onChange={e => setCalcForm({ ...calcForm, annualGas: e.target.value })} placeholder="200000" />
+                    <Label className="text-xs flex items-center gap-1"><Fuel className="h-3 w-3 text-gray-400" />Гас (ден/год)</Label>
+                    <Input type="number" value={calcForm.annualGas} onChange={e => setCalcForm({ ...calcForm, annualGas: e.target.value })} placeholder="200000" />
                   </div>
                   <div className="space-y-1">
-                    <Label className="text-xs flex items-center gap-1"><Wrench className="h-3 w-3 text-blue-500" />Сервис (ден/год)</Label>
-                    <Input type="number" className="text-xs" value={calcForm.annualService} onChange={e => setCalcForm({ ...calcForm, annualService: e.target.value })} placeholder="150000" />
+                    <Label className="text-xs flex items-center gap-1"><Wrench className="h-3 w-3 text-gray-400" />Сервис (ден/год)</Label>
+                    <Input type="number" value={calcForm.annualService} onChange={e => setCalcForm({ ...calcForm, annualService: e.target.value })} placeholder="150000" />
                   </div>
                 </div>
-                <div className="grid grid-cols-2 gap-3">
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                   <div className="space-y-1">
                     <Label className="text-xs">Други трошоци (ден/год)</Label>
-                    <Input type="number" className="text-xs" value={calcForm.annualOther} onChange={e => setCalcForm({ ...calcForm, annualOther: e.target.value })} placeholder="50000" />
+                    <Input type="number" value={calcForm.annualOther} onChange={e => setCalcForm({ ...calcForm, annualOther: e.target.value })} placeholder="50000" />
                   </div>
                   <div className="space-y-1">
-                    <Label className="text-xs flex items-center gap-1"><Clock className="h-3 w-3" />Работни часови годишно *</Label>
-                    <Input type="number" className="text-xs" value={calcForm.annualHours} onChange={e => setCalcForm({ ...calcForm, annualHours: e.target.value })} placeholder="2000" />
+                    <Label className="text-xs flex items-center gap-1"><Clock className="h-3 w-3 text-gray-400" />Работни часови годишно *</Label>
+                    <Input type="number" value={calcForm.annualHours} onChange={e => setCalcForm({ ...calcForm, annualHours: e.target.value })} placeholder="2000" />
                   </div>
                 </div>
 
                 <Button
-                  className="w-full bg-emerald-600 hover:bg-emerald-700"
+                  className="w-full"
                   disabled={!calcMachineId || machineCalcMutation.isPending}
                   onClick={() => machineCalcMutation.mutate({
                     id: parseInt(calcMachineId),
@@ -217,11 +225,11 @@ export default function CatalogPage() {
           <Card>
             <CardHeader><CardTitle>Тарифи на труд</CardTitle></CardHeader>
             <CardContent className="space-y-4">
-              <div className="grid grid-cols-5 gap-2 text-xs">
-                <Input placeholder="Улога" value={laborForm.role} onChange={e => setLaborForm({ ...laborForm, role: e.target.value })} />
-                <Input placeholder="Код" value={laborForm.roleCode} onChange={e => setLaborForm({ ...laborForm, roleCode: e.target.value })} />
-                <Input placeholder="Цена/час" value={laborForm.costPerHour} onChange={e => setLaborForm({ ...laborForm, costPerHour: e.target.value })} />
-                <Input placeholder="Бруто плата" value={laborForm.grossSalary} onChange={e => setLaborForm({ ...laborForm, grossSalary: e.target.value })} />
+              <div className="grid grid-cols-2 items-end gap-3 md:grid-cols-5">
+                <Field label="Улога"><Input value={laborForm.role} onChange={e => setLaborForm({ ...laborForm, role: e.target.value })} /></Field>
+                <Field label="Код"><Input value={laborForm.roleCode} onChange={e => setLaborForm({ ...laborForm, roleCode: e.target.value })} /></Field>
+                <Field label="Цена/час (ден.)"><Input inputMode="decimal" value={laborForm.costPerHour} onChange={e => setLaborForm({ ...laborForm, costPerHour: e.target.value })} /></Field>
+                <Field label="Бруто плата (ден.)"><Input inputMode="decimal" value={laborForm.grossSalary} onChange={e => setLaborForm({ ...laborForm, grossSalary: e.target.value })} /></Field>
                 <Button variant="outline" disabled={!laborForm.role.trim() || !laborForm.roleCode.trim() || !laborForm.costPerHour || laborCreate.isPending} title="Внеси улога, шифра и цена по час" onClick={() => laborCreate.mutate(laborForm as any)}>Додади</Button>
               </div>
               <Table>
@@ -243,14 +251,16 @@ export default function CatalogPage() {
           <Card>
             <CardHeader><CardTitle>Производствена режија</CardTitle></CardHeader>
             <CardContent className="space-y-4">
-              <div className="grid grid-cols-5 gap-2 text-xs">
-                <Input placeholder="Назив" value={ohForm.name} onChange={e => setOhForm({ ...ohForm, name: e.target.value })} />
-                <Select value={ohForm.rateType} onValueChange={v => setOhForm({ ...ohForm, rateType: v })}>
-                  <SelectTrigger><SelectValue /></SelectTrigger>
-                  <SelectContent>{Object.entries(rateTypes).map(([k, v]) => <SelectItem key={k} value={k}>{v}</SelectItem>)}</SelectContent>
-                </Select>
-                <Input placeholder="Вредност" value={ohForm.rateValue} onChange={e => setOhForm({ ...ohForm, rateValue: e.target.value })} />
-                <Input placeholder="Годишен износ" value={ohForm.annualAmount} onChange={e => setOhForm({ ...ohForm, annualAmount: e.target.value })} />
+              <div className="grid grid-cols-2 items-end gap-3 md:grid-cols-5">
+                <Field label="Назив"><Input value={ohForm.name} onChange={e => setOhForm({ ...ohForm, name: e.target.value })} /></Field>
+                <Field label="Тип">
+                  <Select value={ohForm.rateType} onValueChange={v => setOhForm({ ...ohForm, rateType: v })}>
+                    <SelectTrigger className="w-full"><SelectValue /></SelectTrigger>
+                    <SelectContent>{Object.entries(rateTypes).map(([k, v]) => <SelectItem key={k} value={k}>{v}</SelectItem>)}</SelectContent>
+                  </Select>
+                </Field>
+                <Field label="Вредност"><Input inputMode="decimal" value={ohForm.rateValue} onChange={e => setOhForm({ ...ohForm, rateValue: e.target.value })} /></Field>
+                <Field label="Годишен износ (ден.)"><Input inputMode="decimal" value={ohForm.annualAmount} onChange={e => setOhForm({ ...ohForm, annualAmount: e.target.value })} /></Field>
                 <Button variant="outline" disabled={!ohForm.name.trim() || !ohForm.rateValue || ohCreate.isPending} title="Внеси назив и вредност" onClick={() => ohCreate.mutate(ohForm as any)}>Додади</Button>
               </div>
               <Table>
@@ -295,7 +305,7 @@ export default function CatalogPage() {
                         </SelectContent>
                       </Select>
                     </div>
-                    <div className="grid grid-cols-3 gap-2">
+                    <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
                       <Input placeholder="По единица" value={bomForm.perUnit} onChange={e => setBomForm({ ...bomForm, perUnit: e.target.value })} />
                       <Input placeholder="Отпад %" value={bomForm.wastePct} onChange={e => setBomForm({ ...bomForm, wastePct: e.target.value })} />
                       <Select value={bomForm.scale} onValueChange={v => setBomForm({ ...bomForm, scale: v })}>
@@ -307,7 +317,7 @@ export default function CatalogPage() {
                       </Select>
                     </div>
                     <Button variant="outline" size="sm" onClick={() => bomCreate.mutate({ ...bomForm, productId: activeProduct, refId: parseInt(bomForm.refId), sortOrder: bomForm.sortOrder } as any)}>Додади во норматив</Button>
-                    {bomForm.kind === "product" && <p className="text-[11px] text-gray-500">Подсклоп: делот со свој норматив (на пр. носач во рамка). Се пресметува по неговата цена на чинење, а за набавка се разложува до материјали.</p>}
+                    {bomForm.kind === "product" && <p className="text-xs text-gray-500">Подсклоп: делот со свој норматив (на пр. носач во рамка). Се пресметува по неговата цена на чинење, а за набавка се разложува до материјали.</p>}
                   </div>
                 )}
               </CardContent>
@@ -317,7 +327,7 @@ export default function CatalogPage() {
               <CardHeader className="flex flex-row items-center justify-between space-y-0">
                 <CardTitle>Норматив за производот</CardTitle>
                 {activeProduct && (
-                  <Button size="sm" className="bg-emerald-600 hover:bg-emerald-700 text-white" disabled={productRecalc.isPending}
+                  <Button size="sm" disabled={productRecalc.isPending}
                     onClick={() => productRecalc.mutate({ productId: activeProduct })}>
                     <Calculator className="h-3.5 w-3.5 mr-1" />{productRecalc.isPending ? "Прекалкулирам..." : "Прекалкулирај"}
                   </Button>
@@ -340,7 +350,7 @@ export default function CatalogPage() {
                     <TableBody>
                       {bomData.map((c: any) => (
                         <TableRow key={c.id}>
-                          <TableCell><Badge className={c.kind === "material" ? "bg-blue-100 text-blue-800" : c.kind === "product" ? "bg-violet-100 text-violet-800" : "bg-warning/15 text-foreground/80"}>{c.kind === "material" ? "Мат" : c.kind === "product" ? "Подск." : "Усл"}</Badge></TableCell>
+                          <TableCell><Badge className={c.kind === "material" ? "bg-blue-100 text-blue-800" : c.kind === "product" ? "bg-violet-100 text-violet-800" : "bg-amber-100 text-amber-800"}>{c.kind === "material" ? "Мат" : c.kind === "product" ? "Подск." : "Усл"}</Badge></TableCell>
                           <TableCell className="text-xs">{c.refName}</TableCell><TableCell>{c.perUnit}</TableCell><TableCell>{c.wastePct}%</TableCell>
                           <TableCell className="text-xs">{c.scale === "area" ? "m2" : c.scale === "perimeter" ? "перим." : c.scale === "length" ? "долж." : "фикс"}</TableCell>
                           <TableCell><Button size="sm" variant="ghost" className="text-red-600" onClick={() => { if (confirm("Дали сте сигурни дека сакате да избришете?")) bomDelete.mutate({ id: c.id }); }}>Избриши</Button></TableCell>

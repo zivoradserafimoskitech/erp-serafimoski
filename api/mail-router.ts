@@ -60,7 +60,14 @@ export const mailRouter = createRouter({
         throw new TRPCError({ code: "BAD_GATEWAY", message: `Пораката не е пратена: ${e?.message ?? e}` });
       }
       await logAudit({ action: "EMAIL", entityType: input.docType, entityId: input.docId, description: `Пратено на ${input.to.join(", ")}: ${input.subject}` }).catch(() => {});
-      return { success: true };
+      // фактура пратена на клиентот → „Пратена“ (издадена; про-фактура и како нацрт). Нацрт на фактура останува нацрт.
+      let status: string | null = null;
+      if (input.docType === "invoice") {
+        const r = await getPool().query(`UPDATE invoices SET status = 'sent', updated_at = now() WHERE id = $1
+          AND (status = 'issued' OR (invoice_type = 'proforma' AND status = 'draft')) RETURNING status`, [input.docId]).catch(() => ({ rows: [] as any[] }));
+        status = r.rows[0]?.status ?? null;
+      }
+      return { success: true, status };
     }),
 
   // Пакет за сметководство: Excel + PDF (+ ZIP со документи) во една порака

@@ -2,7 +2,6 @@ import { useEffect } from "react";
 import { useSearchParams } from "react-router";
 import Accounting from "@/pages/Accounting";
 import PageHeader from "@/components/layout/PageHeader";
-import { Truck } from "lucide-react";
 import { Link } from "react-router";
 
 /**
@@ -23,8 +22,7 @@ export default function DeliveryNotes() {
     <div className="space-y-4">
       <PageHeader
         title="Испратници"
-        description="Испорака кон клиенти — создавање, печат и атести. Фактурите се во"
-        icon={<Truck className="h-6 w-6 text-primary" />}
+        description="Испорака кон клиенти — создавање, печат, атести и откажување (робата се враќа на залиха)."
         actions={
           <Link to="/smetkovodstvo" className="text-sm text-primary hover:underline">
             Фактури →

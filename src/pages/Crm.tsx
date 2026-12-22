@@ -14,24 +14,26 @@ import PageHeader from "@/components/layout/PageHeader";
 import EmptyState from "@/components/layout/EmptyState";
 import { toast } from "sonner";
 import { openBase64 } from "@/lib/stored-file";
-import { formatDateTime } from "@/lib/utils";
+import { cn, formatDateTime, todayIso } from "@/lib/utils";
 import {
   Target, Plus, Phone, Users, Mail, MapPin, StickyNote, ListTodo, Paperclip,
   TrendingUp, XCircle, X, ArrowRight, FileText, Truck, Calculator, Info,
 } from "lucide-react";
+import StatStrip from "@/components/StatStrip";
 
 const HELP_KEY = "crm-potential-help-dismissed";
 const fmt = (n: number) => n.toLocaleString("mk-MK", { maximumFractionDigits: 0 });
 const fmtD = (d?: string | null) => (d ? `${d.slice(8, 10)}.${d.slice(5, 7)}.${d.slice(0, 4)}` : "");
-const today = () => new Date().toISOString().slice(0, 10);
+const today = () => todayIso();
 
-export const STAGE: Record<string, { label: string; cls: string }> = {
-  new: { label: "Ново барање", cls: "bg-sky-50 border-sky-200" },
-  contacted: { label: "Во контакт", cls: "bg-indigo-50 border-indigo-200" },
-  quoting: { label: "Се прави понуда", cls: "bg-primary/10 border-primary/20" },
-  quoted: { label: "Понуда пратена", cls: "bg-violet-50 border-violet-200" },
-  won: { label: "Добиена", cls: "bg-emerald-50 border-emerald-200" },
-  lost: { label: "Изгубена", cls: "bg-gray-50 border-gray-200" },
+// линијата над колоната „се загрева“ како челикот: од сламена до сина, кога понудата е кај клиентот
+export const STAGE: Record<string, { label: string; line: string }> = {
+  new: { label: "Ново барање", line: "bg-[#ecc26a]" },
+  contacted: { label: "Во контакт", line: "bg-[#cd8a34]" },
+  quoting: { label: "Се прави понуда", line: "bg-[#9c4d7a]" },
+  quoted: { label: "Понуда пратена", line: "bg-[#3d71b8]" },
+  won: { label: "Добиена", line: "bg-emerald-500" },
+  lost: { label: "Изгубена", line: "bg-gray-300" },
 };
 export const LOST: Record<string, string> = {
   price: "Цена", delivery: "Рок на испорака", competitor: "Отиде кај конкурент", spec: "Не можеме технички",
@@ -89,7 +91,6 @@ export default function Crm() {
       <PageHeader
         title="Потенцијални продажби"
         description="Тука се евидентираат барања од клиенти пред да станат понуда. Секоја картичка води кон понуда → нарачка → испратница → фактура."
-        icon={<Target className="h-6 w-6 text-primary" />}
         actions={
           <div className="flex flex-wrap gap-2">
             {!helpOpen && (
@@ -127,12 +128,13 @@ export default function Crm() {
         </Card>
       )}
 
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-        <Card><CardContent className="p-4"><p className="text-[11px] uppercase tracking-wider text-gray-400 font-semibold">Во тек (пондерирано)</p><p className="text-2xl font-bold">{fmt(weighted)} <span className="text-sm">ден</span></p></CardContent></Card>
-        <Card><CardContent className="p-4"><p className="text-[11px] uppercase tracking-wider text-gray-400 font-semibold">Добиени понуди (год.)</p><p className="text-2xl font-bold text-emerald-700">{stats?.quotes.won ?? 0}<span className="text-sm text-gray-400"> / {stats?.quotes.total ?? 0}</span></p></CardContent></Card>
-        <Card><CardContent className="p-4"><p className="text-[11px] uppercase tracking-wider text-gray-400 font-semibold">Стапка на успех</p><p className="text-2xl font-bold">{stats?.quotes.winRate == null ? "—" : `${Math.round(stats.quotes.winRate * 100)}%`}</p></CardContent></Card>
-        <Card><CardContent className="p-4"><p className="text-[11px] uppercase tracking-wider text-gray-400 font-semibold">Отворени задачи</p><p className={`text-2xl font-bold ${(tasks ?? []).some((t) => t.dueDate && t.dueDate < today()) ? "text-red-600" : ""}`}>{tasks?.length ?? 0}</p></CardContent></Card>
-      </div>
+      <StatStrip items={[
+        { label: "Во тек (пондерирано)", value: fmt(weighted), unit: "ден" },
+        { label: "Добиени понуди (год.)", value: stats?.quotes.won ?? 0, unit: `од ${stats?.quotes.total ?? 0}` },
+        { label: "Стапка на успех", value: stats?.quotes.winRate == null ? "—" : `${Math.round(stats.quotes.winRate * 100)}%` },
+        { label: "Отворени задачи", value: tasks?.length ?? 0, tone: (tasks ?? []).some((t) => t.dueDate && t.dueDate < today()) ? "bad" : undefined,
+          hint: (tasks ?? []).some((t) => t.dueDate && t.dueDate < today()) ? "има со поминат рок" : undefined },
+      ]} />
 
       {!isLoading && openCount === 0 ? (
         <Card>
@@ -149,10 +151,11 @@ export default function Crm() {
           {cols.map((st) => {
             const list = (opps ?? []).filter((o) => o.stage === st);
             return (
-              <div key={st} className={`rounded-xl border p-2 space-y-2 min-h-[8rem] ${STAGE[st].cls}`}>
-                <p className="text-xs font-semibold text-gray-600 px-1 flex justify-between">
-                  <span>{STAGE[st].label}</span>
-                  <span>{list.length} · {fmt(list.reduce((s, o) => s + o.value, 0))}</span>
+              <div key={st} className="min-h-[8rem] space-y-2 overflow-hidden rounded-lg border bg-gray-100/60 p-2 pt-0">
+                <div className={cn("-mx-2 h-1", STAGE[st].line)} />
+                <p className="flex items-baseline justify-between gap-2 px-1 pt-1">
+                  <span className="text-sm font-semibold">{STAGE[st].label}</span>
+                  <span className="text-xs text-gray-500">{list.length} · {fmt(list.reduce((s, o) => s + o.value, 0))}</span>
                 </p>
                 {list.map((o) => (
                   <button
@@ -165,20 +168,20 @@ export default function Crm() {
                       source: o.source ?? "", lostReason: o.lostReason ?? "", notes: o.notes ?? "",
                       products: (o as any).products ?? "", owner: o.owner ?? "", quotationId: o.quotationId,
                     })}
-                    className="w-full text-left rounded-lg bg-white border px-2.5 py-2 hover:border-primary/40 shadow-sm"
+                    className="w-full text-left rounded-md bg-white border px-3 py-2.5 hover:border-primary/60 shadow-xs transition-colors"
                   >
                     <p className="text-sm font-medium leading-tight">{o.title}</p>
                     <p className="text-xs text-gray-500 mt-0.5">
                       Клиент: <span className="font-medium text-gray-700">{o.customer ?? o.company ?? "—"}</span>
                       {o.files ? <span className="ml-1"><Paperclip className="inline h-3 w-3" />{o.files}</span> : null}
                     </p>
-                    {(o as any).products && <p className="text-[11px] text-gray-500 line-clamp-1 mt-0.5">{(o as any).products}</p>}
+                    {(o as any).products && <p className="text-xs text-gray-500 line-clamp-1 mt-0.5">{(o as any).products}</p>}
                     <p className="text-xs mt-1 flex justify-between">
                       <span className="font-semibold">{fmt(o.value)} {o.currency === "MKD" ? "ден" : o.currency}</span>
                       <span className="text-gray-400">{o.probability}%{o.expectedClose ? ` · ${fmtD(o.expectedClose)}` : ""}</span>
                     </p>
-                    {o.quoteNumber && <p className="text-[11px] text-violet-700">понуда {o.quoteNumber}</p>}
-                    {o.owner && <p className="text-[11px] text-gray-400">продавач: {o.owner}</p>}
+                    {o.quoteNumber && <p className="text-xs text-violet-700">понуда {o.quoteNumber}</p>}
+                    {o.owner && <p className="text-xs text-gray-400">продавач: {o.owner}</p>}
                   </button>
                 ))}
               </div>
@@ -212,7 +215,7 @@ export default function Crm() {
               </div>
             );
           })}
-          <p className="text-[11px] text-gray-500 flex items-center gap-1"><TrendingUp className="h-3 w-3" />Ако „Цена“ е најчеста — проверете маржа; ако „Рок“ — капацитет во распоредот.</p>
+          <p className="text-xs text-gray-500 flex items-center gap-1"><TrendingUp className="h-3 w-3" />Ако „Цена“ е најчеста — проверете маржа; ако „Рок“ — капацитет во распоредот.</p>
         </CardContent></Card>
       </div>
 
@@ -297,7 +300,7 @@ function OppDialog({ opp, onClose }: { opp: Opp; onClose: () => void }) {
               </div>
               <Button type="button" variant="outline" className="shrink-0" onClick={() => setNewCustOpen(true)}>Нов клиент</Button>
             </div>
-            <p className="text-[11px] text-muted-foreground">Мора да е поврзано со клиент од списокот (или брзо додајте нов).</p>
+            <p className="text-xs text-muted-foreground">Мора да е поврзано со клиент од списокот (или брзо додајте нов).</p>
             {selectedCust && (
               <p className="text-xs text-gray-600">
                 Избран: <Link className="text-primary hover:underline" to={`/klienti`} onClick={onClose}>{selectedCust.company || selectedCust.name}</Link>
@@ -384,7 +387,7 @@ function OppDialog({ opp, onClose }: { opp: Opp; onClose: () => void }) {
               </ol>
             )}
             {timeline.next && timeline.next.action !== "lost" && (
-              <p className="text-[11px] text-muted-foreground">Следно: <b>{timeline.next.label}</b></p>
+              <p className="text-xs text-muted-foreground">Следно: <b>{timeline.next.label}</b></p>
             )}
           </div>
         )}

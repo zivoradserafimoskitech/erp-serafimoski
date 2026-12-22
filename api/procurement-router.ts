@@ -4,7 +4,23 @@ import { createRouter, publicQuery } from "./middleware";
 import { listLimit } from "./list-limit";
 import { getDb, getPool } from "./queries/connection";
 import { suppliers, purchaseOrders, purchaseOrderItems, materials, workOrders, workOrderMaterials } from "@db/schema";
+import { mkToday } from "./today";
 // audit helper available for future use
+
+/** Ставките се менуваат само кај нарачка без примена роба, што не е откажана. */
+async function assertPoEditable(poId: number) {
+  const { getPool } = await import("./queries/connection");
+  const po = (await getPool().query(`SELECT po_number, status FROM purchase_orders WHERE id = $1`, [poId])).rows[0];
+  if (!po) throw new Error("Нарачката за набавка не постои");
+  if (["partial", "received", "cancelled"].includes(po.status))
+    throw new Error(`Нарачката ${po.po_number} е ${po.status === "cancelled" ? "откажана" : "веќе (делумно) примена"} — ставките не се менуваат`);
+}
+
+/** Износот на нарачката = збир од ставките. */
+async function recalcPoTotal(poId: number) {
+  const { getPool } = await import("./queries/connection");
+  await getPool().query(`UPDATE purchase_orders SET total_amount = (SELECT COALESCE(SUM(total_price),0) FROM purchase_order_items WHERE purchase_order_id = $1), updated_at = now() WHERE id = $1`, [poId]);
+}
 
 export const procurementRouter = createRouter({
   // === SUPPLIERS ===
@@ -76,9 +92,8 @@ export const procurementRouter = createRouter({
   supplierDelete: publicQuery
     .input(z.object({ id: z.number() }))
     .mutation(async ({ input }) => {
-      const db = getDb();
-      await db.delete(suppliers).where(eq(suppliers.id, input.id));
-      return { success: true };
+      const { deleteOrDeactivate, LINKS } = await import("./delete-guard");
+      return deleteOrDeactivate("suppliers", input.id, LINKS.supplier, "Добавувачот");
     }),
 
   // === PURCHASE ORDERS ===
@@ -224,7 +239,7 @@ export const procurementRouter = createRouter({
       const sups = await db.select().from(suppliers);
       const supMap = new Map((sups as any[]).map((x) => [x.id, x.name]));
       const leadMap = new Map((sups as any[]).map((x) => [x.id, Number(x.leadTimeDays ?? 0) || 7]));
-      const today = new Date().toISOString().slice(0, 10);
+      const today = mkToday();
       const withSup = rows.map((r) => {
         const lead = r.defaultSupplierId ? (leadMap.get(r.defaultSupplierId) ?? 7) : 7;
         // нарачај до = потребно на − рок на испорака (ако веќе поминало → денес, итно)
@@ -323,20 +338,23 @@ export const procurementRouter = createRouter({
       })).optional(),
     }))
     .mutation(async ({ input }) => {
-      {
-        const { bumpDocCounter } = await import("./counters-helper");
-        await bumpDocCounter("po", input.poNumber).catch(() => {});
-      }
       const db = getDb();
       const { items, ...poData } = input;
+      if (poData.status === "partial" || poData.status === "received")
+        throw new Error("Статусот „Примена“ се поставува сам со потврдена приемница по нарачката");
       const dup = await db.select({ id: purchaseOrders.id }).from(purchaseOrders).where(eq(purchaseOrders.poNumber, input.poNumber));
-      if (dup[0]) throw new Error(`Бројот ${input.poNumber} веќе постои`);
+      if (dup[0]) throw new Error(`Бројот ${input.poNumber} веќе постои — земете го следниот предложен број`);
       const sup = await db.select({ id: suppliers.id }).from(suppliers).where(eq(suppliers.id, input.supplierId));
       if (!sup[0]) throw new Error("Добавувачот не постои");
       const insertData: any = { ...poData };
       if (poData.expectedDate) insertData.expectedDate = new Date(poData.expectedDate);
       const result = await db.insert(purchaseOrders).values(insertData);
       const insertId = Number(result[0].insertId);
+      // бројачот се поместува дури кога нарачката е навистина запишана (неуспешен обид не „троши“ број)
+      {
+        const { bumpDocCounter } = await import("./counters-helper");
+        await bumpDocCounter("po", input.poNumber).catch(() => {});
+      }
       if (items && items.length > 0) {
         await db.insert(purchaseOrderItems).values(items.map(item => ({ ...item, purchaseOrderId: insertId })));
         const total = items.reduce((sum, i) => sum + parseFloat(i.totalPrice), 0);
@@ -355,6 +373,19 @@ export const procurementRouter = createRouter({
     .mutation(async ({ input }) => {
       const db = getDb();
       const { id, ...data } = input;
+      if (data.status) {
+        const { getPool } = await import("./queries/connection");
+        const cur = (await getPool().query(`SELECT status, po_number FROM purchase_orders WHERE id = $1`, [id])).rows[0];
+        if (!cur) throw new Error("Нарачката за набавка не постои");
+        const got = Number((await getPool().query(`SELECT COALESCE(SUM(received_quantity),0) AS r FROM purchase_order_items WHERE purchase_order_id = $1`, [id])).rows[0]?.r ?? 0) > 0.0005;
+        if (data.status !== cur.status) {
+          // „Делумно/Примена“ ги поставува потврдената приемница; рачно само затворање кога остатокот нема да дојде
+          if (data.status === "partial") throw new Error("Статусот „Делумно примена“ се поставува сам со потврдена приемница");
+          if (data.status === "received" && !got) throw new Error(`Нарачката ${cur.po_number} нема примена роба — потврдете приемница по неа (Приемници), па статусот се менува сам`);
+          if (got && data.status !== "received")
+            throw new Error(`По нарачката ${cur.po_number} веќе има примена роба — не може да се врати во „${({ draft: "Нацрт", sent: "Испратена", confirmed: "Потврдена", cancelled: "Откажана" } as Record<string, string>)[data.status] ?? data.status}“. Ако остатокот нема да дојде, затворете ја како „Примена“.`);
+        }
+      }
       // над прагот: прво одобрување од администратор
       const { assertPoApproved } = await import("./purch-router");
       await assertPoApproved(id, data.status);
@@ -368,12 +399,19 @@ export const procurementRouter = createRouter({
     .input(z.object({ id: z.number() }))
     .mutation(async ({ input }) => {
       const db = getDb();
+      const { assertNoLinks } = await import("./delete-guard");
+      await assertNoLinks("Нарачката за набавка", input.id, [
+        { label: "приемници", sql: `SELECT 1 FROM receipts WHERE po_id = $1` },
+        { label: "влезни фактури", sql: `SELECT 1 FROM incoming_invoices WHERE po_id = $1` },
+        { label: "барања за понуда", sql: `SELECT 1 FROM rfqs WHERE po_id = $1` },
+      ], "Откажете ја (статус „Откажана“) наместо да ја бришете.");
       await db.delete(purchaseOrderItems).where(eq(purchaseOrderItems.purchaseOrderId, input.id));
       await db.delete(purchaseOrders).where(eq(purchaseOrders.id, input.id));
       return { success: true };
     }),
 
   // === PO ITEMS ===
+  // Ставки се додаваат/бришат само додека ништо не е примено; износот на нарачката се пресметува одново.
   poItemCreate: publicQuery
     .input(z.object({
       purchaseOrderId: z.number(),
@@ -386,7 +424,9 @@ export const procurementRouter = createRouter({
     }))
     .mutation(async ({ input }) => {
       const db = getDb();
+      await assertPoEditable(input.purchaseOrderId);
       await db.insert(purchaseOrderItems).values(input);
+      await recalcPoTotal(input.purchaseOrderId);
       return { success: true };
     }),
 
@@ -394,33 +434,12 @@ export const procurementRouter = createRouter({
     .input(z.object({ id: z.number() }))
     .mutation(async ({ input }) => {
       const db = getDb();
+      const it = (await db.select().from(purchaseOrderItems).where(eq(purchaseOrderItems.id, input.id)))[0];
+      if (!it) return { success: true };
+      await assertPoEditable(Number(it.purchaseOrderId));
       await db.delete(purchaseOrderItems).where(eq(purchaseOrderItems.id, input.id));
+      await recalcPoTotal(Number(it.purchaseOrderId));
       return { success: true };
     }),
-
-  // === PO RECEIVE ITEMS (track partial receipts) ===
-  poItemReceive: publicQuery
-    .input(z.object({
-      poItemId: z.number(),
-      quantity: z.string(),
-    }))
-    .mutation(async ({ input }) => {
-      const db = getDb();
-      const item = await db.select().from(purchaseOrderItems).where(eq(purchaseOrderItems.id, input.poItemId));
-      if (!item[0]) throw new Error("Ставката не постои");
-      const newReceived = (parseFloat(item[0].receivedQuantity) + parseFloat(input.quantity)).toFixed(3);
-      if (parseFloat(newReceived) > parseFloat(item[0].quantity)) throw new Error("Примената количина ја надминува нарачаната");
-      await db.update(purchaseOrderItems).set({ receivedQuantity: newReceived }).where(eq(purchaseOrderItems.id, input.poItemId));
-
-      // Check if all items received
-      const allItems = await db.select().from(purchaseOrderItems).where(eq(purchaseOrderItems.purchaseOrderId, item[0].purchaseOrderId));
-      const allReceived = allItems.every((i: any) => parseFloat(i.receivedQuantity) >= parseFloat(i.quantity));
-      if (allReceived) {
-        await db.update(purchaseOrders).set({ status: "received" }).where(eq(purchaseOrders.id, item[0].purchaseOrderId));
-      } else if (parseFloat(newReceived) > 0) {
-        await db.update(purchaseOrders).set({ status: "partial" }).where(eq(purchaseOrders.id, item[0].purchaseOrderId));
-      }
-
-      return { success: true };
-    }),
+  // Примањето оди само преку приемница (Приемници → по нарачка): таа ја зголемува залихата и ги пишува примените количини.
 });

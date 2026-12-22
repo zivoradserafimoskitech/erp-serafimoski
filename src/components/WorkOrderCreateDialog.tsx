@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { DateInput } from "@/components/ui/date-input";
 import { trpc } from "@/providers/trpc";
-import { formatDate } from "@/lib/utils";
+import { formatDate, todayIso } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -18,7 +18,6 @@ const PRIORITIES = [
   { key: "urgent", label: "Итен", dot: "bg-red-500", on: "border-red-400 bg-red-50 text-red-800" },
 ];
 const NO_ORDER = "none";
-const todayIso = () => new Date().toISOString().slice(0, 10);
 const addDays = (iso: string, d: number) => { const x = new Date(iso + "T00:00:00"); x.setDate(x.getDate() + d); return x.toISOString().slice(0, 10); };
 const empty = { woNumber: "", orderId: NO_ORDER, description: "", priority: "normal", plannedStart: "", plannedEnd: "", assignedTo: "", notes: "" };
 
@@ -85,23 +84,22 @@ export default function WorkOrderCreateDialog({ open, onOpenChange, onCreated }:
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-2xl p-0 gap-0 overflow-hidden max-h-[92vh] flex flex-col [&>button]:hidden">
         {/* Заглавие */}
-        <div className="flex items-start gap-3 px-6 py-5 bg-gradient-to-r from-primary/10 to-white border-b">
-          <div className="h-11 w-11 rounded-xl bg-primary text-white flex items-center justify-center shadow-sm shrink-0"><Factory className="h-5 w-5" /></div>
-          <div className="flex-1 min-w-0">
-            <DialogTitle className="text-lg font-semibold text-gray-900">Нов работен налог</DialogTitle>
+        <div className="relative flex flex-wrap items-start gap-3 border-b px-6 pb-4 pt-5 sm:flex-nowrap">
+          <div className="min-w-0 basis-full pr-8 sm:flex-1 sm:basis-0 sm:pr-0">
+            <DialogTitle>Нов работен налог</DialogTitle>
             <DialogDescription className="text-sm text-gray-500 mt-0.5">Операциите и материјалите ги додаваш веднаш по креирањето</DialogDescription>
           </div>
-          <div className="text-right">
+          <div className="flex items-center gap-3 sm:block sm:text-right">
             <div className="relative">
               <Hash className="absolute left-2 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-gray-400" />
               <Input value={form.woNumber} onChange={(e) => set({ woNumber: e.target.value })} required
                 className={`h-9 w-40 pl-7 font-mono text-sm font-semibold ${numberTaken ? "border-red-400 text-red-700 focus-visible:ring-red-300" : ""}`} />
             </div>
-            <div className={`mt-1 text-[11px] flex items-center justify-end gap-1 ${numberTaken ? "text-red-600" : "text-emerald-600"}`}>
+            <div className={`flex items-center gap-1 text-xs sm:mt-1 sm:justify-end ${numberTaken ? "text-red-600" : "text-emerald-600"}`}>
               {form.woNumber ? numberTaken ? <><AlertTriangle className="h-3 w-3" />Бројот е зафатен</> : <><Check className="h-3 w-3" />Слободен број</> : null}
             </div>
           </div>
-          <button type="button" onClick={() => onOpenChange(false)} className="text-gray-400 hover:text-gray-600 -mr-2 -mt-1 p-1" aria-label="Затвори"><X className="h-4 w-4" /></button>
+          <button type="button" onClick={() => onOpenChange(false)} className="absolute right-4 top-4 p-1 text-gray-400 hover:text-gray-600 sm:static sm:-mr-2 sm:-mt-1" aria-label="Затвори"><X className="h-4 w-4" /></button>
         </div>
 
         <form onSubmit={submit} className="flex-1 overflow-y-auto">
@@ -139,7 +137,7 @@ export default function WorkOrderCreateDialog({ open, onOpenChange, onCreated }:
             {/* Приоритет */}
             <div className="space-y-2">
               <Label className="flex items-center gap-1.5 text-gray-700"><Flag className="h-4 w-4 text-gray-400" />Приоритет</Label>
-              <div className="grid grid-cols-4 gap-2">
+              <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
                 {PRIORITIES.map(p => (
                   <button key={p.key} type="button" onClick={() => set({ priority: p.key })}
                     className={`flex items-center justify-center gap-2 rounded-lg border px-3 py-2 text-sm transition ${form.priority === p.key ? `${p.on} font-medium ring-1 ring-inset` : "border-gray-200 text-gray-600 hover:bg-gray-50"}`}>
@@ -155,7 +153,7 @@ export default function WorkOrderCreateDialog({ open, onOpenChange, onCreated }:
                 <Label className="flex items-center gap-1.5 text-gray-700"><CalendarDays className="h-4 w-4 text-gray-400" />Рокови</Label>
                 {days !== null && days >= 0 && <span className="text-xs text-gray-500">{days === 0 ? "ист ден" : `${days} ${days === 1 ? "ден" : "дена"}`}</span>}
               </div>
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <div className="space-y-1">
                   <span className="text-xs text-gray-500">Почеток</span>
                   <DateInput value={form.plannedStart} onChange={(e) => set({ plannedStart: e.target.value })} className="bg-white" />

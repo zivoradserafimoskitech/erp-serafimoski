@@ -4,11 +4,12 @@ import { createRouter, publicQuery } from "./middleware";
 import { getDb } from "./queries/connection";
 import { materialRemnants, materials, warehouses, docCounters, companySettings } from "@db/schema";
 import { logAudit } from "./audit-helper";
+import { mkYear } from "./today";
 
 // ── Генератор на код: ОСТ-26-0042 ──────────────────────────────────────
 async function nextRemnantCode(): Promise<string> {
   const db = getDb();
-  const y = new Date().getFullYear();
+  const y = mkYear();
   const existing = await db
     .select()
     .from(docCounters)

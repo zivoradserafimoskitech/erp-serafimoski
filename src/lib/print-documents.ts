@@ -220,7 +220,41 @@ const curLbl = (cur: string, lang: DocLang) => (cur || "MKD") === "MKD" ? (lang 
 
 /** Латинизирај ги кирилските префикси на броевите (ПФ-001/2026 → PF-001/2026) */
 const docNoEn = (n: any) => String(n ?? "")
-  .replace(/ПФ/g, "PF").replace(/ПО/g, "PO").replace(/КН/g, "CN").replace(/НАР/g, "ORD");
+  .replace(/НАЦРТ/g, "DRAFT").replace(/ПФ/g, "PF").replace(/ПО/g, "PO").replace(/КН/g, "CN").replace(/НАР/g, "ORD");
+
+/** Основ за 0% ДДВ на документот (без избран основ: странска валута → извоз, инаку само „0%“) */
+const EXEMPT_TXT: Record<string, { mk: string; en: string }> = {
+  export: { mk: "Извоз — ослободено од ДДВ", en: "Export — VAT exempt" },
+  reverse_charge: { mk: "Пренесена даночна обврска — ДДВ пресметува примателот", en: "Reverse charge — VAT to be accounted for by the recipient" },
+  exempt: { mk: "Ослободено од ДДВ", en: "VAT exempt" },
+};
+const exemptTxt = (reason: any, foreign: boolean, lang: DocLang) => EXEMPT_TXT[String(reason ?? "") || (foreign ? "export" : "")]?.[lang] ?? "";
+
+/**
+ * ДДВ по стапки од ставките: [{ rate, base, vat }], од најголема стапка.
+ * Ако ставките не се совпаѓаат со збировите (стари документи) — една група од заглавјето.
+ */
+function vatBreakdown(items: any[], subtotal: Money, vatAmount: Money, headerRate: number) {
+  const base = items.reduce((a, i) => a + (Number(i.totalPrice) || 0), 0);
+  const vat = items.reduce((a, i) => a + (Number(i.totalPrice) || 0) * (Number(i.vatRate) || 0) / 100, 0);
+  const tol = 0.5 + 0.01 * items.length;
+  if (!items.length || Math.abs(base - Math.abs(Number(subtotal ?? 0))) > tol || Math.abs(vat - Math.abs(Number(vatAmount ?? 0))) > tol)
+    return [{ rate: headerRate, base: Number(subtotal ?? 0), vat: Number(vatAmount ?? 0) }];
+  const m = new Map<number, { rate: number; base: number; vat: number }>();
+  for (const i of items) {
+    const rate = Number(i.vatRate) || 0, b = Number(i.totalPrice) || 0;
+    const g = m.get(rate) ?? { rate, base: 0, vat: 0 };
+    g.base += b; g.vat += b * rate / 100; m.set(rate, g);
+  }
+  // стари книжни одобрувања со негативни збирови, а позитивни ставки
+  const sign = Number(subtotal ?? 0) < 0 && base > 0 ? -1 : 1;
+  const groups = [...m.values()].sort((a, b) => b.rate - a.rate).map((g) => ({ rate: g.rate, base: sign * Math.round(g.base * 100) / 100, vat: sign * Math.round(g.vat * 100) / 100 }));
+  // заокружувањето оди на последната група со ДДВ — збирот е точно ДДВ од документот
+  const diff = Math.round((Number(vatAmount ?? 0) - groups.reduce((a, g) => a + g.vat, 0)) * 100) / 100;
+  const last = [...groups].reverse().find((g) => g.rate > 0);
+  if (last && diff) last.vat = Math.round((last.vat + diff) * 100) / 100;
+  return groups;
+}
 
 /** Табела со рати: „50% авансно — 2.156,20 EUR“ */
 function scheduleRows(sch: Installment[], total: Money, cur: string, lang: DocLang) {
@@ -231,7 +265,7 @@ function scheduleRows(sch: Installment[], total: Money, cur: string, lang: DocLa
 const INV_T = {
   mk: {
     invoice: "ФАКТУРА", proforma: "ПРО-ФАКТУРА", credit: "КНИЖНО ОДОБРУВАЊЕ", no: "бр.",
-    issued: "Датум на издавање", due: "Рок за плаќање", currency: "Валута",
+    issued: "Датум на издавање", due: "Рок за плаќање", currency: "Валута", supply: "Датум на промет", vatOn: "од",
     seller: "Издавач", buyer: "Примач", taxId: "ЕДБ", regNo: "ЕМБС", phone: "тел", account: "Ж-ска",
     desc: "Опис", unit: "ЕМ", qty: "Кол.", price: "Цена", discount: "Попуст", total: "Вкупно",
     noItems: "Нема ставки", subtotal: "Основица", vat: "ДДВ", toPay: "ЗА ПЛАЌАЊЕ",
@@ -240,11 +274,13 @@ const INV_T = {
     notes: "Забелешка", prepared: "Изготвил", approved: "Одобрил", received: "Примил",
     proformaNote: "Про-фактурата не е даночен документ. Конечна фактура се издава по извршена испорака.",
     schedule: "Услови за плаќање", advanceDue: "Аванс за уплата", advance: "АВАНС",
+    draft: "НАЦРТ", draftNote: "Нацрт — документот уште не е издаден и не важи како фактура.",
+    total2: "Вкупно", advanceReceived: "Примен аванс", fromProforma: "по про-фактура", leftToPay: "ОСТАНУВА ЗА ПЛАЌАЊЕ",
     generated: "Генерирано од Metal ERP",
   },
   en: {
     invoice: "INVOICE", proforma: "PROFORMA INVOICE", credit: "CREDIT NOTE", no: "No.",
-    issued: "Issue date", due: "Payment due", currency: "Currency",
+    issued: "Issue date", due: "Payment due", currency: "Currency", supply: "Date of supply", vatOn: "on",
     seller: "Seller", buyer: "Buyer", taxId: "VAT No.", regNo: "Reg. No.", phone: "tel", account: "Account",
     desc: "Description", unit: "Unit", qty: "Qty", price: "Unit price", discount: "Disc.", total: "Amount",
     noItems: "No items", subtotal: "Subtotal", vat: "VAT", toPay: "TOTAL DUE",
@@ -253,6 +289,8 @@ const INV_T = {
     notes: "Notes", prepared: "Prepared by", approved: "Approved by", received: "Received by",
     proformaNote: "This proforma invoice is not a tax document. The final invoice will be issued upon delivery.",
     schedule: "Payment terms", advanceDue: "Advance due", advance: "ADVANCE",
+    draft: "DRAFT", draftNote: "Draft — this document has not been issued and is not a valid invoice.",
+    total2: "Total", advanceReceived: "Advance received", fromProforma: "per proforma", leftToPay: "BALANCE DUE",
     generated: "Generated by Metal ERP",
   },
 };
@@ -271,6 +309,10 @@ export function invoiceHtml(inv: any, settings: any, langArg?: DocLang): string 
   const items: any[] = inv?.items ?? [];
   const vatRate = Number(inv?.vatRate ?? s?.defaultVatRate ?? 18);
   const docNo = lang === "en" ? docNoEn(inv?.invoiceNumber) : String(inv?.invoiceNumber ?? "");
+  // ДДВ по стапки од ставките; основ за 0% (извоз / пренесена обврска / ослободено)
+  const vatGroups = vatBreakdown(items, inv?.subtotal, inv?.vatAmount, vatRate);
+  const multiRate = vatGroups.length > 1;
+  const zeroTxt = vatGroups.some((g) => g.rate === 0) ? exemptTxt(inv?.vatExemptReason, foreign, lang) : "";
   const coName = (lang === "en" && s?.nameEn) || s?.name || "Serafimoski Tech DOOEL";
   const coAddr = (lang === "en" && s?.addressEn) || s?.address || "";
   const bankName = (lang === "en" && s?.bankNameEn) || s?.bankName || "";
@@ -303,7 +345,12 @@ export function invoiceHtml(inv: any, settings: any, langArg?: DocLang): string 
   const logo = "/logo-black.png?v=1";
   const sch = parseSchedule(inv?.paymentSchedule);
   const advPct = sch ? advancePercent(sch) : 0;
-  const statusStamp = isProforma && advPct > 0 ? `${T.advance} ${advPct}%` : "";
+  // нацрт (неиздадена фактура/одобрување) — јасно означен за да не се прати како важечка фактура
+  const isDraft = !isProforma && inv?.status === "draft";
+  const statusStamp = isDraft ? T.draft : isProforma && advPct > 0 ? `${T.advance} ${advPct}%` : "";
+  // аванс платен по про-фактура се одбива од конечната фактура
+  const advances: { number: string; amount: number }[] = !isProforma && type !== "credit_note" ? (inv?.advances ?? []).filter((a: any) => Number(a.amount) > 0) : [];
+  const advTotal = Math.round(advances.reduce((a, x) => a + Number(x.amount), 0) * 100) / 100;
   const html = `<!doctype html>
 <html lang="${lang}"><head><meta charset="utf-8"><title>${docTitle} ${esc(docNo)}</title>
 <style>
@@ -320,7 +367,7 @@ ${STEEL_CSS}</style></head><body>
     <div class="tag">
       <h2 style="${docTitle.length > 10 ? "font-size:15px;letter-spacing:3px" : ""}">${docTitle}</h2>
       <div class="num">${T.no} ${esc(docNo)}</div>
-      <div class="meta">${T.issued}: <b>${dt(inv?.issueDate)}</b><br>${T.due}: <b>${dt(inv?.dueDate)}</b> · ${T.currency}: <b>${esc(cur)}</b></div>
+      <div class="meta">${T.issued}: <b>${dt(inv?.issueDate)}</b><br>${inv?.supplyDate && !isProforma ? `${T.supply}: <b>${dt(inv.supplyDate)}</b><br>` : ""}${T.due}: <b>${dt(inv?.dueDate)}</b> · ${T.currency}: <b>${esc(cur)}</b></div>
       ${statusStamp ? `<div class="stamp">${statusStamp}</div>` : ""}
     </div>
   </div>
@@ -349,16 +396,20 @@ ${STEEL_CSS}</style></head><body>
   </tr></thead><tbody>${rows || `<tr><td colspan="${cols}" class="c" style="padding:16px;color:#999">${T.noItems}</td></tr>`}</tbody></table>
   <div class="sum-wrap"><div class="sum">
     <div class="row"><span>${T.subtotal}:</span><b>${money(inv?.subtotal, cur, lang)}</b></div>
-    ${vatRate > 0
-      ? `<div class="row vat"><span>${T.vat} (${vatRate}%):</span><b>${money(inv?.vatAmount, cur, lang)}</b></div>`
-      : `<div class="row vat"><span>${T.vat}:</span><b>${lang === "en" ? "exempt (export)" : "ослободено (извоз)"}</b></div>`}
-    <div class="grand"><small>${T.toPay}</small><span>${money(inv?.totalAmount, cur, lang)}</span></div>
+    ${vatGroups.map((g, i) => `<div class="row${i === vatGroups.length - 1 ? " vat" : ""}"><span>${T.vat} ${multiRate ? `${g.rate}% ${T.vatOn} ${num(g.base, lang)}` : `(${g.rate}%)`}:</span><b>${money(g.vat, cur, lang)}</b></div>`).join("")}
+    ${zeroTxt ? `<div class="row" style="font-size:9.5px;color:var(--steel-mid);justify-content:flex-end"><span>${esc(zeroTxt)}</span></div>` : ""}
+    ${advances.length
+      ? `<div class="row"><span>${T.total2}:</span><b>${money(inv?.totalAmount, cur, lang)}</b></div>
+         ${advances.map((a) => `<div class="row"><span>${T.advanceReceived} ${T.fromProforma} ${esc(lang === "en" ? docNoEn(a.number) : a.number)}:</span><b>−${money(a.amount, cur, lang)}</b></div>`).join("")}
+         <div class="grand"><small>${T.leftToPay}</small><span>${money(Math.max(0, Math.round((Number(inv?.totalAmount ?? 0) - advTotal) * 100) / 100), cur, lang)}</span></div>`
+      : `<div class="grand"><small>${T.toPay}</small><span>${money(inv?.totalAmount, cur, lang)}</span></div>`}
     ${isProforma && advPct > 0 && advPct < 100 ? `<div class="row" style="margin-top:6px;color:var(--amber);font-weight:700"><span>${T.advanceDue} (${advPct}%):</span><span>${money(Math.round(Number(inv?.totalAmount ?? 0) * advPct) / 100, cur, lang)}</span></div>` : ""}
   </div></div>
   ${sch ? `<div class="terms"><span class="lbl">${T.schedule}</span>${scheduleRows(sch, inv?.totalAmount, cur, lang)}</div>` : ""}
   ${payBox}
   ${inv?.notes ? `<div class="terms"><span class="lbl">${T.notes}</span>${esc(inv.notes).replace(/\n/g, "<br>")}</div>` : ""}
   ${isProforma ? `<div class="disclaimer">${T.proformaNote}</div>` : ""}
+  ${isDraft ? `<div class="disclaimer">${T.draftNote}</div>` : ""}
   <div class="sigs"><div class="sig"><div class="line">${T.prepared}</div></div><div class="sig"><div class="line">${T.approved}</div></div><div class="sig"><div class="line">${T.received}</div></div></div>
   <div class="foot"><b>${esc(coName)}</b> · ${esc(coAddr)} · ${T.taxId} ${esc(s?.edb ?? "")} · ${T.generated}</div>
 <script>window.onload = () => setTimeout(() => window.print(), 300);</script>
@@ -575,7 +626,7 @@ ${STEEL_CSS}</style></head><body>
     <div class="row"><span>${T.subtotal}:</span><b>${money(q?.subtotal, cur, lang)}</b></div>
     ${vatRate > 0
       ? `<div class="row"><span>${T.vat} (${vatRate}%):</span><b>${money(q?.vatAmount, cur, lang)}</b></div>`
-      : `<div class="row"><span>${T.vat}:</span><b>${lang === "en" ? "exempt (export)" : "ослободено (извоз)"}</b></div>`}
+      : `<div class="row"><span>${T.vat} (0%):</span><b>${cur !== "MKD" ? (lang === "en" ? "exempt (export)" : "ослободено (извоз)") : money(0, cur, lang)}</b></div>`}
     <div class="grand"><small>${T.grand}</small><span>${money(q?.totalAmount, cur, lang)}</span></div>
   </div></div>
   <div class="terms"><span class="lbl">${T.terms}</span>
@@ -669,6 +720,30 @@ export function printReceipt(rc: any, settings: any) {
   <div class="sigs"><div class="sig"><div class="line">Примил (магационер)</div></div><div class="sig"><div class="line">Контролирал</div></div><div class="sig"><div class="line">Испорачал</div></div></div>
   ${footer(s)}`;
   openPrint(shell(`Приемница ${rc?.receiptNumber ?? ""}`, "#3a72b8", body));
+}
+
+// ══════════════ ПРЕНОСНИЦА (материјал од еден во друг наш магацин) ══════════════
+export function printStockTransfer(t: any, settings: any) {
+  const s = settings ?? {};
+  const items: any[] = t?.items ?? [];
+  const hasNotes = items.some((it) => it.notes);
+  const rows = items.map((it, i) => `<tr>
+    <td class="c">${i + 1}</td><td>${esc(it.materialName)}${it.materialCode ? ` <span style="color:#777">(${esc(it.materialCode)})</span>` : ""}</td>
+    <td class="c">${unitLbl(it.unit, "mk")}</td><td class="r"><b>${Number(it.quantity ?? 0).toLocaleString("mk-MK", { maximumFractionDigits: 3 })}</b></td>
+    ${hasNotes ? `<td>${esc(it.notes ?? "")}</td>` : ""}</tr>`).join("");
+  const place = (label: string, name: any, address: any) => `<div class="party"><h3>${label}</h3><div class="n">${esc(name)}</div>${address ? `<div>${esc(address)}</div>` : ""}</div>`;
+  const body = `
+  ${header(s, "ПРЕНОСНИЦА", t?.transferNumber ?? "", `
+    Датум: <b>${dt(t?.transferDate)}</b>${t?.status === "draft" ? `<br><span class="badge">Нацрт</span>` : ""}`)}
+  <div class="parties">${place("Од магацин", t?.fromName, t?.fromAddress)}${place("Во магацин", t?.toName, t?.toAddress)}</div>
+  <table class="t"><thead><tr>
+    <th class="c" style="width:26px">#</th><th>Материјал</th><th class="c" style="width:44px">ЕМ</th>
+    <th class="r" style="width:90px">Количина</th>${hasNotes ? `<th style="width:140px">Забелешка</th>` : ""}
+  </tr></thead><tbody>${rows}</tbody></table>
+  <div class="box">Пренос на сопствен материјал меѓу магацини на фирмата — не е продажба.${t?.notes ? "<br><b>Забелешка:</b> " + esc(t.notes).replace(/\n/g, "<br>") : ""}</div>
+  <div class="sigs"><div class="sig"><div class="line">Издал</div></div><div class="sig"><div class="line">Превезол</div></div><div class="sig"><div class="line">Примил</div></div></div>
+  ${footer(s)}`;
+  openPrint(shell(`Преносница ${t?.transferNumber ?? ""}`, "#3a72b8", body));
 }
 
 // ══════════════ ИЗВЕШТАЈ ЗА СМЕТКОВОДИТЕЛ ══════════════

@@ -15,17 +15,19 @@ import { Textarea } from "@/components/ui/textarea";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { toast } from "sonner";
 import ListLimitNote from "@/components/ListLimitNote";
-import { MaterialPicker } from "@/components/MaterialPicker";
+import { AddTile, MaterialPicker } from "@/components/MaterialPicker";
 import { PaymentTermsEditor } from "@/components/PaymentTermsEditor";
 import { type Installment, parseSchedule, describeSchedule, scheduleTotal } from "@contracts/payment-terms";
 import { isDomesticCountry } from "@contracts/country";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
-import { Search, Plus, Trash2, Eye, ArrowRight, FileText, Wrench, Package, Pencil, Truck, CalendarClock, CreditCard, Building2, Receipt, Mail } from "lucide-react";
+import { Search, Plus, Trash2, Eye, ArrowRight, FileText, Wrench, Package, Pencil, Truck, CalendarClock, CreditCard, Building2, Receipt, Mail, Boxes, DraftingCompass } from "lucide-react";
 
 // Status configs
 import { qStatus, svcCodes, svcTypes, svcUnits, prodCats, prodUnits, matUnits } from "./quotations/constants";
+import { PageTitle } from "@/components/layout/PageHeader";
+import PageTabs from "@/components/layout/PageTabs";
 export default function Quotations() {
   const utils = trpc.useUtils();
   const [tab, setTab] = useState("quotations");
@@ -126,10 +128,23 @@ export default function Quotations() {
   const createProd = trpc.quotation.productCreate.useMutation({
     onSuccess: () => { utils.quotation.productList.invalidate(); setProdDialog(false); setProdForm({ name: "", code: "", category: "laser_fence", unit: "m2", description: "", defaultPrice: "0", materialCost: "0", laborCost: "0" }); },
   });
-  const delQ = trpc.quotation.quotationDelete.useMutation({ onSuccess: () => utils.quotation.quotationList.invalidate() });
-  const delSvc = trpc.quotation.serviceDelete.useMutation({ onSuccess: () => utils.quotation.serviceList.invalidate() });
-  const delProd = trpc.quotation.productDelete.useMutation({ onSuccess: () => utils.quotation.productList.invalidate() });
-  const updateQ = trpc.quotation.quotationUpdate.useMutation({ onSuccess: () => { utils.quotation.quotationList.invalidate(); utils.quotation.quotationById.invalidate(); } });
+  const delQ = trpc.quotation.quotationDelete.useMutation({
+    onSuccess: () => { utils.quotation.quotationList.invalidate(); toast.success("Понудата е избришана"); },
+    onError: (e) => toast.error(e.message),
+  });
+  // услуга/производ што веќе е во документи се деактивира наместо да се избрише
+  const delSvc = trpc.quotation.serviceDelete.useMutation({
+    onSuccess: (r: any) => { utils.quotation.serviceList.invalidate(); if (r?.deactivated) toast.info(r.message); else toast.success("Услугата е избришана"); },
+    onError: (e) => toast.error(e.message),
+  });
+  const delProd = trpc.quotation.productDelete.useMutation({
+    onSuccess: (r: any) => { utils.quotation.productList.invalidate(); if (r?.deactivated) toast.info(r.message); else toast.success("Производот е избришан"); },
+    onError: (e) => toast.error(e.message),
+  });
+  const updateQ = trpc.quotation.quotationUpdate.useMutation({
+    onSuccess: () => { utils.quotation.quotationList.invalidate(); utils.quotation.quotationById.invalidate(); },
+    onError: (e) => toast.error(e.message),
+  });
   const updateQFull = trpc.quotation.quotationUpdate.useMutation({
     onSuccess: () => {
       utils.quotation.quotationList.invalidate();
@@ -212,8 +227,16 @@ export default function Quotations() {
   })();
 
   const convertQ = trpc.quotation.quotationConvert.useMutation({
-    onSuccess: () => { utils.quotation.quotationList.invalidate(); setConvertDialog(false); setConvOrderNum(""); },
+    onSuccess: (r: any) => {
+      utils.quotation.quotationList.invalidate(); utils.quotation.quotationById.invalidate(); utils.customers.orderList.invalidate();
+      setConvertDialog(false); setConvOrderNum("");
+      toast.success(`Направена е нарачка ${r.orderNumber}`);
+      if (r.warnings?.length) toast.message(`Чека производство: ${r.warnings.join("; ")}`);
+    },
+    onError: (e) => toast.error(e.message),
   });
+  // следниот број на нарачка по ред (само предлог — празно поле значи истото)
+  const { data: nextOrderNum } = trpc.settings.nextDocNumber.useQuery({ kind: "order" }, { enabled: convertDialog });
 
   useEffect(() => {
     if (qDialog && nextQNum && !qForm.quoteNumber) {
@@ -392,10 +415,7 @@ export default function Quotations() {
     <div className="space-y-6">
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-        <div>
-          <h2 className="text-2xl font-bold text-gray-800">Понуди</h2>
-          <p className="text-gray-500 mt-1">Креирање понуди со материјали, услуги и производи</p>
-        </div>
+        <PageTitle title="Понуди" description="Креирање понуди со материјали, услуги и производи" />
         <div className="flex gap-2 flex-wrap">
           {tab === "quotations" && (
             <Dialog open={qDialog} onOpenChange={(open) => {
@@ -415,7 +435,7 @@ export default function Quotations() {
                 <DialogHeader><DialogTitle>{editingId ? `Измени понуда ${qForm.quoteNumber}` : "Нова понуда"}</DialogTitle></DialogHeader>
                 <form onSubmit={handleQSubmit} className="space-y-4">
                   {/* Basic info */}
-                  <div className="grid grid-cols-3 gap-3">
+                  <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
                     <div className="space-y-2"><Label>Број на понуда *</Label><Input value={qForm.quoteNumber} onChange={e => setQForm({ ...qForm, quoteNumber: e.target.value })} required disabled={!!editingId} placeholder="ПОН-2026-001" /></div>
                     <div className="space-y-2"><Label>Клиент *</Label><Select value={qForm.customerId} onValueChange={v => setQForm({ ...qForm, customerId: v, ...(isForeign(v, qForm.currency) ? { vatRate: "0" } : {}) })}><SelectTrigger className="w-full"><SelectValue placeholder="Избери клиент" /></SelectTrigger><SelectContent>{customers?.map((c: any) => <SelectItem key={c.id} value={c.id.toString()}>{c.name} {c.company ? `(${c.company})` : ""}</SelectItem>)}</SelectContent></Select></div>
                     <div className="space-y-2"><Label>Важи до</Label><DateInput value={qForm.validUntil} onChange={e => setQForm({ ...qForm, validUntil: e.target.value })} /></div>
@@ -439,7 +459,7 @@ export default function Quotations() {
                       <span className="text-xs text-red-700 block">{credit.blocked ? "БЛОКИРАНО: строг кредитен лимит (CREDIT_LIMIT_STRICT). " : ""}{credit.over ? `Над кредитниот лимит: отворено ${Math.round(credit.open).toLocaleString("mk-MK")} + оваа понуда > лимит ${Math.round(credit.limit ?? 0).toLocaleString("mk-MK")} ден. ` : ""}{credit.overdueCount ? `${credit.overdueCount} фактури по рок (${Math.round(credit.overdueMkd).toLocaleString("mk-MK")} ден).` : ""}</span>
                     )}
                     {qForm.customerId && isForeign(qForm.customerId, qForm.currency) && Number(qForm.vatRate) !== 0 && (
-                      <span className="text-xs text-primary">Клиентот е од странство / валутата не е денари — обично без ДДВ</span>
+                      <span className="text-xs text-amber-700">Клиентот е од странство / валутата не е денари — обично без ДДВ</span>
                     )}
                   </div>
                   <div className="space-y-2">
@@ -451,45 +471,41 @@ export default function Quotations() {
                   <div className="border rounded-lg p-3 space-y-3 bg-gray-50">
                     <h4 className="font-semibold text-sm">Додади ставки во понуда</h4>
                     <div className="grid grid-cols-2 md:grid-cols-5 gap-2">
-                      <MaterialPicker tile={{ icon: "🔩", label: "Материјал" }} title="Избери материјал" materials={materialsData as any} value={null}
+                      <MaterialPicker tile={{ icon: Package, label: "Материјал" }} title="Избери материјал" materials={materialsData as any} value={null}
                         onSelect={(m: any) => addItem("material", m.id, m.name, matUnits[m.unit] || m.unit, String(m.lastPurchasePrice ?? m.avgCost ?? "0"), String(m.weightPerUnit ?? "0"))} />
-                      <MaterialPicker tile={{ icon: "⚙️", label: "Услуга" }} title="Избери услуга" value={null}
+                      <MaterialPicker tile={{ icon: Wrench, label: "Услуга" }} title="Избери услуга" value={null}
                         materials={servicesData?.map((sv: any) => ({ id: sv.id, code: sv.code, name: sv.name, unit: svcUnits[sv.unit] || sv.unit, lastPurchasePrice: sv.saleRate })) as any}
                         onSelect={(sv: any) => addItem("service", sv.id, sv.name, sv.unit, String(sv.lastPurchasePrice ?? "0"))} />
-                      <MaterialPicker tile={{ icon: "📦", label: "Производ (каталог)" }} title="Избери производ — ќе се отвори естиматор" value={null}
+                      <MaterialPicker tile={{ icon: Boxes, label: "Производ (каталог)" }} title="Избери производ — ќе се отвори естиматор" value={null}
                         materials={productsData?.map((p: any) => ({ id: p.id, code: p.code, name: p.name, unit: prodUnits[p.unit] || p.unit, lastPurchasePrice: p.defaultPrice })) as any}
                         onSelect={(p: any) => { setEstProduct(p.id); setEstForm({ area: "", perimeter: "", length: "", quantity: "1", width: "", height: "" }); setEstDialog(true); }} />
-                      <Button type="button" variant="outline" className="w-full h-16 flex flex-col gap-1 items-center justify-center hover:bg-accent hover:border-primary/40"
-                        onClick={() => { setCustomForm({ name: "", unit: "pcs", quantity: "1", salePrice: "" }); setEstMats([]); setEstSvcs([]); setCustomDialog(true); }}>
-                        <span className="text-lg leading-none">✏️</span>
-                        <span className="text-xs font-medium">Custom производ</span>
-                      </Button>
-                      <Button type="button" variant="outline" className="w-full h-16 flex flex-col gap-1 items-center justify-center hover:bg-accent hover:border-primary/40" onClick={() => setDxfOpen(true)}>
-                        <span className="text-lg leading-none">📐</span>
-                        <span className="text-xs font-medium">Од DXF цртеж</span>
-                      </Button>
+                      <AddTile icon={Pencil} label="Производ по мерка"
+                        onClick={() => { setCustomForm({ name: "", unit: "pcs", quantity: "1", salePrice: "" }); setEstMats([]); setEstSvcs([]); setCustomDialog(true); }} />
+                      <AddTile icon={DraftingCompass} label="Од DXF цртеж" onClick={() => setDxfOpen(true)} />
                     </div>
 
                     {/* Items table */}
                     {qItems.length > 0 && (
                       <div className="space-y-2">
-                        <div className="hidden md:grid md:grid-cols-[3rem_1fr_5rem_2.5rem_8.5rem_4.5rem_6rem_2rem] gap-2 px-2 text-[11px] uppercase tracking-wide text-gray-400">
+                        <div className="hidden md:grid md:grid-cols-[3rem_1fr_5rem_2.5rem_8.5rem_4.5rem_6rem_2rem] gap-2 px-2 text-xs text-gray-500">
                           <span>Тип</span><span>Опис</span><span>Кол.</span><span>ЕМ</span><span>Цена</span><span className="text-right">Тежина</span><span className="text-right">Вкупно</span><span></span>
                         </div>
                         <div className="space-y-1.5">
                           {qItems.map((item, idx) => (
-                            <div key={idx} className="grid grid-cols-[3rem_1fr_5rem_2.5rem_8.5rem_4.5rem_6rem_2rem] gap-2 items-center bg-white border rounded-md px-2 py-1.5">
-                              <Badge variant="outline" className="justify-center text-[10px]">{item.itemType === "material" ? "Мат" : item.itemType === "service" ? "Усл" : "Прд"}</Badge>
+                            <div key={idx} className="grid grid-cols-[3rem_1fr_2rem] md:grid-cols-[3rem_1fr_5rem_2.5rem_8.5rem_4.5rem_6rem_2rem] gap-2 items-center bg-white border rounded-md px-2 py-1.5">
+                              <Badge variant="outline" className="justify-center text-[11px]">{item.itemType === "material" ? "Мат" : item.itemType === "service" ? "Усл" : "Прд"}</Badge>
                               <Input className="h-8 text-xs min-w-0" value={item.description} onChange={e => updateItem(idx, "description", e.target.value)} />
-                              <Input className="h-8 text-xs" type="number" step="0.001" value={item.quantity} onChange={e => updateItem(idx, "quantity", e.target.value)} />
+                              {/* на телефон: количина, цена и вкупно се во втор ред под описот */}
+                              <div className="order-1 col-span-3 flex flex-wrap items-center gap-2 md:contents">
+                              <Input className="h-8 w-20 text-xs md:w-full" type="number" step="0.001" value={item.quantity} onChange={e => updateItem(idx, "quantity", e.target.value)} />
                               <span className="text-xs text-gray-500 text-center">{item.unit}</span>
-                              <div className="flex items-center gap-1">
+                              <div className="flex min-w-24 flex-1 items-center gap-1">
                                 <div className="flex-1 min-w-0">
                                   <Input className="h-8 text-xs" type="number" step="0.01"
                                     value={item.priceMode === "kg" ? (item.pricePerKg ?? "0") : item.unitPrice}
                                     onChange={e => updateItem(idx, item.priceMode === "kg" ? "pricePerKg" : "unitPrice", e.target.value)} />
                                   {Number(item.weightPerUnit ?? 0) > 0 && (
-                                    <div className="text-[10px] leading-tight text-gray-400 px-1">
+                                    <div className="text-[11px] leading-tight text-gray-400 px-1">
                                       {item.priceMode === "kg"
                                         ? `= ${Number(item.unitPrice).toFixed(2)} ден/${item.unit}`
                                         : `= ${Number(item.pricePerKg ?? 0).toFixed(2)} ден/кг`}
@@ -499,19 +515,20 @@ export default function Quotations() {
                                 {Number(item.weightPerUnit ?? 0) > 0 && (
                                   <button type="button" onClick={() => togglePriceMode(idx)}
                                     title={item.priceMode === "kg" ? "Цена по килограм — кликни за по единица" : "Цена по единица — кликни за по килограм"}
-                                    className={`shrink-0 h-8 px-1.5 rounded border text-[10px] font-semibold ${
+                                    className={`shrink-0 h-8 px-1.5 rounded border text-[11px] font-semibold ${
                                       item.priceMode === "kg"
-                                        ? "bg-warning/15 border-primary/40 text-foreground/80"
+                                        ? "bg-primary border-primary text-white"
                                         : "bg-gray-50 border-gray-200 text-gray-500 hover:bg-gray-100"
                                     }`}>
                                     {item.priceMode === "kg" ? "кг" : item.unit}
                                   </button>
                                 )}
                               </div>
-                              <span className="text-[11px] text-right whitespace-nowrap text-gray-500">
+                              <span className="text-xs text-right whitespace-nowrap text-gray-500">
                                 {Number(item.weightKg ?? 0) > 0 ? `${Number(item.weightKg).toFixed(1)} кг` : "—"}
                               </span>
-                              <span className="font-medium text-xs text-right whitespace-nowrap">{Number(item.totalPrice).toLocaleString("mk-MK")}</span>
+                              <span className="ml-auto font-medium text-xs text-right whitespace-nowrap">{Number(item.totalPrice).toLocaleString("mk-MK")}</span>
+                              </div>
                               <Button size="sm" variant="ghost" className="h-7 w-7 p-0 text-red-500" onClick={() => removeItem(idx)}>×</Button>
                             </div>
                           ))}
@@ -547,9 +564,9 @@ export default function Quotations() {
                 </form>
                 <Dialog open={customDialog} onOpenChange={setCustomDialog}>
                   <DialogContent className="sm:max-w-2xl max-h-[90vh] overflow-y-auto">
-                    <DialogHeader><DialogTitle>Custom производ</DialogTitle></DialogHeader>
+                    <DialogHeader><DialogTitle>Производ по мерка</DialogTitle></DialogHeader>
                     <div className="space-y-3">
-                      <div className="grid grid-cols-[1fr_5rem_5rem_7rem] gap-2">
+                      <div className="grid grid-cols-2 sm:grid-cols-[1fr_5rem_5rem_7rem] gap-2">
                         <div className="space-y-1"><Label className="text-xs">Назив *</Label><Input value={customForm.name} onChange={e => setCustomForm({ ...customForm, name: e.target.value })} /></div>
                         <div className="space-y-1"><Label className="text-xs">ЕМ</Label><Input value={customForm.unit} onChange={e => setCustomForm({ ...customForm, unit: e.target.value })} /></div>
                         <div className="space-y-1"><Label className="text-xs">Кол.</Label><Input type="number" value={customForm.quantity} onChange={e => setCustomForm({ ...customForm, quantity: e.target.value })} /></div>
@@ -557,7 +574,7 @@ export default function Quotations() {
                       </div>
                       <div className="border rounded-lg p-3 bg-blue-50/40 space-y-2">
                         <p className="text-xs font-semibold text-blue-800">Интерна естимација — само за тебе, не влегува во понудата</p>
-                        <div className="grid grid-cols-[1fr_6rem_auto] gap-2 items-end">
+                        <div className="grid grid-cols-[1fr_6rem] sm:grid-cols-[1fr_6rem_auto] gap-2 items-end">
                           <MaterialPicker materials={materialsData as any} value={null} placeholder="+ материјал во естимација…"
                             onSelect={(m: any) => setEstMats([...estMats, { materialId: m.id, name: m.name, quantity: "1", price: Number(m.lastPurchasePrice ?? m.avgCost ?? 0) }])} />
                           <Select onValueChange={v => { const s = servicesData?.find((x: any) => x.id.toString() === v); if (s) setEstSvcs([...estSvcs, { serviceId: s.id, name: s.name, quantity: "1", rate: Number(s.costRate ?? s.saleRate ?? 0) }]); }}>
@@ -567,8 +584,8 @@ export default function Quotations() {
                           <span className="text-xs text-gray-500 pb-2">трошок: <b>{estCost.toLocaleString("mk-MK")}</b> ден</span>
                         </div>
                         {[...estMats.map((m, i) => ({ kind: "m" as const, i, name: m.name, qty: m.quantity, rate: m.price })), ...estSvcs.map((s, i) => ({ kind: "s" as const, i, name: s.name, qty: s.quantity, rate: s.rate }))].map((row, idx) => (
-                          <div key={idx} className="grid grid-cols-[1fr_5rem_6rem_2rem] gap-2 items-center bg-white border rounded px-2 py-1">
-                            <span className="text-xs truncate">{row.kind === "m" ? "🔩" : "⚙️"} {row.name}</span>
+                          <div key={idx} className="grid grid-cols-[1fr_6rem_2rem] sm:grid-cols-[1fr_5rem_6rem_2rem] gap-2 items-center bg-white border rounded px-2 py-1">
+                            <span className="col-span-3 flex min-w-0 items-center gap-1.5 text-xs sm:col-span-1">{row.kind === "m" ? <Package className="h-3.5 w-3.5 shrink-0 text-gray-400" /> : <Wrench className="h-3.5 w-3.5 shrink-0 text-gray-400" />}<span className="truncate">{row.name}</span></span>
                             <Input className="h-7 text-xs" type="number" step="0.001" value={row.qty} onChange={e => row.kind === "m" ? setEstMats(estMats.map((m, j) => j === row.i ? { ...m, quantity: e.target.value } : m)) : setEstSvcs(estSvcs.map((s, j) => j === row.i ? { ...s, quantity: e.target.value } : s))} />
                             <span className="text-xs text-right">{(Number(row.qty || 0) * row.rate).toLocaleString("mk-MK")} ден</span>
                             <Button size="sm" variant="ghost" className="h-6 w-6 p-0 text-red-500" onClick={() => row.kind === "m" ? setEstMats(estMats.filter((_, j) => j !== row.i)) : setEstSvcs(estSvcs.filter((_, j) => j !== row.i))}>×</Button>
@@ -591,7 +608,7 @@ export default function Quotations() {
           {tab === "services" && (
             <Dialog open={svcDialog} onOpenChange={setSvcDialog}>
               <DialogTrigger asChild><Button ><Plus className="h-4 w-4 mr-2" />Нова услуга</Button></DialogTrigger>
-              <DialogContent className="max-w-lg max-h-[90vh] overflow-y-auto">
+              <DialogContent className="sm:max-w-lg max-h-[90vh] overflow-y-auto">
                 <DialogHeader><DialogTitle>Нова услуга</DialogTitle></DialogHeader>
                 <form onSubmit={e => { e.preventDefault(); createSvc.mutate(svcForm as any); }} className="space-y-3">
                   <div className="grid grid-cols-2 gap-3">
@@ -623,7 +640,7 @@ export default function Quotations() {
           {tab === "products" && (
             <Dialog open={prodDialog} onOpenChange={setProdDialog}>
               <DialogTrigger asChild><Button ><Plus className="h-4 w-4 mr-2" />Нов производ</Button></DialogTrigger>
-              <DialogContent className="max-w-lg max-h-[90vh] overflow-y-auto">
+              <DialogContent className="sm:max-w-lg max-h-[90vh] overflow-y-auto">
                 <DialogHeader><DialogTitle>Нов производ</DialogTitle><p className="text-xs text-gray-500">Производ = готов артикал што го изработуваш и продаваш (панел, ограда, порта...). Услугите се внесуваат одделно.</p></DialogHeader>
                 <form onSubmit={e => { e.preventDefault(); createProd.mutate(prodForm as any); }} className="space-y-3">
                   <div className="grid grid-cols-2 gap-3">
@@ -638,7 +655,7 @@ export default function Quotations() {
                       <Select value={prodForm.unit} onValueChange={v => setProdForm({ ...prodForm, unit: v as any })}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent>{Object.entries(prodUnits).map(([k, v]) => <SelectItem key={k} value={k}>{v}</SelectItem>)}</SelectContent></Select>
                     </div>
                   </div>
-                  <div className="grid grid-cols-3 gap-3">
+                  <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
                     <div className="space-y-2"><Label>Продажна цена</Label><Input type="number" step="0.01" value={prodForm.defaultPrice} onChange={e => setProdForm({ ...prodForm, defaultPrice: e.target.value })} /></div>
                     <div className="space-y-2"><Label>Трошок материјал</Label><Input type="number" step="0.01" value={prodForm.materialCost} onChange={e => setProdForm({ ...prodForm, materialCost: e.target.value })} /></div>
                     <div className="space-y-2"><Label>Трошок работа</Label><Input type="number" step="0.01" value={prodForm.laborCost} onChange={e => setProdForm({ ...prodForm, laborCost: e.target.value })} /></div>
@@ -652,20 +669,19 @@ export default function Quotations() {
         </div>
       </div>
 
-      {/* Search */}
-      <div className="relative"><Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-gray-400" /><Input placeholder="Пребарувај..." value={search} onChange={e => setSearch(e.target.value)} className="pl-9" /></div>
-
       {/* Tabs */}
-      <div className="flex flex-wrap gap-1 border-b border-gray-200">
-        {[
+      <PageTabs
+        value={tab}
+        onChange={setTab}
+        tabs={[
           { key: "quotations", label: "Понуди", icon: FileText },
           { key: "services", label: "Услуги", icon: Wrench },
-          { key: "products", label: "Производи", icon: Package },
-        ].map(t => {
-          const Icon = t.icon;
-          return (<button key={t.key} onClick={() => setTab(t.key)} className={`flex items-center gap-1 px-4 py-2 text-sm font-medium border-b-2 transition-colors ${tab === t.key ? "border-primary text-primary" : "border-transparent text-gray-500 hover:text-gray-700"}`}><Icon className="h-4 w-4" />{t.label}</button>);
-        })}
-      </div>
+          { key: "products", label: "Производи", icon: Boxes },
+        ]}
+      />
+
+      {/* Search */}
+      <div className="relative"><Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-gray-400" /><Input placeholder="Пребарувај..." value={search} onChange={e => setSearch(e.target.value)} className="pl-9" /></div>
 
       {/* ===== QUOTATIONS ===== */}
       {tab === "quotations" && (
@@ -762,11 +778,11 @@ export default function Quotations() {
           {qDetail && (
             <>
               {/* Header */}
-              <div className="px-8 pt-7 pb-5 border-b bg-gradient-to-b from-gray-50 to-white">
-                <DialogHeader>
-                  <div className="flex items-start justify-between gap-4">
+              <div className="px-4 sm:px-8 pt-7 pb-5 border-b">
+                <DialogHeader className="text-left">
+                  <div className="flex flex-wrap items-start justify-between gap-4 lg:flex-nowrap">
                     <div>
-                      <DialogTitle className="text-2xl font-bold text-gray-900 tracking-tight">
+                      <DialogTitle className="text-2xl">
                         Понуда {qDetail.quoteNumber}
                       </DialogTitle>
                       <div className="flex items-center gap-2 mt-2 text-gray-600">
@@ -775,8 +791,8 @@ export default function Quotations() {
                         <Badge className={`${qStatus[qDetail.status]?.cls} ml-1`}>{qStatus[qDetail.status]?.label}</Badge>
                       </div>
                     </div>
-                    <div className="flex gap-2 shrink-0">
-                      <Button variant="outline" onClick={openEditQ}><Pencil className="h-4 w-4 mr-1.5" />Уреди</Button>
+                    <div className="flex flex-wrap gap-2 lg:shrink-0 lg:flex-nowrap">
+                      {qDetail.status !== "converted" && <Button variant="outline" onClick={openEditQ}><Pencil className="h-4 w-4 mr-1.5" />Уреди</Button>}
                       <Button variant="outline" onClick={() => quoToWO.mutate({ quotationId: qDetail.id })} disabled={quoToWO.isPending}>
                         <ArrowRight className="h-4 w-4 mr-1.5" />Налог
                       </Button>
@@ -789,7 +805,7 @@ export default function Quotations() {
                       <Button variant="outline" onClick={() => setMailOpen(true)}>
                         <Mail className="h-4 w-4 mr-1.5" />Прати
                       </Button>
-                      <Button className="bg-blue-600 hover:bg-blue-700 text-white" onClick={() => openProforma()}>
+                      <Button onClick={() => openProforma()}>
                         <Receipt className="h-4 w-4 mr-1.5" />Про-фактура
                       </Button>
                     </div>
@@ -797,10 +813,10 @@ export default function Quotations() {
                 </DialogHeader>
               </div>
 
-              <div className="px-8 py-6 space-y-6">
+              <div className="px-4 sm:px-8 py-6 space-y-6">
                 <DealFlow quotationId={qDetail.id} onProforma={() => openProforma()} />
-                {Number(qDetail.vatRate) > 0 && isForeign(qDetail.customerId, qDetail.currency ?? "MKD") && (
-                  <div className="flex items-center justify-between gap-4 rounded-lg border border-primary/40 bg-primary/10 px-4 py-3 text-sm">
+                {qDetail.status !== "converted" && Number(qDetail.vatRate) > 0 && isForeign(qDetail.customerId, qDetail.currency ?? "MKD") && (
+                  <div className="flex flex-wrap items-center justify-between gap-4 rounded-lg border border-primary/40 bg-primary/10 px-4 py-3 text-sm sm:flex-nowrap">
                     <span className="text-foreground/80">
                       Понудата е за странство ({qDetail.currency !== "MKD" ? qDetail.currency : "клиент од друга држава"}), а има ДДВ {Number(qDetail.vatRate)}%.
                     </span>
@@ -811,50 +827,50 @@ export default function Quotations() {
                   </div>
                 )}
                 {/* Totals — ВКУПНО dominant */}
-                <div className="rounded-xl bg-primary/10/70 border border-primary/20 p-6 flex items-center justify-between">
-                  <div className="flex gap-10">
+                <div className="rounded-xl bg-gray-50 border p-4 sm:p-6 flex flex-wrap items-center justify-between gap-4">
+                  <div className="flex flex-wrap gap-x-6 gap-y-3 sm:gap-x-10">
                     <div>
-                      <div className="text-xs font-medium uppercase tracking-wider text-gray-500 mb-1">Нето</div>
+                      <div className="text-xs font-medium text-gray-500 mb-1">Нето</div>
                       <div className="text-xl font-semibold text-gray-800">{Number(qDetail.subtotal).toLocaleString("mk-MK")} <span className="text-sm font-normal text-gray-500">{qDetail.currency}</span></div>
                     </div>
                     {Number(qDetail.vatRate) > 0 ? (
                       <div>
-                        <div className="text-xs font-medium uppercase tracking-wider text-gray-500 mb-1">ДДВ ({Number(qDetail.vatRate)}%)</div>
+                        <div className="text-xs font-medium text-gray-500 mb-1">ДДВ ({Number(qDetail.vatRate)}%)</div>
                         <div className="text-xl font-semibold text-gray-800">{Number(qDetail.vatAmount).toLocaleString("mk-MK")} <span className="text-sm font-normal text-gray-500">{qDetail.currency}</span></div>
                       </div>
                     ) : (
                       <div>
-                        <div className="text-xs font-medium uppercase tracking-wider text-gray-500 mb-1">ДДВ</div>
+                        <div className="text-xs font-medium text-gray-500 mb-1">ДДВ</div>
                         <div className="text-sm font-medium text-gray-600 mt-1.5">Ослободено — извоз</div>
                       </div>
                     )}
                   </div>
-                  <div className="text-right">
-                    <div className="text-xs font-medium uppercase tracking-wider text-primary/70 mb-1">Вкупно за плаќање</div>
-                    <div className="text-3xl font-bold text-primary tracking-tight">{Number(qDetail.totalAmount).toLocaleString("mk-MK")} <span className="text-lg font-semibold">{qDetail.currency}</span></div>
+                  <div className="sm:text-right">
+                    <div className="text-xs font-medium text-gray-500 mb-1">Вкупно за плаќање</div>
+                    <div className="text-3xl font-semibold tracking-tight">{Number(qDetail.totalAmount).toLocaleString("mk-MK")} <span className="text-lg font-semibold">{qDetail.currency}</span></div>
                   </div>
                 </div>
 
                 {/* Meta info with icons */}
-                <div className="grid grid-cols-3 gap-4">
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-3 sm:gap-4">
                   <div className="flex items-center gap-3 rounded-lg border border-gray-200 px-4 py-3">
                     <Truck className="h-5 w-5 text-gray-400 shrink-0" />
                     <div>
-                      <div className="text-xs text-gray-400 uppercase tracking-wide">Испорака</div>
+                      <div className="text-xs text-gray-500">Испорака</div>
                       <div className="text-sm font-medium text-gray-800">{qDetail.deliveryDays} дена</div>
                     </div>
                   </div>
                   <div className="flex items-center gap-3 rounded-lg border border-gray-200 px-4 py-3">
                     <CreditCard className="h-5 w-5 text-gray-400 shrink-0" />
                     <div>
-                      <div className="text-xs text-gray-400 uppercase tracking-wide">Плаќање</div>
+                      <div className="text-xs text-gray-500">Плаќање</div>
                       <div className="text-sm font-medium text-gray-800">{qDetail.paymentTerms}</div>
                     </div>
                   </div>
                   <div className="flex items-center gap-3 rounded-lg border border-gray-200 px-4 py-3">
                     <CalendarClock className="h-5 w-5 text-gray-400 shrink-0" />
                     <div>
-                      <div className="text-xs text-gray-400 uppercase tracking-wide">Важи до</div>
+                      <div className="text-xs text-gray-500">Важи до</div>
                       <div className="text-sm font-medium text-gray-800">{formatDate(qDetail.validUntil)}</div>
                     </div>
                   </div>
@@ -881,12 +897,12 @@ export default function Quotations() {
                               <TableCell><Badge variant="outline" className="font-normal">{i.itemType === "material" ? "Мат" : i.itemType === "service" ? "Усл" : "Прд"}</Badge></TableCell>
                               <TableCell className="font-medium text-gray-800">{i.description}
                                 {/Цртеж #(\d+)/.test(i.notes ?? "") && (
-                                  <button type="button" className="block text-[11px] font-normal text-primary hover:underline" onClick={async () => {
+                                  <button type="button" className="block text-xs font-normal text-primary hover:underline" onClick={async () => {
                                     const d = await utils.quotation.drawingGet.fetch({ id: Number(/Цртеж #(\d+)/.exec(i.notes)![1]) });
                                     if (!d) { toast.error("Цртежот не е пронајден"); return; }
                                     const url = URL.createObjectURL(new Blob([d.dxf], { type: "application/dxf" }));
                                     const a = document.createElement("a"); a.href = url; a.download = d.fileName; a.click(); setTimeout(() => URL.revokeObjectURL(url), 30_000);
-                                  }}>📐 {String(i.notes).split(" · ").slice(0, 4).join(" · ")} — преземи DXF</button>
+                                  }}><DraftingCompass className="mr-1 inline h-3.5 w-3.5" />{String(i.notes).split(" · ").slice(0, 4).join(" · ")} — преземи DXF</button>
                                 )}
                               </TableCell>
                               <TableCell className="whitespace-nowrap text-gray-600">{i.quantity} {i.unit}</TableCell>
@@ -902,14 +918,15 @@ export default function Quotations() {
               </div>
 
               {/* Footer: status + convert */}
-              <div className="px-8 py-4 border-t bg-gray-50 flex items-center gap-3">
+              <div className="px-4 sm:px-8 py-4 border-t bg-gray-50 flex flex-wrap items-center gap-3">
                 <span className="text-sm text-gray-500">Статус:</span>
-                <Select value={qDetail.status} onValueChange={v => { if (v === "rejected") setLostFor(qDetail.id); else updateQ.mutate({ id: qDetail.id, status: v as any }); }}>
+                {/* „Претворена“ се добива само со претворање во нарачка; претворената понуда е заклучена */}
+                <Select value={qDetail.status} disabled={qDetail.status === "converted"} onValueChange={v => { if (v === "rejected") setLostFor(qDetail.id); else updateQ.mutate({ id: qDetail.id, status: v as any }); }}>
                   <SelectTrigger className="w-44 bg-white"><SelectValue /></SelectTrigger>
-                  <SelectContent>{Object.entries(qStatus).map(([k, v]) => <SelectItem key={k} value={k}>{v.label}</SelectItem>)}</SelectContent>
+                  <SelectContent>{Object.entries(qStatus).filter(([k]) => k !== "converted" || qDetail.status === "converted").map(([k, v]) => <SelectItem key={k} value={k}>{v.label}</SelectItem>)}</SelectContent>
                 </Select>
                 {qDetail.status === "accepted" && (
-                  <Button className="bg-purple-500 hover:bg-purple-600 text-white ml-auto" onClick={() => { setSelQ(qDetail.id); setConvertDialog(true); }}>
+                  <Button className="ml-auto" onClick={() => { setSelQ(qDetail.id); setConvertDialog(true); }}>
                     <ArrowRight className="h-4 w-4 mr-1.5" />Конвертирај во нарачка
                   </Button>
                 )}
@@ -932,7 +949,7 @@ export default function Quotations() {
           <DialogHeader><DialogTitle>Про-фактура од понуда {qDetail?.quoteNumber}</DialogTitle></DialogHeader>
           {qDetail && (
             <div className="space-y-4">
-              <div className="grid grid-cols-3 gap-3">
+              <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
                 <div className="space-y-1"><Label>Јазик</Label>
                   <Select value={pf.language} onValueChange={v => setPf({ ...pf, language: v as DocLang, notes: pfDefaultNotes(v as DocLang, pf.exportExempt, qDetail.quoteNumber) })}>
                     <SelectTrigger><SelectValue /></SelectTrigger>
@@ -975,7 +992,7 @@ export default function Quotations() {
                 <div className="space-y-1"><Label>Рок за плаќање</Label><DateInput value={pf.dueDate} onChange={e => setPf({ ...pf, dueDate: e.target.value })} /></div>
               </div>
               <div className="space-y-1">
-                <Label>Описи на ставките {pf.language === "en" && <span className="text-xs font-normal text-primary">— преведи ги на англиски</span>}</Label>
+                <Label>Описи на ставките {pf.language === "en" && <span className="text-xs font-normal text-amber-700">— преведи ги на англиски</span>}</Label>
                 <div className="space-y-1.5">
                   {pf.descriptions.map((d, i) => (
                     <div key={i} className="flex items-center gap-2">
@@ -992,7 +1009,7 @@ export default function Quotations() {
               </div>
               <div className="space-y-1"><Label>Забелешка на документот</Label><Textarea rows={4} value={pf.notes} onChange={e => setPf({ ...pf, notes: e.target.value })} /></div>
               {(pf.language === "en" || pf.currency !== "MKD") && !companySettings?.iban && (
-                <p className="text-xs text-primary bg-primary/10 border border-primary/20 rounded p-2">
+                <p className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded p-2">
                   Нема внесено IBAN/SWIFT. Внеси ги во Подесувања → Фирма → Девизна сметка за да се печатат на про-фактурата.
                 </p>
               )}
@@ -1002,7 +1019,7 @@ export default function Quotations() {
                   <span className="font-bold text-blue-700">Вкупно: {pfPreview.total.toFixed(2)} {pf.currency}</span>
                 </div>
               )}
-              <Button className="w-full bg-blue-600 hover:bg-blue-700" disabled={createPf.isPending || pfFactor() === null || !pf.issueDate || scheduleTotal(pf.schedule) !== 100}
+              <Button className="w-full" disabled={createPf.isPending || pfFactor() === null || !pf.issueDate || scheduleTotal(pf.schedule) !== 100}
                 onClick={() => {
                   const f = pfFactor();
                   if (f === null) return;
@@ -1028,15 +1045,16 @@ export default function Quotations() {
 
       {/* Convert Dialog */}
       <Dialog open={convertDialog} onOpenChange={setConvertDialog}>
-        <DialogContent className="max-w-md">
+        <DialogContent className="sm:max-w-md">
           <DialogHeader><DialogTitle>Конвертирај понуда во нарачка</DialogTitle></DialogHeader>
           <div className="space-y-4">
             <p className="text-sm text-gray-600">Понудата ќе се конвертира во потврдена нарачка. Потоа може да се креира работен налог.</p>
             <div className="space-y-2">
-              <Label>Број на нарачка *</Label>
-              <Input value={convOrderNum} onChange={e => setConvOrderNum(e.target.value)} placeholder="на пр. ORD-2026-001" required />
+              <Label>Број на нарачка</Label>
+              <Input value={convOrderNum} onChange={e => setConvOrderNum(e.target.value)} placeholder={nextOrderNum ? `следниот по ред: ${nextOrderNum}` : "следниот по ред"} />
+              <p className="text-xs text-gray-500">Оставете празно за следниот број по ред.</p>
             </div>
-            <Button className="w-full bg-purple-500 hover:bg-purple-600" disabled={convertQ.isPending || !convOrderNum} onClick={() => convertQ.mutate({ quotationId: selQ!, orderNumber: convOrderNum })}>
+            <Button className="w-full" disabled={convertQ.isPending} onClick={() => convertQ.mutate({ quotationId: selQ!, orderNumber: convOrderNum.trim() || undefined })}>
               {convertQ.isPending ? "Конвертирање..." : "Конвертирај во нарачка"}
             </Button>
           </div>
@@ -1116,7 +1134,7 @@ export default function Quotations() {
                     ))}
                   </TableBody>
                 </Table>
-                <Button className="w-full bg-emerald-600 hover:bg-emerald-700" onClick={() => {
+                <Button className="w-full" onClick={() => {
                   const p = productsData?.find((x: any) => x.id === estProduct);
                   if (p && estimateData) {
                     // Add product header item
