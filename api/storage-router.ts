@@ -10,7 +10,7 @@ import {
   inventoryTransactions, warehouses,
 } from "@db/schema";
 import { isLowStock } from "@contracts/stock";
-import { adjustStock, warehouseQty, syncMaterialTotal, applyReceiptToPo } from "./stock-helper";
+import { adjustStock, warehouseQty, syncMaterialTotal, applyReceiptToPo, mainMaterialWarehouseId, seedCardStock, shortageMessage } from "./stock-helper";
 import { logAudit } from "./audit-helper";
 
 export const storageRouter = createRouter({
@@ -44,6 +44,15 @@ export const storageRouter = createRouter({
         GROUP BY wm.material_id`);
       const resMap = new Map<number, { qty: number; wos: number }>(
         (resRows?.rows ?? resRows ?? []).map((r: any) => [Number(r.mid), { qty: Number(r.qty) || 0, wos: Number(r.wos) || 0 }]));
+      // Каде е залихата — само за материјали што ги има и надвор од главниот магацин (пренесени на градилиште, во друг магацин…)
+      const mainWh = await mainMaterialWarehouseId();
+      const places = new Map<number, { warehouseId: number; name: string; main: boolean; quantity: number }[]>();
+      for (const r of (await getPool().query(`SELECT ms.material_id, ms.warehouse_id, w.name, ms.quantity FROM material_stock ms JOIN warehouses w ON w.id = ms.warehouse_id
+          WHERE ms.quantity > 0.0005 AND EXISTS (SELECT 1 FROM material_stock o WHERE o.material_id = ms.material_id AND o.quantity > 0.0005 AND o.warehouse_id IS DISTINCT FROM $1)
+          ORDER BY (w.id IS NOT DISTINCT FROM $1) DESC, w.name`, [mainWh])).rows) {
+        const id = Number(r.material_id);
+        places.set(id, [...(places.get(id) ?? []), { warehouseId: Number(r.warehouse_id), name: r.name, main: Number(r.warehouse_id) === mainWh, quantity: Number(r.quantity) }]);
+      }
       const withStock = all.map((m: any) => {
         const stock = sumMap.has(m.id) ? sumMap.get(m.id) : m.currentStock;
         const res = resMap.get(m.id);
@@ -51,6 +60,7 @@ export const storageRouter = createRouter({
         return {
           ...m,
           currentStock: stock,
+          stockPlaces: places.get(m.id) ?? [],
           reservedQty: reserved.toFixed(3),
           reservedWorkOrders: res?.wos ?? 0,
           availableQty: ((parseFloat(String(stock ?? "0")) || 0) - reserved).toFixed(3),
@@ -112,13 +122,12 @@ export const storageRouter = createRouter({
       const opening = parseFloat(input.currentStock) || 0;
       const result = await db.insert(materials).values({ ...input, currentStock: "0" });
       const insertId = Number(result[0].insertId);
-      // Почетната залиха оди во магацин за суровини, за да може да се издава и пренесува
+      // Почетната залиха оди во главниот магацин за материјали, за да може да се издава и пренесува
       if (opening > 0) {
-        const whs = await db.select().from(warehouses);
-        const wh = whs.find((w: any) => w.type === "raw_materials") ?? whs[0];
-        if (wh) {
-          await adjustStock(insertId, wh.id, opening, { unitCost: parseFloat((input as any).avgCost ?? "0") || 0 });
-          await db.insert(inventoryTransactions).values({ materialId: insertId, warehouseId: wh.id, type: "adjustment",
+        const whId = await mainMaterialWarehouseId();
+        if (whId) {
+          await adjustStock(insertId, whId, opening, { unitCost: parseFloat((input as any).avgCost ?? "0") || 0 });
+          await db.insert(inventoryTransactions).values({ materialId: insertId, warehouseId: whId, type: "adjustment",
             quantity: opening.toFixed(3), reference: "Почетна залиха", notes: "Почетна залиха при внес на материјал" } as any);
         }
         else await db.update(materials).set({ currentStock: opening.toFixed(3) }).where(eq(materials.id, insertId));
@@ -240,6 +249,7 @@ export const storageRouter = createRouter({
           (SELECT COUNT(*) FROM inventory_transactions WHERE material_id = $1)
         + (SELECT COUNT(*) FROM material_stock WHERE material_id = $1 AND quantity <> 0)
         + (SELECT COUNT(*) FROM receipt_items WHERE material_id = $1)
+        + (SELECT COUNT(*) FROM stock_transfer_items WHERE material_id = $1)
         + (SELECT COUNT(*) FROM work_order_materials WHERE material_id = $1) AS n`, [input.id])).rows[0];
       if (Number(used?.n) > 0) {
         await db.update(materials).set({ isActive: "inactive" } as any).where(eq(materials.id, input.id));
@@ -307,6 +317,9 @@ export const storageRouter = createRouter({
           ? (parseFloat(item.totalPrice) / totalItemsValue) * totalExtra
           : 0;
         const totalUnitCost = qty > 0 ? (qty * unitPrice + landedAlloc) / qty : unitPrice;
+
+        // залиха водена само на картичката прво се заведува во магацин (инаку вкупната залиха би станала само примената)
+        await seedCardStock(item.materialId);
 
         // Get current stock
         const currentStock = await db.select()
@@ -420,12 +433,11 @@ export const storageRouter = createRouter({
       const qty = parseFloat(quantity);
 
       // Check stock
+      await seedCardStock(materialId);
       const stock = await db.select().from(materialStock)
         .where(and(eq(materialStock.materialId, materialId), eq(materialStock.warehouseId, warehouseId)));
 
-      if (!stock[0] || parseFloat(stock[0].quantity) < qty) {
-        throw new Error("Нема доволно залиха во магацинот");
-      }
+      if (!stock[0] || parseFloat(stock[0].quantity) < qty) throw new Error(await shortageMessage(materialId, warehouseId, qty));
 
       const unitCost = stock[0].avgCost;
       // Магацин + партии (FIFO) + вкупна залиха на материјалот
@@ -497,7 +509,8 @@ export const storageRouter = createRouter({
   transactionCreate: publicQuery
     .input(z.object({
       materialId: z.number(),
-      warehouseId: z.number().default(1),
+      // без избор — главниот магацин за материјали
+      warehouseId: z.number().optional(),
       type: z.enum(["receipt", "issue", "adjustment", "return", "scrap"]),
       quantity: z.string(),
       unitPrice: z.string().optional(),
@@ -507,14 +520,18 @@ export const storageRouter = createRouter({
     }))
     .mutation(async ({ input }) => {
       const db = getDb();
-      const { warehouseId, ...txData } = input;
+      const { warehouseId: chosen, ...txData } = input;
+      const warehouseId = chosen ?? (await mainMaterialWarehouseId());
+      if (!warehouseId) throw new Error("Нема магацин — додадете го во Склад → Пренос → Магацини");
 
       const qty = parseFloat(input.quantity);
       if (!(qty >= 0)) throw new Error("Количината мора да е позитивна");
+      await seedCardStock(input.materialId);
       // Корекција = нова состојба во магацинот; другите типови се влез/излез
       const cur = await warehouseQty(input.materialId, warehouseId);
       const delta = input.type === "adjustment" ? qty - cur
         : (input.type === "receipt" || input.type === "return") ? qty : -qty;
+      if (cur + delta < -0.0005) throw new Error(await shortageMessage(input.materialId, warehouseId, qty));
       await adjustStock(input.materialId, warehouseId, delta, { unitCost: input.unitPrice ? parseFloat(input.unitPrice) : undefined });
       // вредност по набавна (просечна) цена, со знак -- за книжење на кусок/вишок
       const matRow: any = (await db.select().from(materials).where(eq(materials.id, input.materialId)))[0];

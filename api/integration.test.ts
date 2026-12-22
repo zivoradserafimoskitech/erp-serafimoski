@@ -1357,4 +1357,169 @@ describe.skipIf(!url)("целосен тек (интеграциски)", () => 
     // 3.075 ден. / 61,5 = 50 EUR — не се собираат денари со евра
     expect(flow2.stages.find((s: any) => s.key === "payment").detail).toBe("50 EUR од 100 EUR");
   });
+
+  describe("пренос меѓу магацини", () => {
+    const T: Record<string, number> = {};
+    let pool: any;
+    const val = async (sql: string, p: any[]) => Number((await pool.query(sql, p)).rows[0]?.v ?? 0);
+    const qty = (m: number, w: number) => val(`SELECT quantity AS v FROM material_stock WHERE material_id = $1 AND warehouse_id = $2`, [m, w]);
+    const avg = (m: number, w: number) => val(`SELECT avg_cost AS v FROM material_stock WHERE material_id = $1 AND warehouse_id = $2`, [m, w]);
+    const total = (m: number) => val(`SELECT current_stock AS v FROM materials WHERE id = $1`, [m]);
+    const value = (m: number) => val(`SELECT SUM(quantity * avg_cost) AS v FROM material_stock WHERE material_id = $1`, [m]);
+    const lots = async (m: number, w: number) => (await pool.query(`SELECT heat_number AS h, remaining_qty AS q FROM material_lots
+      WHERE material_id = $1 AND warehouse_id = $2 AND remaining_qty > 0 ORDER BY heat_number`, [m, w])).rows.map((r: any) => [r.h, Number(r.q)]);
+    const receive = async (number: string, wh: number, quantity: string, unitPrice: string, heatNumber: string) => {
+      const r = await caller.accounting.receiptCreate({ receiptNumber: number, warehouseId: wh, receiptDate: today,
+        items: [{ materialId: T.sheet, quantity, unit: "kg", unitPrice, totalPrice: String(Number(quantity) * Number(unitPrice)), heatNumber }] });
+      await caller.storage.processReceipt({ receiptId: r.id, warehouseId: wh, items: [] });
+    };
+    const draft = (items: any[], over: any = {}) => caller.warehouse.transferCreate({ fromWarehouseId: T.main, toWarehouseId: T.site, transferDate: today, items, ...over });
+    const status = async (id: number) => (await caller.warehouse.transferById({ id })).status;
+
+    it("магацини: нова шифра еднаш; главните не се деактивираат", async () => {
+      pool = (await import("./queries/connection")).getPool();
+      T.main = (await caller.warehouse.warehouseList()).find((w: any) => w.code === "GL-MAT").id;
+      T.site = (await caller.warehouse.warehouseCreate({ code: "ГР-1", name: "Градилиште 1", type: "construction_site" })).id;
+      await expect(caller.warehouse.warehouseCreate({ code: "гр-1", name: "Друго", type: "other" })).rejects.toThrow(/веќе постои/);
+      await expect(caller.warehouse.warehouseUpdate({ id: T.main, isActive: "inactive" })).rejects.toThrow(/не се деактивира/);
+      await expect(caller.warehouse.warehouseUpdate({ id: T.main, code: "X" })).rejects.toThrow(/не се менува/);
+      await caller.warehouse.warehouseUpdate({ id: T.site, address: "Велес" });
+      const o = await caller.warehouse.warehouseOverview();
+      expect(o.find((w: any) => w.id === T.main)).toMatchObject({ system: true, main: true, active: true });
+      expect(o.find((w: any) => w.id === T.site)).toMatchObject({ system: false, active: true, address: "Велес", materials: 0 });
+    });
+
+    it("нацрт: број по ред, проверки, измена — без да се мести залихата", async () => {
+      T.sheet = (await caller.storage.materialCreate({ name: "Лим за пренос", code: "TR-1", type: "steel_sheet", unit: "kg" })).id;
+      T.pipe = (await caller.storage.materialCreate({ name: "Цевка за пренос", code: "TR-2", type: "pipe", unit: "m" })).id;
+      await receive("ПР-701/2026", T.main, "60", "50", "Ш-1");
+      await receive("ПР-702/2026", T.main, "40", "75", "Ш-2"); // просек (60×50 + 40×75) / 100 = 60
+      await receive("ПР-703/2026", T.site, "10", "100", "Ш-3");
+      const one = [{ materialId: T.sheet, quantity: "30" }];
+      await expect(draft(one, { toWarehouseId: T.main })).rejects.toThrow(/различни/);
+      await expect(draft(one, { toWarehouseId: 999999 })).rejects.toThrow(/не постои/);
+      await expect(draft(one, { transferDate: "" })).rejects.toThrow(/датум/);
+      await expect(draft([])).rejects.toThrow(/нема ставки/);
+      await expect(draft([{ materialId: T.sheet, quantity: "0" }])).rejects.toThrow(/поголема од 0/);
+      await expect(draft([{ materialId: 999999, quantity: "1" }])).rejects.toThrow(/не постои/);
+      const suggested = await caller.settings.nextDocNumber({ kind: "transfer" });
+      const t = await draft(one);
+      T.t1 = t.id;
+      expect(t.transferNumber).toBe(suggested);
+      expect(t.transferNumber).toMatch(/^ТР-\d{3}\/\d{4}$/);
+      expect((await caller.search.globalSearch({ q: t.transferNumber })).find((h: any) => h.type === "Пренос")).toMatchObject({ title: t.transferNumber, href: `/sklad?transfer=${t.id}` });
+      await expect(draft(one, { transferNumber: t.transferNumber })).rejects.toThrow(/веќе постои/);
+      expect(await caller.settings.nextDocNumber({ kind: "transfer" })).not.toBe(suggested);
+      await caller.warehouse.transferUpdate({ id: t.id, fromWarehouseId: T.main, toWarehouseId: T.site, transferDate: today, notes: "со комбе", items: [{ materialId: T.sheet, quantity: "70" }] });
+      const full = await caller.warehouse.transferById({ id: t.id });
+      expect(full).toMatchObject({ transferNumber: t.transferNumber, status: "draft", transferDate: today, notes: "со комбе", toName: "Градилиште 1", itemCount: 1 });
+      expect(full.items[0]).toMatchObject({ materialName: "Лим за пренос", quantity: 70, unit: "kg", unitCost: null });
+      expect([await qty(T.sheet, T.main), await qty(T.sheet, T.site)]).toEqual([100, 10]);
+    });
+
+    it("потврда: залихата, атестите и цената одат со робата; двоен клик поминува еднаш", async () => {
+      const before = await value(T.sheet);
+      const both = await Promise.allSettled([caller.warehouse.transferConfirm({ id: T.t1 }), caller.warehouse.transferConfirm({ id: T.t1 })]);
+      expect(both.filter((r) => r.status === "fulfilled")).toHaveLength(1);
+      expect([await qty(T.sheet, T.main), await qty(T.sheet, T.site), await total(T.sheet)]).toEqual([30, 80, 110]);
+      expect([await avg(T.sheet, T.main), await avg(T.sheet, T.site)]).toEqual([60, 65]); // (10×100 + 70×60) / 80
+      expect(await value(T.sheet)).toBe(before); // преносот не ја менува вредноста на залихата
+      expect(await lots(T.sheet, T.main)).toEqual([["Ш-2", 30]]);
+      expect(await lots(T.sheet, T.site)).toEqual([["Ш-1", 60], ["Ш-2", 10], ["Ш-3", 10]]);
+      expect((await caller.warehouse.transferById({ id: T.t1 })).items[0].unitCost).toBe(60);
+      await expect(caller.warehouse.transferUpdate({ id: T.t1, fromWarehouseId: T.main, toWarehouseId: T.site, transferDate: today, items: [{ materialId: T.sheet, quantity: "1" }] })).rejects.toThrow(/потврден/);
+      // во списокот на материјали се гледа каде е залихата
+      const m = (await caller.storage.materialList()).find((x: any) => x.id === T.sheet);
+      expect(m.stockPlaces.map((p: any) => [p.name, p.quantity])).toEqual([["Главен Магацин - Материјали", 30], ["Градилиште 1", 80]]);
+      // издавањето од главниот кажува каде е остатокот
+      await expect(caller.storage.issueMaterial({ materialId: T.sheet, warehouseId: T.main, quantity: "50", sourceDocType: "work_order", sourceDocId: ids.wo }))
+        .rejects.toThrow(/има 30, потребно 50.*„Градилиште 1“: 80.*пренос/);
+    });
+
+    it("недостиг: ги кажува сите материјали и ништо не се мести; два преноси на истата роба — само едниот", async () => {
+      const t = await draft([{ materialId: T.sheet, quantity: "20" }, { materialId: T.sheet, quantity: "20" }, { materialId: T.pipe, quantity: "5" }]);
+      await expect(caller.warehouse.transferConfirm({ id: t.id })).rejects.toThrow(/„Лим за пренос“ \(има 30, потребно 40\).*„Цевка за пренос“ \(има 0, потребно 5\)/);
+      expect([await qty(T.sheet, T.main), await status(t.id)]).toEqual([30, "draft"]);
+      expect(await caller.warehouse.transferCancel({ id: t.id, reason: "погрешен внес" })).toMatchObject({ reversed: false });
+      expect(await caller.warehouse.transferById({ id: t.id })).toMatchObject({ status: "cancelled", reversed: false, notes: "Откажан: погрешен внес" });
+      await expect(caller.warehouse.transferConfirm({ id: t.id })).rejects.toThrow(/откажан/);
+
+      const a = await draft([{ materialId: T.sheet, quantity: "20" }]), b = await draft([{ materialId: T.sheet, quantity: "20" }]);
+      const r = await Promise.allSettled([caller.warehouse.transferConfirm({ id: a.id }), caller.warehouse.transferConfirm({ id: b.id })]);
+      expect(r.filter((x) => x.status === "fulfilled")).toHaveLength(1);
+      expect([await qty(T.sheet, T.main), await qty(T.sheet, T.site)]).toEqual([10, 100]);
+      for (const x of [a, b]) await caller.warehouse.transferCancel({ id: x.id }); // едниот е нацрт, другиот се сторнира
+      expect([await qty(T.sheet, T.main), await qty(T.sheet, T.site)]).toEqual([30, 80]);
+
+      // двоен клик кога има залиха и за двапати: пак се мести само еднаш (и при сторно)
+      const c = await draft([{ materialId: T.sheet, quantity: "5" }]);
+      const twice = (f: () => Promise<any>) => Promise.allSettled([f(), f()]).then((x) => x.filter((y) => y.status === "fulfilled").length);
+      expect(await twice(() => caller.warehouse.transferConfirm({ id: c.id }))).toBe(1);
+      expect([await qty(T.sheet, T.main), await qty(T.sheet, T.site)]).toEqual([25, 85]);
+      expect(await twice(() => caller.warehouse.transferCancel({ id: c.id }))).toBe(1);
+      expect([await qty(T.sheet, T.main), await qty(T.sheet, T.site)]).toEqual([30, 80]);
+    });
+
+    it("сторно: робата, атестите и цената се враќаат; ако е потрошена — не се сторнира", async () => {
+      await caller.storage.transactionCreate({ materialId: T.sheet, warehouseId: T.site, type: "issue", quantity: "20" });
+      await expect(caller.warehouse.transferCancel({ id: T.t1 })).rejects.toThrow(/не може да се сторнира.*„Градилиште 1“.*има 60, потребно 70/);
+      expect([await qty(T.sheet, T.site), await status(T.t1)]).toEqual([60, "confirmed"]);
+      await caller.storage.transactionCreate({ materialId: T.sheet, warehouseId: T.site, type: "return", quantity: "20" });
+      expect(await caller.warehouse.transferCancel({ id: T.t1 })).toMatchObject({ reversed: true });
+      expect([await qty(T.sheet, T.main), await qty(T.sheet, T.site), await total(T.sheet)]).toEqual([100, 10, 110]);
+      expect([await avg(T.sheet, T.main), await avg(T.sheet, T.site)]).toEqual([60, 100]); // просеците како пред преносот
+      await expect(caller.warehouse.transferCancel({ id: T.t1 })).rejects.toThrow(/веќе откажан/);
+      expect((await caller.warehouse.transferList({ status: "cancelled" })).find((x: any) => x.id === T.t1)).toMatchObject({ reversed: true, notes: "со комбе" });
+      const moves = (await pool.query(`SELECT source_doc_type AS d, type AS t, quantity AS q FROM inventory_transactions WHERE source_doc_id = $1 AND source_doc_type LIKE 'transfer%' ORDER BY id`, [T.t1])).rows;
+      expect(moves.map((m: any) => [m.d, m.t, Number(m.q)])).toEqual([["transfer", "transfer_out", 70], ["transfer", "transfer_in", 70], ["transfer_reversal", "transfer_out", 70], ["transfer_reversal", "transfer_in", 70]]);
+    });
+
+    it("рачно движење по магацин; магацин со роба не се деактивира, празен да", async () => {
+      // корекцијата важи за избраниот магацин; без избор — главниот
+      await caller.storage.transactionCreate({ materialId: T.sheet, warehouseId: T.site, type: "adjustment", quantity: "8" });
+      await caller.storage.transactionCreate({ materialId: T.sheet, type: "adjustment", quantity: "90" });
+      expect([await qty(T.sheet, T.main), await qty(T.sheet, T.site), await total(T.sheet)]).toEqual([90, 8, 98]);
+      await expect(caller.warehouse.warehouseUpdate({ id: T.site, isActive: "inactive" })).rejects.toThrow(/има залиха/);
+      const back = await draft([{ materialId: T.sheet, quantity: "8" }], { fromWarehouseId: T.site, toWarehouseId: T.main });
+      await caller.warehouse.transferConfirm({ id: back.id });
+      const open = await draft([{ materialId: T.sheet, quantity: "1" }]);
+      await expect(caller.warehouse.warehouseUpdate({ id: T.site, isActive: "inactive" })).rejects.toThrow(/пренос во нацрт/);
+      await caller.warehouse.transferCancel({ id: open.id });
+      await caller.warehouse.warehouseUpdate({ id: T.site, isActive: "inactive" });
+      await expect(draft([{ materialId: T.sheet, quantity: "1" }])).rejects.toThrow(/неактивен/);
+      await expect(caller.warehouse.transferCancel({ id: back.id })).rejects.toThrow(/неактивен/); // сторното би вратило роба во затворен магацин
+      await caller.warehouse.warehouseUpdate({ id: T.site, isActive: "active" });
+    });
+
+    it("залиха само на картичката е во главниот магацин: се пренесува, се прима и не се губи; резервираното се гледа", async () => {
+      await pool.query(`UPDATE materials SET current_stock = 12, avg_cost = 8 WHERE id = $1`, [T.pipe]);
+      const wo = await caller.production.workOrderCreate({ woNumber: "РН-901/2026", description: "Резервација за пренос" });
+      await caller.production.woMaterialCreate({ workOrderId: wo.id, materialId: T.pipe, quantity: "9" });
+      const stockOf = async (wh: number) => (await caller.warehouse.transferSourceStock({ warehouseId: wh })).find((x: any) => x.materialId === T.pipe);
+      expect(await stockOf(T.main)).toMatchObject({ name: "Цевка за пренос", quantity: 12, reserved: 9 });
+      expect(await stockOf(T.site)).toBeUndefined();
+      const t = await draft([{ materialId: T.pipe, quantity: "5" }]);
+      await caller.warehouse.transferConfirm({ id: t.id });
+      expect([await qty(T.pipe, T.main), await qty(T.pipe, T.site), await total(T.pipe), await avg(T.pipe, T.site)]).toEqual([7, 5, 12, 8]);
+      // приемница на материјал воден само на картичката: старата залиха останува
+      const card = (await caller.storage.materialCreate({ name: "Само картичка", code: "TR-3", type: "other", unit: "pcs" })).id;
+      await pool.query(`UPDATE materials SET current_stock = 100, avg_cost = 10 WHERE id = $1`, [card]);
+      const r = await caller.accounting.receiptCreate({ receiptNumber: "ПР-704/2026", warehouseId: T.main, receiptDate: today, items: [{ materialId: card, quantity: "10", unit: "pcs", unitPrice: "10", totalPrice: "100" }] });
+      await caller.storage.processReceipt({ receiptId: r.id, warehouseId: T.main, items: [] });
+      expect([await total(card), await qty(card, T.main)]).toEqual([110, 110]);
+    });
+
+    it("оператор прави пренос; само за читање — не", async () => {
+      const { appRouter } = await import("./router");
+      const as = (role: string): any => appRouter.createCaller({ req: new Request("http://test"), resHeaders: new Headers(), actor: { id: null, name: role, role } } as any);
+      const input = { fromWarehouseId: T.main, toWarehouseId: T.site, transferDate: today, items: [{ materialId: T.sheet, quantity: "1" }] };
+      const gate = process.env.DISABLE_USER_GATE;
+      delete process.env.DISABLE_USER_GATE;
+      try {
+        await expect(as("viewer").warehouse.transferCreate(input)).rejects.toThrow(/Немаш дозвола/);
+        expect((await as("operator").warehouse.transferCreate(input)).transferNumber).toMatch(/^ТР-/);
+        expect(Array.isArray(await as("viewer").warehouse.transferList())).toBe(true);
+      } finally { process.env.DISABLE_USER_GATE = gate; }
+    });
+  });
 });

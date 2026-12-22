@@ -13,7 +13,7 @@ export const searchRouter = createRouter({
     .query(async ({ input }) => {
       const term = `%${input.q.trim()}%`;
       const n = 6;
-      const [cust, sup, quo, inv, inc, ord, wo, mat, dn, rc] = await Promise.all([
+      const [cust, sup, quo, inv, inc, ord, wo, mat, dn, rc, tr] = await Promise.all([
         q(`SELECT id, name, company, city FROM customers WHERE name ILIKE $1 OR company ILIKE $1 OR edb ILIKE $1 OR email ILIKE $1 ORDER BY name LIMIT ${n}`, [term]),
         q(`SELECT id, name, city FROM suppliers WHERE name ILIKE $1 OR edb ILIKE $1 ORDER BY name LIMIT ${n}`, [term]),
         q(`SELECT qt.id, qt.quote_number, qt.status, qt.total_amount, qt.currency, c.name AS cn FROM quotations qt LEFT JOIN customers c ON c.id = qt.customer_id
@@ -30,6 +30,9 @@ export const searchRouter = createRouter({
            WHERE d.dn_number ILIKE $1 OR c.name ILIKE $1 ORDER BY d.created_at DESC LIMIT ${n}`, [term]),
         q(`SELECT r.id, r.receipt_number, s.name AS sn FROM receipts r LEFT JOIN suppliers s ON s.id = r.supplier_id
            WHERE r.receipt_number ILIKE $1 OR r.supplier_doc_number ILIKE $1 OR s.name ILIKE $1 ORDER BY r.created_at DESC LIMIT ${n}`, [term]),
+        q(`SELECT t.id, t.transfer_number, fw.name AS fn, tw.name AS tn FROM stock_transfers t
+           LEFT JOIN warehouses fw ON fw.id = t.from_warehouse_id LEFT JOIN warehouses tw ON tw.id = t.to_warehouse_id
+           WHERE t.transfer_number ILIKE $1 ORDER BY t.id DESC LIMIT ${n}`, [term]),
       ]);
       const money = (v: any, c: any) => `${Number(v ?? 0).toLocaleString("mk-MK", { maximumFractionDigits: 2 })} ${c && c !== "MKD" ? c : "ден"}`;
       const enc = encodeURIComponent;
@@ -44,6 +47,7 @@ export const searchRouter = createRouter({
         ...inc.map(r => ({ type: "Влезна фактура", id: r.id, title: r.supplier_invoice_number, subtitle: `${r.sn ?? ""} · ${money(r.total_amount, r.currency)}`, href: `/vlezni-fakturi?openIn=${r.id}` })),
         ...dn.map(r => ({ type: "Испратница", id: r.id, title: r.dn_number, subtitle: r.cn ?? "", href: `/ispratnici?q=${enc(r.dn_number)}` })),
         ...rc.map(r => ({ type: "Приемница", id: r.id, title: r.receipt_number, subtitle: r.sn ?? "", href: `/priemnici?q=${enc(r.receipt_number)}` })),
+        ...tr.map(r => ({ type: "Пренос", id: r.id, title: r.transfer_number, subtitle: `${r.fn ?? "-"} → ${r.tn ?? "-"}`, href: `/sklad?transfer=${r.id}` })),
       ];
       return hits;
     }),

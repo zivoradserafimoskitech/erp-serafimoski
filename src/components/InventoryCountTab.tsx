@@ -175,7 +175,7 @@ export default function InventoryCountTab() {
                 <Label>Магацин *</Label>
                 <Select value={form.warehouseId} onValueChange={(v) => setForm({ ...form, warehouseId: v })}>
                   <SelectTrigger><SelectValue placeholder="Избери магацин" /></SelectTrigger>
-                  <SelectContent>{warehouses?.map((w: any) => <SelectItem key={w.id} value={String(w.id)}>{w.name}</SelectItem>)}</SelectContent>
+                  <SelectContent>{warehouses?.filter((w: any) => w.isActive !== "inactive").map((w: any) => <SelectItem key={w.id} value={String(w.id)}>{w.name}</SelectItem>)}</SelectContent>
                 </Select>
               </div>
               <div className="space-y-2">

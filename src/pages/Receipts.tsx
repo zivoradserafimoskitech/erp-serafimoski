@@ -598,7 +598,7 @@ export default function Receipts() {
                     <div className="space-y-1"><Label>Магацин *</Label>
                       <Select value={form.warehouseId} onValueChange={v => setForm({ ...form, warehouseId: v })}>
                         <SelectTrigger><SelectValue placeholder="Избери магацин" /></SelectTrigger>
-                        <SelectContent>{warehousesData?.map((w: any) => <SelectItem key={w.id} value={w.id.toString()}>{w.name}</SelectItem>)}</SelectContent>
+                        <SelectContent>{warehousesData?.filter((w: any) => w.isActive !== "inactive" || String(w.id) === form.warehouseId).map((w: any) => <SelectItem key={w.id} value={w.id.toString()}>{w.name}</SelectItem>)}</SelectContent>
                       </Select>
                     </div>
                     <div className="space-y-1"><Label>Добавувач</Label>

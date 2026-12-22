@@ -18,10 +18,11 @@ import {
   Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
 } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
-import { Search, Plus, AlertTriangle, ArrowDownLeft, Package, Scissors, Pencil, Weight, ShieldCheck, ClipboardCheck } from "lucide-react";
+import { Search, Plus, AlertTriangle, ArrowDownLeft, ArrowLeftRight, Package, Scissors, Pencil, Weight, ShieldCheck, ClipboardCheck } from "lucide-react";
 import RemnantsTab from "@/components/RemnantsTab";
 import CertificatesTab from "@/components/CertificatesTab";
 import InventoryCountTab from "@/components/InventoryCountTab";
+import StockTransferTab from "@/components/StockTransferTab";
 import { WeightCalculator, lineWeightKg, unitMeta } from "@/components/WeightCalculator";
 import { DENSITIES } from "@contracts/weight-geometry";
 import { WeightAutofill } from "@/components/WeightAutofill";
@@ -36,12 +37,16 @@ const units: Record<string, string> = { kg: "кг", m: "м", m2: "м²", pcs: "�
 
 export default function Storage() {
   const utils = trpc.useUtils();
-  const [mainTab, setMainTab] = useState<"materials" | "finished" | "remnants" | "certs" | "popis">("materials");
+  const [mainTab, setMainTab] = useState<"materials" | "finished" | "remnants" | "certs" | "transfer" | "popis">("materials");
   const [search, setSearch] = useState("");
   const [params, setParams] = useSearchParams();
+  const [openTransfer, setOpenTransfer] = useState<{ id: number; key: number } | null>(null);
   useEffect(() => {
     const qq = params.get("q");
     if (qq) { setSearch(qq); params.delete("q"); setParams(params, { replace: true }); }
+    // од општото пребарување: отвори го преносот
+    const tr = Number(params.get("transfer"));
+    if (tr) { setMainTab("transfer"); setOpenTransfer((o) => ({ id: tr, key: (o?.key ?? 0) + 1 })); params.delete("transfer"); setParams(params, { replace: true }); }
   }, [params]); // eslint-disable-line react-hooks/exhaustive-deps
   const [typeFilter, setTypeFilter] = useState("all");
   const [showLowStock, setShowLowStock] = useState(false);
@@ -57,10 +62,18 @@ export default function Storage() {
   const [editOpen, setEditOpen] = useState(false);
   const [editForm, setEditForm] = useState<any>(null);
 
-  const [txForm, setTxForm] = useState({
+  const emptyTx = {
     type: "receipt" as "receipt" | "issue" | "adjustment" | "return" | "scrap",
-    quantity: "", unitPrice: "", totalPrice: "", reference: "", notes: "",
-  });
+    quantity: "", unitPrice: "", totalPrice: "", reference: "", notes: "", warehouseId: 0,
+  };
+  const [txForm, setTxForm] = useState(emptyTx);
+  // рачното движење е по магацин: без избор — главниот за материјали
+  const { data: txWarehouses } = trpc.warehouse.warehouseOverview.useQuery(undefined, { enabled: txDialogOpen });
+  const { data: txMaterial } = trpc.storage.materialById.useQuery({ id: selectedMaterial ?? 0 }, { enabled: txDialogOpen && !!selectedMaterial });
+  const txWarehouse = txWarehouses?.find((w) => (txForm.warehouseId ? w.id === txForm.warehouseId : w.main));
+  const txRows = txMaterial?.stockByWarehouse ?? [];
+  const txHave = txRows.length ? Number(txRows.find((r: any) => r.warehouseId === txWarehouse?.id)?.quantity ?? 0)
+    : txWarehouse?.main ? Number(txMaterial?.currentStock ?? 0) : 0;
 
   const { data: materials, isLoading } = trpc.storage.materialList.useQuery({
     search: search || undefined,
@@ -104,7 +117,7 @@ export default function Storage() {
       utils.storage.materialList.invalidate();
       utils.storage.storageStats.invalidate();
       setTxDialogOpen(false);
-      setTxForm({ type: "receipt", quantity: "", unitPrice: "", totalPrice: "", reference: "", notes: "" });
+      setTxForm(emptyTx);
     },
   });
 
@@ -119,7 +132,7 @@ export default function Storage() {
     e.preventDefault();
     if (!selectedMaterial) return;
     txMutation.mutate({
-      materialId: selectedMaterial, type: txForm.type, quantity: txForm.quantity,
+      materialId: selectedMaterial, warehouseId: txWarehouse?.id, type: txForm.type, quantity: txForm.quantity,
       unitPrice: txForm.unitPrice || undefined, totalPrice: txForm.totalPrice || undefined,
       reference: txForm.reference || undefined, notes: txForm.notes || undefined,
     });
@@ -208,15 +221,16 @@ export default function Storage() {
       </div>
 
       {/* Табови: Материјали / Готови производи */}
-      <div className="flex gap-1 border-b border-gray-200">
+      <div className="flex flex-wrap gap-1 border-b">
         {[
           { key: "materials" as const, label: "Материјали", icon: Package },
           { key: "finished" as const, label: "Готови производи (ГЛ-ПРОД)", icon: Package },
           { key: "remnants" as const, label: "Остатоци (крајки)", icon: Scissors },
           { key: "certs" as const, label: "Атести / шаржи", icon: ShieldCheck },
+          { key: "transfer" as const, label: "Пренос", icon: ArrowLeftRight },
           { key: "popis" as const, label: "Попис", icon: ClipboardCheck },
         ].map(t => (
-          <button key={t.key} onClick={() => setMainTab(t.key)} className={`flex items-center gap-1 px-4 py-2 text-sm font-medium border-b-2 transition-colors ${mainTab === t.key ? "border-primary text-primary" : "border-transparent text-gray-500 hover:text-gray-700"}`}>
+          <button key={t.key} onClick={() => { setMainTab(t.key); setOpenTransfer(null); }} className={`flex items-center gap-1 px-4 py-2 text-sm font-medium border-b-2 transition-colors ${mainTab === t.key ? "border-primary text-primary" : "border-transparent text-gray-500 hover:text-gray-700"}`}>
             <t.icon className="h-4 w-4" />{t.label}
           </button>
         ))}
@@ -225,6 +239,8 @@ export default function Storage() {
       {mainTab === "remnants" && <RemnantsTab />}
 
       {mainTab === "certs" && <CertificatesTab />}
+
+      {mainTab === "transfer" && <StockTransferTab key={openTransfer?.key ?? 0} openId={openTransfer?.id} />}
 
       {mainTab === "popis" && <InventoryCountTab />}
 
@@ -266,7 +282,7 @@ export default function Storage() {
         </CardContent></Card>
         <Card><CardContent className="p-4 flex items-center gap-3">
           <div className="bg-emerald-50 p-2.5 rounded-lg"><Package className="h-5 w-5 text-emerald-600" /></div>
-          <div><p className="text-sm text-gray-500">Вкупно количина</p><p className="text-xl font-bold">{stats?.totalValue ?? 0}</p></div>
+          <div><p className="text-sm text-gray-500">Вредност на залиха</p><p className="text-xl font-bold">{Number(stats?.totalValue ?? 0).toLocaleString("mk-MK", { maximumFractionDigits: 0 })} <span className="text-sm font-normal text-gray-500">ден.</span></p></div>
         </CardContent></Card>
         <Card><CardContent className="p-4 flex items-center gap-3">
           <div className="bg-slate-100 p-2.5 rounded-lg"><Weight className="h-5 w-5 text-slate-600" /></div>
@@ -329,6 +345,9 @@ export default function Storage() {
                       <TableCell><Badge variant="outline">{materialTypes[m.type] || m.type}</Badge></TableCell>
                       <TableCell>
                         <span className={isLow ? "text-red-600 font-semibold" : ""}>{m.currentStock} {units[m.unit]}</span>
+                        {m.stockPlaces?.map((p: any) => (
+                          <div key={p.warehouseId} className="max-w-[10rem] whitespace-normal text-[11px] leading-tight mt-0.5 text-muted-foreground">{p.main ? "главен" : p.name}: {p.quantity}</div>
+                        ))}
                         {Number((m as any).reservedQty ?? 0) > 0 && (
                           <div className="text-[11px] leading-tight mt-0.5" title={`Резервирано за ${(m as any).reservedWorkOrders} отворени налози`}>
                             <span className="text-primary">рез. {parseFloat((m as any).reservedQty)}</span>
@@ -353,7 +372,7 @@ export default function Storage() {
                           <TableCell className="text-gray-500">{m.location || "-"}</TableCell>
                       <TableCell>
                         <div className="flex gap-1">
-                          <Button size="sm" variant="outline" onClick={() => { setSelectedMaterial(m.id); setTxDialogOpen(true); }}>
+                          <Button size="sm" variant="outline" onClick={() => { setSelectedMaterial(m.id); setTxForm(emptyTx); setTxDialogOpen(true); }}>
                             <ArrowDownLeft className="h-3.5 w-3.5" />
                           </Button>
                           <Button size="sm" variant="outline" title="Измени" onClick={() => { setEditForm({ ...m }); setEditOpen(true); }}>
@@ -391,7 +410,18 @@ export default function Storage() {
                 </SelectContent>
               </Select>
             </div>
-            <div className="space-y-2"><Label>Количина *</Label><Input type="number" step="0.001" required value={txForm.quantity} onChange={(e) => setTxForm({ ...txForm, quantity: e.target.value })} /></div>
+            <div className="space-y-2">
+              <Label>Магацин</Label>
+              <Select value={txWarehouse ? String(txWarehouse.id) : ""} onValueChange={(v) => setTxForm({ ...txForm, warehouseId: Number(v) })}>
+                <SelectTrigger className="w-full" aria-label="Магацин"><SelectValue placeholder="Избери магацин" /></SelectTrigger>
+                <SelectContent>{txWarehouses?.filter((w) => w.active).map((w) => <SelectItem key={w.id} value={String(w.id)}>{w.name}</SelectItem>)}</SelectContent>
+              </Select>
+              {txMaterial && txWarehouse && <p className="text-xs text-muted-foreground">{txMaterial.name}: сега има {txHave.toLocaleString("mk-MK", { maximumFractionDigits: 3 })} {units[txMaterial.unit] ?? txMaterial.unit} во овој магацин.</p>}
+            </div>
+            <div className="space-y-2">
+              <Label>{txForm.type === "adjustment" ? "Нова состојба во магацинот *" : "Количина *"}</Label>
+              <Input type="number" step="0.001" required value={txForm.quantity} onChange={(e) => setTxForm({ ...txForm, quantity: e.target.value })} />
+            </div>
             <div className="grid grid-cols-2 gap-3">
               <div className="space-y-2"><Label>Цена по единица</Label><Input type="number" step="0.01" value={txForm.unitPrice} onChange={(e) => setTxForm({ ...txForm, unitPrice: e.target.value })} /></div>
               <div className="space-y-2"><Label>Вкупна цена</Label><Input type="number" step="0.01" value={txForm.totalPrice} onChange={(e) => setTxForm({ ...txForm, totalPrice: e.target.value })} /></div>

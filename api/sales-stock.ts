@@ -3,7 +3,7 @@
 // за залихата и нарачката секогаш да се менуваат заедно и да може точно да се вратат.
 import { TRPCError } from "@trpc/server";
 import { getPool } from "./queries/connection";
-import { adjustStock } from "./stock-helper";
+import { adjustStock, seedCardStock } from "./stock-helper";
 import { deductFg, restockFg, physicalFgQty, ensureFgStockRow, applyDeliveryToOrderItem, remainingToDeliver, reserveOrderItems } from "./fg-stock-helper";
 
 const q = async (sql: string, params: any[] = []) => (await getPool().query(sql, params)).rows as any[];
@@ -57,12 +57,7 @@ export async function linkOrderItems(lines: SaleLine[], orderId?: number | null)
 /** Магацинот од кој излегува материјалот: главниот магацин за материјали, па оној со најмногу залиха. */
 async function materialSource(materialId: number, qty: number): Promise<{ warehouse_id: number; avg_cost: string } | null> {
   // залиха водена само на картичката на материјалот (без магацин) → се заведува во магацинот за материјали
-  if (!(await q(`SELECT 1 FROM material_stock WHERE material_id = $1 LIMIT 1`, [materialId])).length) {
-    const m = (await q(`SELECT current_stock, avg_cost FROM materials WHERE id = $1`, [materialId]))[0];
-    const wh = (await q(`SELECT id FROM warehouses ORDER BY (code = 'GL-MAT') DESC, (type = 'raw_materials') DESC, id LIMIT 1`))[0];
-    if (m && wh && Number(m.current_stock) > 0)
-      await q(`INSERT INTO material_stock (material_id, warehouse_id, quantity, avg_cost) VALUES ($1,$2,$3,$4)`, [materialId, wh.id, m.current_stock, m.avg_cost ?? 0]);
-  }
+  await seedCardStock(materialId);
   return (await q(`SELECT ms.warehouse_id, ms.avg_cost FROM material_stock ms JOIN warehouses w ON w.id = ms.warehouse_id
     WHERE ms.material_id = $1 AND ms.quantity::numeric + 0.0005 >= $2
     ORDER BY (w.code = 'GL-MAT') DESC, (w.type = 'raw_materials') DESC, ms.quantity DESC LIMIT 1`, [materialId, qty]))[0] ?? null;

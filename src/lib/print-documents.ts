@@ -722,6 +722,30 @@ export function printReceipt(rc: any, settings: any) {
   openPrint(shell(`Приемница ${rc?.receiptNumber ?? ""}`, "#3a72b8", body));
 }
 
+// ══════════════ ПРЕНОСНИЦА (материјал од еден во друг наш магацин) ══════════════
+export function printStockTransfer(t: any, settings: any) {
+  const s = settings ?? {};
+  const items: any[] = t?.items ?? [];
+  const hasNotes = items.some((it) => it.notes);
+  const rows = items.map((it, i) => `<tr>
+    <td class="c">${i + 1}</td><td>${esc(it.materialName)}${it.materialCode ? ` <span style="color:#777">(${esc(it.materialCode)})</span>` : ""}</td>
+    <td class="c">${unitLbl(it.unit, "mk")}</td><td class="r"><b>${Number(it.quantity ?? 0).toLocaleString("mk-MK", { maximumFractionDigits: 3 })}</b></td>
+    ${hasNotes ? `<td>${esc(it.notes ?? "")}</td>` : ""}</tr>`).join("");
+  const place = (label: string, name: any, address: any) => `<div class="party"><h3>${label}</h3><div class="n">${esc(name)}</div>${address ? `<div>${esc(address)}</div>` : ""}</div>`;
+  const body = `
+  ${header(s, "ПРЕНОСНИЦА", t?.transferNumber ?? "", `
+    Датум: <b>${dt(t?.transferDate)}</b>${t?.status === "draft" ? `<br><span class="badge">Нацрт</span>` : ""}`)}
+  <div class="parties">${place("Од магацин", t?.fromName, t?.fromAddress)}${place("Во магацин", t?.toName, t?.toAddress)}</div>
+  <table class="t"><thead><tr>
+    <th class="c" style="width:26px">#</th><th>Материјал</th><th class="c" style="width:44px">ЕМ</th>
+    <th class="r" style="width:90px">Количина</th>${hasNotes ? `<th style="width:140px">Забелешка</th>` : ""}
+  </tr></thead><tbody>${rows}</tbody></table>
+  <div class="box">Пренос на сопствен материјал меѓу магацини на фирмата — не е продажба.${t?.notes ? "<br><b>Забелешка:</b> " + esc(t.notes).replace(/\n/g, "<br>") : ""}</div>
+  <div class="sigs"><div class="sig"><div class="line">Издал</div></div><div class="sig"><div class="line">Превезол</div></div><div class="sig"><div class="line">Примил</div></div></div>
+  ${footer(s)}`;
+  openPrint(shell(`Преносница ${t?.transferNumber ?? ""}`, "#3a72b8", body));
+}
+
 // ══════════════ ИЗВЕШТАЈ ЗА СМЕТКОВОДИТЕЛ ══════════════
 export function printAccountantReport(rep: any, period: { startDate: string; endDate: string }, settings: any) {
   openPrint(accountantReportHtml(rep, period, settings));

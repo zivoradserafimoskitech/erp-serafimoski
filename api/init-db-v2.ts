@@ -618,6 +618,9 @@ export function getExtraSql(): string[] {
     // бројот на ставки на рачно внесените испратници бил 0
     `UPDATE "delivery_notes" d SET "total_items" = x.n FROM (SELECT document_id, COUNT(*)::int AS n FROM document_items WHERE document_type = 'delivery_note' GROUP BY document_id) x
       WHERE x.document_id = d.id AND d.total_items = 0`,
+    // Пренос меѓу магацини: се внесува како нацрт (порано базата предлагаше „pending“, статус што никаде не се користи)
+    `ALTER TABLE "stock_transfers" ALTER COLUMN "status" SET DEFAULT 'draft'`,
+    `UPDATE "stock_transfers" SET "status" = 'draft' WHERE "status" IS NULL OR "status" = 'pending'`,
 
   ];
 }

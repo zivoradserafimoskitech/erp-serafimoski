@@ -391,7 +391,7 @@ export const stockTransfers = pgTable("stock_transfers", {
   transferNumber: varchar("transfer_number", { length: 50 }).notNull().unique(),
   fromWarehouseId: bigint("from_warehouse_id", { mode: "number" }).notNull(),
   toWarehouseId: bigint("to_warehouse_id", { mode: "number" }).notNull(),
-  status: varchar("status", { length: 50 }).notNull().default("pending"),
+  status: varchar("status", { length: 50 }).notNull().default("draft"),
   transferDate: date("transfer_date").notNull(),
   notes: text("notes"),
   createdBy: bigint("created_by", { mode: "number" }),

@@ -2,12 +2,12 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router";
 import { trpc } from "@/providers/trpc";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
-import { Search, FileText, Receipt, Users, Truck, Package, Factory, ClipboardList, ShoppingCart, Loader2 } from "lucide-react";
+import { Search, FileText, Receipt, Users, Truck, Package, Factory, ClipboardList, ShoppingCart, Loader2, ArrowLeftRight } from "lucide-react";
 
 const ICON: Record<string, any> = {
   "Понуда": FileText, "Фактура": Receipt, "Про-фактура": Receipt, "Книжно одобрување": Receipt, "Влезна фактура": Receipt,
   "Нарачка": ShoppingCart, "Работен налог": Factory, "Клиент": Users, "Добавувач": Truck, "Материјал": Package,
-  "Испратница": Truck, "Приемница": ClipboardList,
+  "Испратница": Truck, "Приемница": ClipboardList, "Пренос": ArrowLeftRight,
 };
 
 /** Брзо пребарување: Ctrl+K (или Cmd+K) од било каде. */
