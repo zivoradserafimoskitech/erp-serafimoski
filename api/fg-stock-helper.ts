@@ -4,6 +4,7 @@
  * Ако производот нема FG ред — се создава со 0 (идемпотентно), достапно=0 + јасно предупредување.
  */
 import { getPool } from "./queries/connection";
+import { fmtQty } from "@contracts/format";
 
 const q = async (sql: string, params: any[] = []) => (await getPool().query(sql, params)).rows as any[];
 const f3 = (n: number) => (Math.round(n * 1000) / 1000).toFixed(3);
@@ -119,7 +120,7 @@ export async function deductFg(productId: number, qty: number): Promise<void> {
   if (phys + 0.0005 < qty) {
     const name = (await q(`SELECT name FROM products WHERE id = $1`, [productId]))[0]?.name ?? `#${productId}`;
     throw new Error(
-      `Нема доволно готови производи „${name}“ на залиха (има ${phys}, потребно ${qty}). Прво заведете го производството или намалете ја количината.`,
+      `Нема доволно готови производи „${name}“ на залиха (има ${fmtQty(phys)}, потребно ${fmtQty(qty)}). Прво заведете го производството или намалете ја количината.`,
     );
   }
   const entries = await q(
@@ -178,13 +179,13 @@ export async function reserveOrderItems(orderId: number, opts: { strict: boolean
     if (warning) warnings.push(warning);
     if (opts.strict && need > avail + 0.0005) {
       throw new Error(
-        `Нема доволно готови производи за „${it.description}“: на залиха ${physical}, слободно ${avail}, потребно ${need}. ` +
+        `Нема доволно готови производи за „${it.description}“: на залиха ${fmtQty(physical)}, слободно ${fmtQty(avail)}, потребно ${fmtQty(need)}. ` +
           `Потврдете ја нарачката кога ќе има залиха, или оставете ја „На чекање“ — тогаш чека производство.`,
       );
     }
     const take = Math.min(need, Math.max(0, avail));
     if (take + 0.0005 < need) {
-      warnings.push(`„${it.description}“: резервирано ${take} од ${need}, останатото (${Math.round((need - take) * 1000) / 1000}) чека производство`);
+      warnings.push(`„${it.description}“: резервирано ${fmtQty(take)} од ${fmtQty(need)}, останатото (${fmtQty(need - take)}) чека производство`);
     }
     await q(`UPDATE order_items SET reserved_qty = $1 WHERE id = $2`, [f3(take), it.id]);
     reserved += take;
@@ -205,7 +206,7 @@ export async function applyDeliveryToOrderItem(orderItemId: number, shipQty: num
   if (!it) throw new Error("Ставката од нарачката не постои");
   const rem = remainingToDeliver(Number(it.quantity), Number(it.delivered_qty));
   const { ship, backorder } = allocateDelivery(rem, shipQty);
-  if (ship + 0.0005 < shipQty) throw new Error(`Не може да се испорача ${shipQty} — остануваат само ${rem}`);
+  if (ship + 0.0005 < shipQty) throw new Error(`Не може да се испорача ${fmtQty(shipQty)} — остануваат само ${fmtQty(rem)}`);
   const newDel = Number(it.delivered_qty) + ship;
   const newRes = Math.max(0, Number(it.reserved_qty) - ship);
   await q(`UPDATE order_items SET delivered_qty = $1, reserved_qty = $2 WHERE id = $3`, [f3(newDel), f3(newRes), orderItemId]);

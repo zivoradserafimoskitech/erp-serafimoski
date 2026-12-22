@@ -127,7 +127,7 @@ function PaymentOrders({ settings }: { settings: any }) {
                     <td><div className="font-medium">{r.supplier}</div><div className="text-xs text-gray-500 font-mono">{r.number}{r.inBatch ? <span className="ml-1.5 font-sans text-amber-700">· веќе во налог од {fmtD(r.inBatch.date)}</span> : null}</div></td>
                     <td className={`text-xs whitespace-nowrap ${r.overdue ? "text-red-600 font-medium" : "text-gray-600"}`}>{fmtD(r.dueDate)}{r.overdue ? " · доцни" : ""}</td>
                     <td className="text-right tabular-nums">{fmt(r.open)}</td>
-                    <td className="pl-2"><Input className="h-8 text-right" value={d.amount} onChange={(e) => set(r.id, { amount: e.target.value })} /></td>
+                    <td className="pl-2"><Input inputMode="decimal" className="h-8 text-right" value={d.amount} onChange={(e) => set(r.id, { amount: e.target.value })} /></td>
                     <td className="pl-3"><Input className={`h-8 font-mono text-xs ${d.account && !okAcc(d.account) ? "border-red-400" : ""}`} value={d.account} placeholder="15 цифри" onChange={(e) => set(r.id, { account: e.target.value })} /></td>
                     <td className="pl-3"><Input className="h-8 text-xs" value={d.purpose} maxLength={140} onChange={(e) => set(r.id, { purpose: e.target.value })} /></td>
                     <td className="pl-2"><Input className="h-8 text-xs" value={d.code} maxLength={10} onChange={(e) => set(r.id, { code: e.target.value })} /></td>
@@ -332,7 +332,7 @@ function Compensations({ settings }: { settings: any }) {
           <input type="checkbox" disabled={!d.usable} checked={!!amt[key(t, d.id)]} onChange={(e) => setAmt((a) => { const n = { ...a }; if (e.target.checked) n[key(t, d.id)] = String(d.open); else delete n[key(t, d.id)]; return n; })} />
           <span className="font-mono text-xs w-28 truncate">{d.number}</span><span className="text-xs text-gray-500 w-20">{fmtD(d.date)}</span>
           <span className="flex-1 text-right tabular-nums text-gray-600">{fmt(d.open)}{d.currency !== "MKD" ? ` ${d.currency}` : ""}</span>
-          <Input className="h-7 w-28 text-right" disabled={!d.usable} value={amt[key(t, d.id)] ?? ""} onChange={(e) => setAmt((a) => ({ ...a, [key(t, d.id)]: e.target.value }))} />
+          <Input inputMode="decimal" className="h-7 w-28 text-right" disabled={!d.usable} value={amt[key(t, d.id)] ?? ""} onChange={(e) => setAmt((a) => ({ ...a, [key(t, d.id)]: e.target.value }))} />
         </div>
       ))}
       <p className="text-right text-sm font-semibold pt-1">{fmt(t === "invoice" ? sR : sP)} ден</p>

@@ -9,6 +9,7 @@ import { PlainTable } from "@/components/ui/plain-table";
 import { toast } from "sonner";
 import { saveBlob } from "@/lib/xlsx";
 import { formatDateTime, todayIso } from "@/lib/utils";
+import { fmtQty, unitMk } from "@/lib/format";
 import { Download, Upload, Layers, FileArchive } from "lucide-react";
 
 type SheetRow = { materialId: string; sheets: string; thicknessMm: string; widthMm: string; lengthMm: string; utilization: string; remW: string; remL: string; remQ: string };
@@ -34,7 +35,7 @@ export default function NestingTab() {
   const [rows, setRows] = useState<SheetRow[]>([{ ...EMPTY }]);
   const fileRef = useRef<HTMLInputElement>(null);
   const imp = trpc.mfg.nestingImport.useMutation({
-    onSuccess: (r) => { toast.success(`Издадено: ${r.issued.map((i: any) => `${i.quantity} ${i.unit} ${i.name}`).join(", ")}${r.remnants.length ? ` · остатоци ${r.remnants.join(", ")}` : ""}`); setRows([{ ...EMPTY }]); utils.invalidate(); },
+    onSuccess: (r) => { toast.success(`Издадено: ${r.issued.map((i: any) => `${fmtQty(i.quantity)} ${unitMk(i.unit)} ${i.name}`).join(", ")}${r.remnants.length ? ` · остатоци ${r.remnants.join(", ")}` : ""}`); setRows([{ ...EMPTY }]); utils.invalidate(); },
     onError: (e) => toast.error(e.message),
   });
   const sheetMats = (materials ?? []).filter((m: any) => /sheet|лим/i.test(`${m.type} ${m.name}`));
@@ -92,7 +93,7 @@ export default function NestingTab() {
               <PlainTable>
                 <thead><tr className="text-xs text-gray-500 border-b"><th className="text-left font-medium py-1.5">Дел</th><th className="text-right font-medium">Кол.</th><th className="text-left font-medium pl-3">Материјал</th><th className="text-right font-medium">mm</th><th className="text-right font-medium">Габарит</th><th className="text-left font-medium pl-3">Налог</th></tr></thead>
                 <tbody>{parts.parts.map((p, i) => (
-                  <tr key={i} className="border-b border-gray-100"><td className="py-1.5">{p.part}</td><td className="text-right">{p.quantity}</td><td className="pl-3">{p.material || "—"}</td><td className="text-right">{p.thickness}</td>
+                  <tr key={i} className="border-b border-gray-100"><td className="py-1.5">{p.part}</td><td className="text-right">{p.quantity}</td><td className="pl-3">{p.material || "—"}</td><td className="text-right">{fmtQty(p.thickness)}</td>
                     <td className="text-right text-xs text-gray-500">{p.widthMm ? `${p.widthMm}×${p.heightMm}` : "—"}</td><td className="pl-3 font-mono text-xs">{p.workOrder}</td></tr>
                 ))}</tbody>
               </PlainTable>
@@ -124,7 +125,7 @@ export default function NestingTab() {
               <div key={i} className="grid grid-cols-[1fr_4rem_4.5rem_5rem_5rem_4.5rem_5rem_5rem_3.5rem] gap-1.5">
                 <Select value={r.materialId} onValueChange={(v) => u({ materialId: v })}><SelectTrigger className="h-8 text-xs"><SelectValue placeholder="Избери" /></SelectTrigger>
                   <SelectContent>{sheetMats.map((m: any) => <SelectItem key={m.id} value={String(m.id)}>{m.name}</SelectItem>)}</SelectContent></Select>
-                {(["sheets", "thicknessMm", "widthMm", "lengthMm", "utilization", "remW", "remL", "remQ"] as const).map((k) => <Input key={k} className="h-8 text-xs" value={r[k]} onChange={(e) => u({ [k]: e.target.value } as any)} />)}
+                {(["sheets", "thicknessMm", "widthMm", "lengthMm", "utilization", "remW", "remL", "remQ"] as const).map((k) => <Input inputMode="decimal" key={k} className="h-8 text-xs" value={r[k]} onChange={(e) => u({ [k]: e.target.value } as any)} />)}
               </div>
             );
           })}

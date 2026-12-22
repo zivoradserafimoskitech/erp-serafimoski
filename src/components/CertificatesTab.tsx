@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { fmtQty, unitMk } from "@/lib/format";
 import { trpc } from "@/providers/trpc";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -17,7 +18,6 @@ import {
 import { Search, Pencil, ExternalLink } from "lucide-react";
 import StatStrip from "@/components/StatStrip";
 
-const UNIT_MK: Record<string, string> = { kg: "кг", m: "м", m2: "м²", pcs: "ком", l: "л", sheet: "табла" };
 
 export default function CertificatesTab() {
   const utils = trpc.useUtils();
@@ -119,10 +119,10 @@ export default function CertificatesTab() {
                     ) : <span className="text-gray-400">—</span>}
                   </TableCell>
                   <TableCell className="text-right text-sm">
-                    {Number(l.quantity).toLocaleString("mk-MK")}
-                    <span className="text-xs text-gray-400 ml-1">{UNIT_MK[l.materialUnit] ?? l.materialUnit}</span>
+                    {fmtQty(l.quantity)}
+                    <span className="text-xs text-gray-400 ml-1">{unitMk(l.materialUnit)}</span>
                     <div className="text-xs text-gray-400">
-                      остаток {Number(l.remainingQty).toLocaleString("mk-MK")}
+                      остаток {fmtQty(l.remainingQty)}
                     </div>
                   </TableCell>
                   <TableCell className="text-xs text-gray-600">{l.supplierName ?? "—"}</TableCell>
@@ -147,7 +147,7 @@ export default function CertificatesTab() {
               <div className="bg-gray-50 rounded-lg px-4 py-2.5 text-sm">
                 <div className="font-medium">{editForm.materialName}</div>
                 <div className="text-gray-500 text-xs">
-                  {Number(editForm.quantity).toLocaleString("mk-MK")} {UNIT_MK[editForm.materialUnit] ?? editForm.materialUnit}
+                  {fmtQty(editForm.quantity)} {unitMk(editForm.materialUnit)}
                   {editForm.receiptNumber ? ` · ${editForm.receiptNumber}` : ""}
                 </div>
               </div>

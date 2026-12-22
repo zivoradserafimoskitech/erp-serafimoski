@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { eq, desc } from "drizzle-orm";
+import { fmtQty } from "@contracts/format";
 // PostgreSQL compat
 import { createRouter, publicQuery } from "./middleware";
 import { listLimit } from "./list-limit";
@@ -782,7 +783,7 @@ export const productionRouter = createRouter({
         status: "issued", issueDate: new Date(mkToday()),
         totalItems: lines.length,
         notes: totalMaterialKg > 0
-          ? `Од работен налог ${wo.woNumber} · вкупна тежина ${totalMaterialKg.toFixed(1)} кг`
+          ? `Од работен налог ${wo.woNumber} · вкупна тежина ${fmtQty(totalMaterialKg, 1)} кг`
           : `Од работен налог ${wo.woNumber}`,
       } as any);
       const dnId = Number(dnRes[0].insertId);

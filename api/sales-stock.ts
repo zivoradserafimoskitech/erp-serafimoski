@@ -5,11 +5,11 @@ import { TRPCError } from "@trpc/server";
 import { getPool } from "./queries/connection";
 import { adjustStock, seedCardStock } from "./stock-helper";
 import { deductFg, restockFg, physicalFgQty, ensureFgStockRow, applyDeliveryToOrderItem, remainingToDeliver, reserveOrderItems } from "./fg-stock-helper";
+import { fmtQty } from "@contracts/format";
 
 const q = async (sql: string, params: any[] = []) => (await getPool().query(sql, params)).rows as any[];
 const bad = (message: string) => new TRPCError({ code: "BAD_REQUEST", message });
 const n3 = (n: number) => Math.round(n * 1000) / 1000;
-export const fmtQty = (n: number) => n3(n).toLocaleString("mk-MK", { maximumFractionDigits: 3 });
 
 export type SaleLine = {
   /** ставката на документот (за да се запамти врската со нарачката) */

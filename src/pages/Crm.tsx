@@ -319,7 +319,7 @@ function OppDialog({ opp, onClose }: { opp: Opp; onClose: () => void }) {
           </div>
           <div className="space-y-1">
             <Label className="text-xs">Очекуван износ (ден)</Label>
-            <Input value={f.value} onChange={(e) => setF({ ...f, value: e.target.value })} placeholder="пр. 250000" />
+            <Input inputMode="decimal" value={f.value} onChange={(e) => setF({ ...f, value: e.target.value })} placeholder="пр. 250000" />
           </div>
           <div className="space-y-1">
             <Label className="text-xs">Очекувано затворање</Label>
@@ -338,7 +338,7 @@ function OppDialog({ opp, onClose }: { opp: Opp; onClose: () => void }) {
           </div>
           <div className="space-y-1">
             <Label className="text-xs">Веројатност %</Label>
-            <Input value={f.probability} onChange={(e) => setF({ ...f, probability: e.target.value })} placeholder="40" />
+            <Input inputMode="decimal" value={f.probability} onChange={(e) => setF({ ...f, probability: e.target.value })} placeholder="40" />
           </div>
           <div className="space-y-1">
             <Label className="text-xs">Извор</Label>

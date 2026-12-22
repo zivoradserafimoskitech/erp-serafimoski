@@ -17,12 +17,13 @@ import { ShieldAlert, Wrench, Plus, CheckCircle2, Trash2, History, Gauge, Clipbo
 import OeeTab from "@/components/mfg/OeeTab";
 import QualitySystemTab from "@/components/mfg/QualitySystemTab";
 import { todayIso } from "@/lib/utils";
+import { fmtMoney, fmtQty } from "@/lib/format";
 import { PageTitle } from "@/components/layout/PageHeader";
 import StatStrip from "@/components/StatStrip";
 
 const today = () => todayIso();
 const fmtDate = (d?: string | null) => (d ? `${d.slice(8, 10)}.${d.slice(5, 7)}.${d.slice(0, 4)}` : "—");
-const fmt = (n: number) => n.toLocaleString("mk-MK", { maximumFractionDigits: 2 });
+const fmt = fmtMoney;
 
 const KIND: Record<string, { label: string; cls: string }> = {
   internal: { label: "Грешка во производство", cls: "bg-gray-100 text-gray-700" },
@@ -154,7 +155,7 @@ function MaintenanceTab() {
                 <span className="font-medium w-40 truncate">{g.machine}</span>
                 <Badge className={g.kind === "planned" ? "bg-emerald-100 text-emerald-700" : "bg-red-100 text-red-700"}>{LOGKIND[g.kind] ?? g.kind}</Badge>
                 <span className="flex-1 text-gray-600">{g.plan ?? g.description}{g.plan && g.description ? ` · ${g.description}` : ""}</span>
-                {g.downtimeHours > 0 && <span className="text-xs text-gray-500">застој {g.downtimeHours} ч</span>}
+                {g.downtimeHours > 0 && <span className="text-xs text-gray-500">застој {fmtQty(g.downtimeHours, 1)} ч</span>}
                 {g.cost > 0 && <span className="text-xs tabular-nums">{fmt(g.cost)} ден</span>}
               </div>
             ))}

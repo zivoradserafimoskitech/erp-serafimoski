@@ -4,6 +4,7 @@ import { createRouter, publicQuery } from "./middleware";
 import { getDb } from "./queries/connection";
 import { fixedAssets, depreciationEntries, suppliers } from "@db/schema";
 import { depreciationSchedule, assetState } from "@contracts/depreciation";
+import { fmtMoney } from "@contracts/format";
 import { logAudit } from "./audit-helper";
 import { mkYear } from "./today";
 
@@ -283,7 +284,7 @@ export const assetsRouter = createRouter({
       }
       await logAudit({
         action: "CREATE", entityType: "depreciation",
-        description: `Проведена амортизација за ${input.year}: ${count} средства, ${total.toFixed(2)} ден`,
+        description: `Проведена амортизација за ${input.year}: ${count} средства, ${fmtMoney(total)} ден`,
       }).catch(() => {});
       return { success: true, count, total: Math.round(total * 100) / 100 };
     }),

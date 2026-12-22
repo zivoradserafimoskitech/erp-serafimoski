@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { fmtMoney, fmtQty, inputNum, unitMk } from "@/lib/format";
 import RoutingEditor from "@/components/mfg/RoutingEditor";
 import { trpc } from "@/providers/trpc";
 import { Button } from "@/components/ui/button";
@@ -53,7 +54,7 @@ export default function CatalogPage() {
     onSuccess: (data) => {
       setCalcResult(data);
       utils.catalog.machineList.invalidate();
-      toast.success(`Машински час пресметан: ${data.costPerHour} ден/час`);
+      toast.success(`Машински час пресметан: ${fmtMoney(data.costPerHour)} ден/час`);
     },
     onError: (e) => toast.error(e.message),
   });
@@ -76,7 +77,7 @@ export default function CatalogPage() {
     onSuccess: (d) => {
       utils.quotation.productList.invalidate();
       toast.success(
-        `Прекалкулирано: материјал ${d.materialCost} ден. · труд/услуги ${d.laborCost} ден. · вкупно ${d.totalCost} ден.`
+        `Прекалкулирано: материјал ${fmtMoney(d.materialCost)} ден · труд/услуги ${fmtMoney(d.laborCost)} ден · вкупно ${fmtMoney(d.totalCost)} ден`
         + (d.skippedPerimeter > 0 ? ` (${d.skippedPerimeter} ставки по периметар прескокнати -- бараат димензии од конкретна понуда)` : "")
       );
     },
@@ -116,7 +117,7 @@ export default function CatalogPage() {
                 <TableBody>
                   {machinesData?.map((m: any) => (
                     <TableRow key={m.id}><TableCell className="font-medium">{m.code}</TableCell><TableCell>{m.name}</TableCell><TableCell>{machineTypes[m.type]}</TableCell>
-                      <TableCell>{m.costPerHour} ден.</TableCell><TableCell>{m.annualAmortization} ден/год</TableCell>
+                      <TableCell>{fmtMoney(m.costPerHour)} ден</TableCell><TableCell>{fmtMoney(m.annualAmortization)} ден/год</TableCell>
                       <TableCell><Button size="sm" variant="ghost" className="text-red-600" onClick={() => { if (confirm("Дали сте сигурни дека сакате да избришете?")) machDelete.mutate({ id: m.id }); }}>Избриши</Button></TableCell>
                     </TableRow>
                   ))}
@@ -141,12 +142,12 @@ export default function CatalogPage() {
                       const m = machinesData?.find((x: any) => x.id.toString() === v);
                       if (m) {
                         setCalcForm({
-                          annualAmortization: m.annualAmortization ?? "",
-                          annualElectricity: m.annualElectricity ?? "",
-                          annualGas: m.annualGas ?? "",
-                          annualService: m.annualService ?? "",
+                          annualAmortization: inputNum(m.annualAmortization),
+                          annualElectricity: inputNum(m.annualElectricity),
+                          annualGas: inputNum(m.annualGas),
+                          annualService: inputNum(m.annualService),
                           annualOther: "",
-                          annualHours: m.annualHours ?? "2000",
+                          annualHours: inputNum(m.annualHours) || "2000",
                         });
                       }
                     }}>
@@ -199,16 +200,16 @@ export default function CatalogPage() {
                   <div className="bg-white rounded-lg p-3 space-y-2 border">
                     <h5 className="text-sm font-medium">Резултат</h5>
                     <div className="grid grid-cols-2 gap-2 text-xs">
-                      <div className="flex justify-between"><span className="text-gray-500">Амортизација:</span><span>{parseFloat(calcResult.breakdown.amortization).toFixed(0)} ден.</span></div>
-                      <div className="flex justify-between"><span className="text-gray-500">Струја:</span><span>{parseFloat(calcResult.breakdown.electricity).toFixed(0)} ден.</span></div>
-                      <div className="flex justify-between"><span className="text-gray-500">Гас:</span><span>{parseFloat(calcResult.breakdown.gas).toFixed(0)} ден.</span></div>
-                      <div className="flex justify-between"><span className="text-gray-500">Сервис:</span><span>{parseFloat(calcResult.breakdown.service).toFixed(0)} ден.</span></div>
-                      <div className="flex justify-between"><span className="text-gray-500">Други:</span><span>{parseFloat(calcResult.breakdown.other).toFixed(0)} ден.</span></div>
-                      <div className="flex justify-between font-medium border-t pt-1"><span className="text-gray-700">Вкупни трошоци:</span><span>{parseFloat(calcResult.totalCosts).toFixed(0)} ден.</span></div>
-                      <div className="flex justify-between"><span className="text-gray-500">Работни часови:</span><span>{calcResult.hours} ч/год</span></div>
+                      <div className="flex justify-between"><span className="text-gray-500">Амортизација:</span><span>{fmtQty(calcResult.breakdown.amortization, 0)} ден</span></div>
+                      <div className="flex justify-between"><span className="text-gray-500">Струја:</span><span>{fmtQty(calcResult.breakdown.electricity, 0)} ден</span></div>
+                      <div className="flex justify-between"><span className="text-gray-500">Гас:</span><span>{fmtQty(calcResult.breakdown.gas, 0)} ден</span></div>
+                      <div className="flex justify-between"><span className="text-gray-500">Сервис:</span><span>{fmtQty(calcResult.breakdown.service, 0)} ден</span></div>
+                      <div className="flex justify-between"><span className="text-gray-500">Други:</span><span>{fmtQty(calcResult.breakdown.other, 0)} ден</span></div>
+                      <div className="flex justify-between font-medium border-t pt-1"><span className="text-gray-700">Вкупни трошоци:</span><span>{fmtQty(calcResult.totalCosts, 0)} ден</span></div>
+                      <div className="flex justify-between"><span className="text-gray-500">Работни часови:</span><span>{fmtQty(calcResult.hours, 0)} ч/год</span></div>
                       <div className="flex justify-between text-base font-bold text-emerald-700 border-t pt-1">
                         <span>Машински час:</span>
-                        <span>{calcResult.costPerHour} ден/час</span>
+                        <span>{fmtMoney(calcResult.costPerHour)} ден/час</span>
                       </div>
                     </div>
                     <p className="text-xs text-emerald-600 bg-emerald-50 p-2 rounded">
@@ -236,8 +237,8 @@ export default function CatalogPage() {
                 <TableHeader><TableRow><TableHead>Улога</TableHead><TableHead>Код</TableHead><TableHead>Цена/час</TableHead><TableHead>Бруто плата</TableHead><TableHead>Придонеси %</TableHead><TableHead className="w-20"></TableHead></TableRow></TableHeader>
                 <TableBody>
                   {laborData?.map((l: any) => (
-                    <TableRow key={l.id}><TableCell className="font-medium">{l.role}</TableCell><TableCell>{l.roleCode}</TableCell><TableCell>{l.costPerHour} ден.</TableCell>
-                      <TableCell>{l.grossSalary} ден.</TableCell><TableCell>{l.contributionsPct}%</TableCell>
+                    <TableRow key={l.id}><TableCell className="font-medium">{l.role}</TableCell><TableCell>{l.roleCode}</TableCell><TableCell>{fmtMoney(l.costPerHour)} ден</TableCell>
+                      <TableCell>{fmtMoney(l.grossSalary)} ден</TableCell><TableCell>{fmtQty(l.contributionsPct, 2)}%</TableCell>
                       <TableCell><Button size="sm" variant="ghost" className="text-red-600" onClick={() => { if (confirm("Дали сте сигурни дека сакате да избришете?")) laborDelete.mutate({ id: l.id }); }}>Избриши</Button></TableCell>
                     </TableRow>
                   ))}
@@ -268,7 +269,7 @@ export default function CatalogPage() {
                 <TableBody>
                   {overheadData?.map((o: any) => (
                     <TableRow key={o.id}><TableCell className="font-medium">{o.name}</TableCell><TableCell>{rateTypes[o.rateType]}</TableCell>
-                      <TableCell>{o.rateValue}</TableCell><TableCell>{o.annualAmount} ден.</TableCell>
+                      <TableCell>{fmtQty(o.rateValue, 4)}</TableCell><TableCell>{fmtMoney(o.annualAmount)} ден</TableCell>
                       <TableCell><Button size="sm" variant="ghost" className="text-red-600" onClick={() => { if (confirm("Дали сте сигурни дека сакате да избришете?")) ohDelete.mutate({ id: o.id }); }}>Избриши</Button></TableCell>
                     </TableRow>
                   ))}
@@ -306,8 +307,8 @@ export default function CatalogPage() {
                       </Select>
                     </div>
                     <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-                      <Input placeholder="По единица" value={bomForm.perUnit} onChange={e => setBomForm({ ...bomForm, perUnit: e.target.value })} />
-                      <Input placeholder="Отпад %" value={bomForm.wastePct} onChange={e => setBomForm({ ...bomForm, wastePct: e.target.value })} />
+                      <Input inputMode="decimal" placeholder="По единица" value={bomForm.perUnit} onChange={e => setBomForm({ ...bomForm, perUnit: e.target.value })} />
+                      <Input inputMode="decimal" placeholder="Отпад %" value={bomForm.wastePct} onChange={e => setBomForm({ ...bomForm, wastePct: e.target.value })} />
                       <Select value={bomForm.scale} onValueChange={v => setBomForm({ ...bomForm, scale: v })}>
                         <SelectTrigger><SelectValue /></SelectTrigger>
                         <SelectContent>
@@ -338,9 +339,9 @@ export default function CatalogPage() {
                   const p = productsData?.find((x: any) => x.id === activeProduct);
                   return p ? (
                     <div className="text-xs text-gray-500 mb-3 flex gap-4">
-                      <span>Материјал: <b className="text-gray-800">{p.materialCost} ден.</b></span>
-                      <span>Труд/услуги: <b className="text-gray-800">{p.laborCost} ден.</b></span>
-                      <span>Вкупно: <b className="text-gray-800">{p.totalCost} ден.</b></span>
+                      <span>Материјал: <b className="text-gray-800">{fmtMoney(p.materialCost)} ден</b></span>
+                      <span>Труд/услуги: <b className="text-gray-800">{fmtMoney(p.laborCost)} ден</b></span>
+                      <span>Вкупно: <b className="text-gray-800">{fmtMoney(p.totalCost)} ден</b></span>
                     </div>
                   ) : null;
                 })()}
@@ -351,8 +352,8 @@ export default function CatalogPage() {
                       {bomData.map((c: any) => (
                         <TableRow key={c.id}>
                           <TableCell><Badge className={c.kind === "material" ? "bg-blue-100 text-blue-800" : c.kind === "product" ? "bg-violet-100 text-violet-800" : "bg-amber-100 text-amber-800"}>{c.kind === "material" ? "Мат" : c.kind === "product" ? "Подск." : "Усл"}</Badge></TableCell>
-                          <TableCell className="text-xs">{c.refName}</TableCell><TableCell>{c.perUnit}</TableCell><TableCell>{c.wastePct}%</TableCell>
-                          <TableCell className="text-xs">{c.scale === "area" ? "m2" : c.scale === "perimeter" ? "перим." : c.scale === "length" ? "долж." : "фикс"}</TableCell>
+                          <TableCell className="text-xs">{c.refName}</TableCell><TableCell>{fmtQty(c.perUnit, 6)}</TableCell><TableCell>{fmtQty(c.wastePct, 2)}%</TableCell>
+                          <TableCell className="text-xs">{c.scale === "area" ? "м²" : c.scale === "perimeter" ? "перим." : c.scale === "length" ? "долж." : "фикс"}</TableCell>
                           <TableCell><Button size="sm" variant="ghost" className="text-red-600" onClick={() => { if (confirm("Дали сте сигурни дека сакате да избришете?")) bomDelete.mutate({ id: c.id }); }}>Избриши</Button></TableCell>
                         </TableRow>
                       ))}
@@ -377,11 +378,11 @@ function ExplodedBom({ productId }: { productId: number }) {
   if (!data?.length) return null;
   return (
     <div className="mt-4 border-t pt-3 text-xs space-y-1">
-      <div className="flex items-center gap-2"><span className="font-semibold text-gray-600">Вкупно материјал за</span><Input className="h-7 w-20 text-xs" value={qty} onChange={(e) => setQty(e.target.value)} /><span className="text-gray-500">единици (со подсклоповите и отпадот)</span></div>
+      <div className="flex items-center gap-2"><span className="font-semibold text-gray-600">Вкупно материјал за</span><Input inputMode="decimal" className="h-7 w-20 text-xs" value={qty} onChange={(e) => setQty(e.target.value)} /><span className="text-gray-500">единици (со подсклоповите и отпадот)</span></div>
       {data.map((m) => (
         <div key={m.materialId} className="flex justify-between gap-2">
           <span>{m.name}</span>
-          <span className={m.quantity > m.stock ? "text-red-600" : "text-gray-600"}>{m.quantity.toLocaleString("mk-MK")} {m.unit} · залиха {m.stock.toLocaleString("mk-MK")} · {m.cost.toLocaleString("mk-MK")} ден</span>
+          <span className={m.quantity > m.stock ? "text-red-600" : "text-gray-600"}>{fmtQty(m.quantity)} {unitMk(m.unit)} · залиха {fmtQty(m.stock)} · {fmtMoney(m.cost)} ден</span>
         </div>
       ))}
     </div>

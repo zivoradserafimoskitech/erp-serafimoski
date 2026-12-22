@@ -8,6 +8,7 @@ import { Badge } from "@/components/ui/badge";
 import { Play, Pause, Check, ArrowLeft, AlertCircle, User, Clock, PackageCheck, Package, TriangleAlert, Plus } from "lucide-react";
 import { MaterialPicker } from "@/components/MaterialPicker";
 import { todayIso } from "@/lib/utils";
+import { fmtQty, unitMk } from "@/lib/format";
 
 const OPERATION_MK: Record<string, string> = {
   cutting_laser: "Ласерско сечење", cutting_plasma: "Плазма сечење", bending: "Виткање",
@@ -291,7 +292,7 @@ export default function WorkOrderScan() {
                 <div className="mt-3 space-y-2">
                   <Label className="text-xs">Изработена количина {op.qtyUnit ? `(${op.qtyUnit})` : ""}</Label>
                   <Input type="number" inputMode="decimal" className="h-12 text-lg text-center"
-                    placeholder={op.estimatedQty ? `план ${op.estimatedQty}` : "0"}
+                    placeholder={op.estimatedQty ? `план ${fmtQty(op.estimatedQty)}` : "0"}
                     value={qty} autoFocus onChange={(e) => setQty(e.target.value)} />
                   <div className="flex gap-2">
                     <Button variant="outline" className="flex-1 h-11"
@@ -351,7 +352,7 @@ export default function WorkOrderScan() {
               <div key={m.id} className="flex items-center gap-3">
                 <div className="flex-1 min-w-0">
                   <div className="text-sm font-medium truncate">{m.name}</div>
-                  <div className="text-xs text-gray-500">{parseFloat(m.quantity)} {m.unit}</div>
+                  <div className="text-xs text-gray-500">{fmtQty(m.quantity)} {unitMk(m.unit)}</div>
                 </div>
                 {issued ? (
                   <Badge variant="outline" className="border-emerald-300 text-emerald-700 bg-emerald-50">Издадено</Badge>

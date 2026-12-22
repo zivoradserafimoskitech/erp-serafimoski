@@ -8,6 +8,7 @@ import { DateInput } from "@/components/ui/date-input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { toast } from "sonner";
 import { formatDateTime } from "@/lib/utils";
+import { fmtQty } from "@/lib/format";
 import { Gauge, PauseCircle, PlayCircle, Trash2 } from "lucide-react";
 
 export const DOWNTIME_REASONS: Record<string, string> = {
@@ -85,9 +86,9 @@ export default function OeeTab() {
             <tbody>
               {(oee ?? []).map((m) => (
                 <tr key={m.machineId} className="border-b border-gray-100">
-                  <td className="py-2 font-medium">{m.machine}<div className="text-xs text-gray-400 font-normal">{m.opsCompleted} операции · {m.estHours} ч норма / {m.actualHours} ч вистински{m.qualityIssues ? ` · ${m.qualityIssues} неусогл.` : ""}</div></td>
-                  <td className="text-right tabular-nums">{m.plannedHours}{m.excludedHours ? <div className="text-xs text-gray-400">−{m.excludedHours} план./нема работа</div> : null}</td>
-                  <td className="text-right tabular-nums">{m.downtimeHours}</td>
+                  <td className="py-2 font-medium">{m.machine}<div className="text-xs text-gray-400 font-normal">{m.opsCompleted} операции · {fmtQty(m.estHours, 1)} ч норма / {fmtQty(m.actualHours, 1)} ч вистински{m.qualityIssues ? ` · ${m.qualityIssues} неусогл.` : ""}</div></td>
+                  <td className="text-right tabular-nums">{fmtQty(m.plannedHours, 1)}{m.excludedHours ? <div className="text-xs text-gray-400">−{fmtQty(m.excludedHours, 1)} план./нема работа</div> : null}</td>
+                  <td className="text-right tabular-nums">{fmtQty(m.downtimeHours, 1)}</td>
                   <td className={`text-right tabular-nums ${tone(m.availability)}`}>{pct(m.availability)}</td>
                   <td className={`text-right tabular-nums ${tone(m.performance)}`}>{pct(m.performance)}</td>
                   <td className={`text-right tabular-nums ${tone(m.quality)}`}>{pct(m.quality)}</td>

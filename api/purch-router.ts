@@ -9,6 +9,7 @@ import { createRouter, publicQuery } from "./middleware";
 import { getPool } from "./queries/connection";
 import { iso } from "./rates-helper";
 import { mkYear } from "./today";
+import { fmtMoney, fmtQty } from "@contracts/format";
 
 const q = async (text: string, params: any[] = []) => (await getPool().query(text, params)).rows as any[];
 const bad = (message: string) => new TRPCError({ code: "BAD_REQUEST", message });
@@ -166,14 +167,14 @@ export const purchRouter = createRouter({
       for (const ri of recItems) {
         const pi = poItems.find((p) => Number(p.material_id) === Number(ri.material_id));
         if (po && !pi) { issues.push(`${ri.name}: примено, а не е нарачано`); continue; }
-        if (pi && Number(ri.qty) > Number(pi.qty) + 1e-6) issues.push(`${ri.name}: примено ${Number(ri.qty)}, нарачано ${Number(pi.qty)}`);
+        if (pi && Number(ri.qty) > Number(pi.qty) + 1e-6) issues.push(`${ri.name}: примено ${fmtQty(ri.qty)}, нарачано ${fmtQty(pi.qty)}`);
         expected += Number(ri.qty) * Number(pi?.price ?? 0);
       }
       if (!recItems.length) issues.push("Нема потврдена приемница — фактурата е за стока што не е примена");
       const invoiced = Number(inv.subtotal);
       const diff = r2(invoiced - expected);
       const priceOk = !po || !recItems.length || Math.abs(diff) <= Math.max(1, expected * 0.01);
-      if (!priceOk) issues.push(`Основица на фактурата ${invoiced.toLocaleString("mk-MK")} наспроти примено × нарачана цена ${r2(expected).toLocaleString("mk-MK")} (разлика ${diff.toLocaleString("mk-MK")})`);
+      if (!priceOk) issues.push(`Основица на фактурата ${fmtMoney(invoiced)} наспроти примено × нарачана цена ${fmtMoney(expected)} (разлика ${fmtMoney(diff)})`);
       out.push({ invoiceId: inv.id, invoice: inv.supplier_invoice_number, supplier: inv.supplier, date: iso(inv.d), currency: inv.currency, poNumber: po?.po_number ?? null,
         receipts: recIds.length, invoiced, expected: r2(expected), diff, ok: issues.length === 0, issues });
     }

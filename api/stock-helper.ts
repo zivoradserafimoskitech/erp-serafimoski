@@ -1,13 +1,12 @@
 // Едно место за движење на залиха на материјал: магацин (material_stock), партии/атести (material_lots)
 // и вкупната залиха на материјалот (materials.current_stock) секогаш се менуваат заедно.
 import { getPool } from "./queries/connection";
+import { fmtQty } from "@contracts/format";
 
 /** Извршувач на SQL: базата, или отворена трансакција (кога повеќе промени мора да поминат заедно). */
 export type Run = (sql: string, params?: any[]) => Promise<any[]>;
 const q: Run = async (sql, params = []) => (await getPool().query(sql, params)).rows as any[];
 const f3 = (n: number) => n.toFixed(3);
-/** Количина за порака: без вишок нули (12, 7.5). */
-export const fmtQty = (n: number) => String(Math.round(n * 1000) / 1000);
 
 /** Вкупната залиха на материјалот = збир по магацини (ако има магацински записи). */
 export async function syncMaterialTotal(materialId: number, run: Run = q) {
@@ -45,7 +44,7 @@ export async function adjustStock(materialId: number, warehouseId: number, delta
   const row = (await q(`SELECT id, quantity FROM material_stock WHERE material_id = $1 AND warehouse_id = $2`, [materialId, warehouseId]))[0];
   const cur = row ? Number(row.quantity) : 0;
   const next = cur + delta;
-  if (next < -0.0005) throw new Error(`Нема доволно залиха во магацинот (има ${cur}, потребно ${Math.abs(delta)})`);
+  if (next < -0.0005) throw new Error(`Нема доволно залиха во магацинот (има ${fmtQty(cur)}, потребно ${fmtQty(Math.abs(delta))})`);
   if (row) await q(`UPDATE material_stock SET quantity = $1, updated_at = now() WHERE id = $2`, [f3(next), row.id]);
   else await q(`INSERT INTO material_stock (material_id, warehouse_id, quantity, avg_cost) VALUES ($1,$2,$3,$4)`,
     [materialId, warehouseId, f3(next), (opts.unitCost ?? 0).toFixed(2)]);

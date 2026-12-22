@@ -1,4 +1,5 @@
 import { useState, useEffect, useMemo } from "react";
+import { fmtMoney, fmtQty, unitMk } from "@/lib/format";
 import { DateInput } from "@/components/ui/date-input";
 import { trpc } from "@/providers/trpc";
 import { Button } from "@/components/ui/button";
@@ -14,7 +15,6 @@ import {
 import { ShoppingCart } from "lucide-react";
 import StatStrip from "@/components/StatStrip";
 
-const UNIT_MK: Record<string, string> = { kg: "кг", m: "м", m2: "м²", pcs: "ком", l: "л", sheet: "табла" };
 
 export default function ProcurementNeeds() {
   const utils = trpc.useUtils();
@@ -87,7 +87,7 @@ export default function ProcurementNeeds() {
       <StatStrip items={[
         { label: "Материјали што недостигаат", value: data?.totals.count ?? 0, tone: data?.totals.count ? "bad" : undefined },
         { label: "Бараат отворени налози", value: data?.totals.fromWorkOrders ?? 0 },
-        { label: "Проценета вредност", value: (data?.totals.estCost ?? 0).toLocaleString("mk-MK"), unit: "ден" },
+        { label: "Проценета вредност", value: fmtQty(data?.totals.estCost, 0), unit: "ден" },
         { label: "Без добавувач", value: data?.totals.noSupplier ?? 0 },
       ]} />
 
@@ -159,20 +159,20 @@ export default function ProcurementNeeds() {
                       )}
                     </TableCell>
                     <TableCell className="text-right text-sm">
-                      {r.currentStock.toLocaleString("mk-MK")}
-                      <span className="text-xs text-gray-400 ml-1">{UNIT_MK[r.unit] ?? r.unit}</span>
+                      {fmtQty(r.currentStock)}
+                      <span className="text-xs text-gray-400 ml-1">{unitMk(r.unit)}</span>
                       {r.minStock > 0 && (
-                        <div className="text-xs text-gray-400">мин. {r.minStock}</div>
+                        <div className="text-xs text-gray-400">мин. {fmtQty(r.minStock)}</div>
                       )}
                     </TableCell>
                     <TableCell className="text-right text-sm">
                       {r.reservedQty > 0 ? (
-                        <span className="font-medium text-amber-700">{r.reservedQty.toLocaleString("mk-MK")}</span>
+                        <span className="font-medium text-amber-700">{fmtQty(r.reservedQty)}</span>
                       ) : <span className="text-gray-400">—</span>}
                     </TableCell>
                     <TableCell className="text-right text-sm">
                       {r.orderQty > 0 ? (
-                        <span className="font-medium text-violet-700" title={r.orders.join(", ")}>{r.orderQty.toLocaleString("mk-MK")}</span>
+                        <span className="font-medium text-violet-700" title={r.orders.join(", ")}>{fmtQty(r.orderQty)}</span>
                       ) : <span className="text-gray-400">—</span>}
                       {r.orders?.length > 0 && <div className="text-xs text-violet-600">{r.orders.slice(0, 2).join(", ")}{r.orders.length > 2 ? ` +${r.orders.length - 2}` : ""}</div>}
                     </TableCell>
@@ -184,7 +184,7 @@ export default function ProcurementNeeds() {
                     </TableCell>
                     <TableCell className="text-right text-sm">
                       {r.incoming > 0 ? (
-                        <span className="font-medium text-blue-600">{r.incoming.toLocaleString("mk-MK")}</span>
+                        <span className="font-medium text-blue-600">{fmtQty(r.incoming)}</span>
                       ) : <span className="text-gray-400">—</span>}
                     </TableCell>
                     <TableCell className="text-right">
@@ -196,7 +196,7 @@ export default function ProcurementNeeds() {
                         }} />
                       {r.weightPerUnit > 0 && (
                         <div className="text-xs text-gray-400 mt-0.5">
-                          ≈ {((Number(qty) || 0) * r.weightPerUnit).toFixed(0)} кг
+                          ≈ {fmtQty((Number(qty) || 0) * r.weightPerUnit, 0)} кг
                         </div>
                       )}
                     </TableCell>
@@ -219,10 +219,10 @@ export default function ProcurementNeeds() {
                       {r.lastPrice > 0 ? (
                         <>
                           <span className="font-medium">
-                            {((Number(qty) || 0) * r.lastPrice).toLocaleString("mk-MK", { maximumFractionDigits: 0 })}
+                            {fmtQty((Number(qty) || 0) * r.lastPrice, 0)}
                           </span>
                           <div className="text-xs text-gray-400">
-                            {r.lastPrice.toLocaleString("mk-MK")} ден/{UNIT_MK[r.unit] ?? r.unit}
+                            {fmtMoney(r.lastPrice)} ден/{unitMk(r.unit)}
                           </div>
                         </>
                       ) : <Badge variant="outline" className="text-[11px] text-gray-400">нема цена</Badge>}
@@ -239,7 +239,7 @@ export default function ProcurementNeeds() {
         <div className="sticky bottom-4 flex flex-wrap items-center justify-between gap-3 bg-white border shadow-lg rounded-lg px-4 py-3">
           <div className="text-sm">
             <b>{selected.length}</b> избрани · проценета вредност{" "}
-            <b>{selectedCost.toLocaleString("mk-MK", { maximumFractionDigits: 0 })} ден</b>
+            <b>{fmtQty(selectedCost, 0)} ден</b>
             {missingSupplier > 0 && (
               <span className="text-red-600 ml-2">
                 ({missingSupplier} без добавувач — нема да бидат вклучени)

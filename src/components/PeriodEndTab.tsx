@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { fmtQty } from "@/lib/format";
 import { useNavigate } from "react-router";
 import { trpc } from "@/providers/trpc";
 import { Button } from "@/components/ui/button";
@@ -60,7 +61,7 @@ export default function PeriodEndTab() {
               <Label className="text-xs">Готови производи (ден)</Label>
               <Input type="number" value={fg} onChange={(e) => setFg(e.target.value)} />
               <p className="text-xs text-gray-500">Предлог {den(calc.fg)} — готови производи на залиха по цена на чинење ({calc.fgRows.length})</p>
-              {calc.fgRows.slice(0, 6).map(r => <p key={r.productId} className="text-xs text-gray-600">{r.name}: {r.quantity} × = {den(r.value)}</p>)}
+              {calc.fgRows.slice(0, 6).map(r => <p key={r.productId} className="text-xs text-gray-600">{r.name}: количина {fmtQty(r.quantity)} · {den(r.value)} ден</p>)}
             </div>
           </div>
         )}

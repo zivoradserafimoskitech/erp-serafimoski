@@ -36,7 +36,7 @@ export default function AbsencesTab() {
           </div>
           <div className="space-y-1"><Label className="text-xs">Од</Label><DateInput className="h-9 w-40" value={f.from} onChange={(e) => setF({ ...f, from: e.target.value, to: f.to || e.target.value })} /></div>
           <div className="space-y-1"><Label className="text-xs">До</Label><DateInput className="h-9 w-40" value={f.to} onChange={(e) => setF({ ...f, to: e.target.value })} /></div>
-          <div className="space-y-1"><Label className="text-xs">Денови</Label><Input className="h-9 w-20" placeholder="авто" value={f.days} onChange={(e) => setF({ ...f, days: e.target.value })} /></div>
+          <div className="space-y-1"><Label className="text-xs">Денови</Label><Input inputMode="decimal" className="h-9 w-20" placeholder="авто" value={f.days} onChange={(e) => setF({ ...f, days: e.target.value })} /></div>
           <div className="space-y-1 flex-1 min-w-[10rem]"><Label className="text-xs">Белешка</Label><Input className="h-9" value={f.note} onChange={(e) => setF({ ...f, note: e.target.value })} /></div>
           <Button className="h-9" disabled={!f.employeeId || !f.from || !f.to || save.isPending}
             onClick={() => save.mutate({ employeeId: Number(f.employeeId), kind: f.kind, from: f.from, to: f.to, days: f.days ? parseFloat(f.days) : undefined, note: f.note || undefined })}>Внеси</Button>

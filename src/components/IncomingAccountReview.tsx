@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import PurchaseKindQuestion from "@/components/PurchaseKindQuestion";
 import { formatDate } from "@/lib/utils";
+import { fmtAmount } from "@/lib/format";
 import { toast } from "sonner";
 import { HelpCircle, ChevronRight } from "lucide-react";
 
@@ -51,7 +52,7 @@ export default function IncomingAccountReview() {
               <div className="rounded-lg border bg-gray-50 px-4 py-3 text-sm">
                 <div className="flex flex-wrap justify-between gap-2">
                   <span className="font-semibold text-gray-900">{cur.supplier ?? "—"}</span>
-                  <span className="tabular-nums font-semibold">{cur.total.toLocaleString("mk-MK", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} {cur.currency === "MKD" ? "ден." : cur.currency}</span>
+                  <span className="tabular-nums font-semibold">{fmtAmount(cur.total, cur.currency)}</span>
                 </div>
                 <div className="text-gray-500 text-xs mt-0.5">Фактура {cur.number} · {formatDate(cur.date)}</div>
                 {(cur.items || cur.notes) && <div className="text-gray-700 text-xs mt-2 line-clamp-3">{[cur.items, cur.notes].filter(Boolean).join(" · ")}</div>}

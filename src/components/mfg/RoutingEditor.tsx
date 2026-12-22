@@ -49,8 +49,8 @@ export default function RoutingEditor({ productId }: { productId: number }) {
             <SelectTrigger className="h-8 text-xs"><SelectValue placeholder="Машина" /></SelectTrigger>
             <SelectContent><SelectItem value="none">— без машина —</SelectItem>{(machines ?? []).map((m: any) => <SelectItem key={m.id} value={String(m.id)}>{m.name}</SelectItem>)}</SelectContent>
           </Select>
-          <Input className="h-8 text-xs" title="Подготовка (мин)" placeholder="подг." value={s.setupMin} onChange={(e) => upd(i, { setupMin: e.target.value })} />
-          <Input className="h-8 text-xs" title="Време по парче (мин)" placeholder="мин/ком" value={s.runMin} onChange={(e) => upd(i, { runMin: e.target.value })} />
+          <Input inputMode="decimal" className="h-8 text-xs" title="Подготовка (мин)" placeholder="подг." value={s.setupMin} onChange={(e) => upd(i, { setupMin: e.target.value })} />
+          <Input inputMode="decimal" className="h-8 text-xs" title="Време по парче (мин)" placeholder="мин/ком" value={s.runMin} onChange={(e) => upd(i, { runMin: e.target.value })} />
           <div className="flex">
             <button type="button" className="p-1 text-gray-400 hover:text-gray-700 disabled:opacity-30" disabled={i === 0} onClick={() => move(i, -1)}><ArrowUp className="h-3.5 w-3.5" /></button>
             <button type="button" className="p-1 text-gray-400 hover:text-gray-700 disabled:opacity-30" disabled={i === steps.length - 1} onClick={() => move(i, 1)}><ArrowDown className="h-3.5 w-3.5" /></button>

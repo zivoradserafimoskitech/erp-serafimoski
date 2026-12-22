@@ -21,6 +21,7 @@ import IncomingAccountPicker from "@/components/IncomingAccountPicker";
 import IncomingAccountReview from "@/components/IncomingAccountReview";
 import { useSearchParams, useNavigate } from "react-router";
 import { formatDate, todayIso } from "@/lib/utils";
+import { curMk, fmtAmount, fmtMoney, fmtQty, inputNum, unitMk } from "@/lib/format";
 import AccountantPackActions from "@/components/AccountantPackActions";
 import { DnCertificates } from "@/components/DnCertificates";
 import InvoiceItemForm from "./accounting/InvoiceItemForm";
@@ -320,7 +321,7 @@ export default function Accounting(props: { embedTab?: string; section?: "sales"
     }
     return Array.from(byProduct.values())
       .filter(p => p.qty > 0)
-      .map(p => ({ id: p.id, code: p.code, cleanName: p.name, name: `${p.name} (залиха: ${p.qty.toFixed(3).replace(/\.?0+$/, "")} ${p.unit})`, unit: p.unit, lastPurchasePrice: p.qty }));
+      .map(p => ({ id: p.id, code: p.code, cleanName: p.name, name: `${p.name} (залиха: ${fmtQty(p.qty)} ${p.unit})`, unit: p.unit, lastPurchasePrice: p.qty }));
   })();
   const { data: nextInvoiceNum, refetch: refetchNextNum } = trpc.accounting.nextInvoiceNumber.useQuery();
 
@@ -383,7 +384,7 @@ export default function Accounting(props: { embedTab?: string; section?: "sales"
     onError: (e) => toast.error(e.message),
   });
   const itemsFrom = (src: any[], fallbackRate: any): OutItem[] => src.map((it: any) => ({
-    description: it.description, quantity: String(Number(it.quantity ?? 1)), unit: it.unit || "ком", unitPrice: String(it.unitPrice ?? "0"),
+    description: it.description, quantity: String(Number(it.quantity ?? 1)), unit: it.unit || "ком", unitPrice: inputNum(it.unitPrice) || "0",
     discount: String(Number(it.discount ?? 0)), totalPrice: String(it.totalPrice ?? "0"), vatRate: String(Number(it.vatRate ?? fallbackRate ?? 18)), notes: it.notes ?? "",
     productId: it.productId ?? undefined, serviceId: it.serviceId ?? undefined, itemType: (["product", "service"].includes(it.itemType) ? it.itemType : "manual") as OutItem["itemType"],
   }));
@@ -659,7 +660,7 @@ export default function Accounting(props: { embedTab?: string; section?: "sales"
                                   {[...new Set(["18", "10", "5", "0", String(Number(item.vatRate) || 0)])].map((r) => <option key={r} value={r}>{r}%</option>)}
                                 </select>
                               </TableCell>
-                              <TableCell className="text-xs font-medium tabular-nums">{item.totalPrice}</TableCell>
+                              <TableCell className="text-xs font-medium tabular-nums">{fmtMoney(item.totalPrice)}</TableCell>
                               <TableCell>
                                 <Button size="sm" variant="ghost" className="h-6 w-6 p-0 text-red-500" onClick={() => setOutItems(outItems.filter((_, i) => i !== idx))}>
                                   <Trash2 className="h-3 w-3" />
@@ -675,15 +676,15 @@ export default function Accounting(props: { embedTab?: string; section?: "sales"
                     {outItems.length > 0 && (
                       <div className="border-t pt-2 space-y-1 text-sm">
                         {(() => {
-                          const cl = outForm.currency === "MKD" ? "ден." : outForm.currency;
+                          const cl = curMk(outForm.currency);
                           const gs = vatGroups(outItems);
                           const base = gs.reduce((a, g) => a + g.base, 0), vat = gs.reduce((a, g) => a + g.vat, 0);
                           return (<>
-                            <div className="flex justify-between"><span className="text-gray-500">Износ без ДДВ:</span><span className="font-medium">{base.toFixed(2)} {cl}</span></div>
+                            <div className="flex justify-between"><span className="text-gray-500">Износ без ДДВ:</span><span className="font-medium">{fmtMoney(base)} {cl}</span></div>
                             {gs.map((g) => (
-                              <div key={g.rate} className="flex justify-between"><span className="text-gray-500">ДДВ {g.rate}%{gs.length > 1 ? ` (основица ${g.base.toFixed(2)})` : ""}:</span><span className="font-medium">{g.rate === 0 ? "—" : `${g.vat.toFixed(2)} ${cl}`}</span></div>
+                              <div key={g.rate} className="flex justify-between"><span className="text-gray-500">ДДВ {g.rate}%{gs.length > 1 ? ` (основица ${fmtMoney(g.base)})` : ""}:</span><span className="font-medium">{g.rate === 0 ? "—" : `${fmtMoney(g.vat)} ${cl}`}</span></div>
                             ))}
-                            <div className="flex justify-between text-base font-bold"><span>Вкупно:</span><span>{(Math.round((base + vat) * 100) / 100).toFixed(2)} {cl}</span></div>
+                            <div className="flex justify-between text-base font-bold"><span>Вкупно:</span><span>{fmtMoney(Math.round((base + vat) * 100) / 100)} {cl}</span></div>
                           </>);
                         })()}
                       </div>
@@ -838,9 +839,9 @@ export default function Accounting(props: { embedTab?: string; section?: "sales"
                           {incItems.map((it, idx) => (
                             <TableRow key={idx}>
                               <TableCell className="text-xs">{it.description}</TableCell>
-                              <TableCell className="text-xs">{it.quantity} {it.unit}</TableCell>
-                              <TableCell className="text-xs">{it.unitPrice}</TableCell>
-                              <TableCell className="text-xs font-medium">{it.totalPrice}</TableCell>
+                              <TableCell className="text-xs whitespace-nowrap">{fmtQty(it.quantity)} {unitMk(it.unit)}</TableCell>
+                              <TableCell className="text-xs">{fmtMoney(it.unitPrice)}</TableCell>
+                              <TableCell className="text-xs font-medium">{fmtMoney(it.totalPrice)}</TableCell>
                               <TableCell><Button size="sm" variant="ghost" className="h-5 w-5 p-0 text-red-500" onClick={() => setIncItems(incItems.filter((_, i) => i !== idx))}><Trash2 className="h-3 w-3" /></Button></TableCell>
                             </TableRow>
                           ))}
@@ -852,9 +853,9 @@ export default function Accounting(props: { embedTab?: string; section?: "sales"
                   {/* Totals */}
                   {incItems.length > 0 && (
                     <div className="bg-gray-50 p-3 rounded-lg space-y-1 text-sm">
-                      <div className="flex justify-between"><span className="text-gray-500">Износ без ДДВ:</span><span className="font-medium">{incItems.reduce((s, i) => s + parseFloat(i.totalPrice || "0"), 0).toFixed(2)} ден.</span></div>
-                      <div className="flex justify-between"><span className="text-gray-500">ДДВ (18%):</span><span className="font-medium">{incItems.reduce((s, i) => s + (parseFloat(i.totalPrice || "0") * 0.18), 0).toFixed(2)} ден.</span></div>
-                      <div className="flex justify-between text-base font-bold"><span>Вкупно за наплата:</span><span>{incItems.reduce((s, i) => s + (parseFloat(i.totalPrice || "0") * 1.18), 0).toFixed(2)} ден.</span></div>
+                      <div className="flex justify-between"><span className="text-gray-500">Износ без ДДВ:</span><span className="font-medium">{fmtMoney(incItems.reduce((s, i) => s + parseFloat(i.totalPrice || "0"), 0))} ден</span></div>
+                      <div className="flex justify-between"><span className="text-gray-500">ДДВ (18%):</span><span className="font-medium">{fmtMoney(incItems.reduce((s, i) => s + (parseFloat(i.totalPrice || "0") * 0.18), 0))} ден</span></div>
+                      <div className="flex justify-between text-base font-bold"><span>Вкупно за наплата:</span><span>{fmtMoney(incItems.reduce((s, i) => s + (parseFloat(i.totalPrice || "0") * 1.18), 0))} ден</span></div>
                     </div>
                   )}
 
@@ -926,7 +927,7 @@ export default function Accounting(props: { embedTab?: string; section?: "sales"
                           {matUnits[it.unit] ?? it.unit}
                           {(it.weightPerUnit ?? 0) > 0 && (
                             <span className="block text-[11px] text-gray-500 leading-none">
-                              {((it.weightPerUnit ?? 0) * (Number(it.quantity) || 0)).toFixed(1)} кг
+                              {fmtQty((it.weightPerUnit ?? 0) * (Number(it.quantity) || 0), 1)} кг
                             </span>
                           )}
                         </span>
@@ -937,7 +938,7 @@ export default function Accounting(props: { embedTab?: string; section?: "sales"
                       <div className="flex justify-between text-xs font-semibold border-t pt-2 mt-1">
                         <span>Вкупна тежина</span>
                         <span>
-                          {dnItems.reduce((a, it) => a + (it.weightPerUnit ?? 0) * (Number(it.quantity) || 0), 0).toFixed(2)} кг
+                          {fmtQty(dnItems.reduce((a, it) => a + (it.weightPerUnit ?? 0) * (Number(it.quantity) || 0), 0), 2)} кг
                         </span>
                       </div>
                     )}
@@ -993,7 +994,7 @@ export default function Accounting(props: { embedTab?: string; section?: "sales"
                   const wo = reportData.workOrders ?? [];
                   const req = reportData.requisitions ?? [];
                   const woCost = wo.reduce((a: number, w: any) => a + (parseFloat(String(w.costAmount ?? "0")) || 0), 0);
-                  const mkd = (n: any) => Number(n ?? 0).toLocaleString("mk-MK");
+                  const mkd = fmtMoney;
                   const dt = (d: any) => d ? formatDate(d) : "";
 
                   const Section = ({ title, count, total, headers, rows, color }: any) => (
@@ -1001,7 +1002,7 @@ export default function Accounting(props: { embedTab?: string; section?: "sales"
                       <div className={`flex items-center justify-between px-4 py-2.5 ${color}`}>
                         <div>
                           <span className="font-semibold text-gray-800">{title}</span>
-                          <span className="text-sm text-gray-500 ml-2">{count} · {mkd(total)} ден.</span>
+                          <span className="text-sm text-gray-500 ml-2">{count} · {mkd(total)} ден</span>
                         </div>
                       </div>
                       <div className="max-h-52 overflow-y-auto">
@@ -1030,7 +1031,7 @@ export default function Accounting(props: { embedTab?: string; section?: "sales"
                       <div className="bg-gray-100 p-3 rounded-lg text-center">
                         {(() => { const b = Number(reportData.vatRecapitulation.vatBalance); return (<>
                           <span className="text-gray-600">{b > 0 ? "ДДВ за плаќање" : b < 0 ? "ДДВ за поврат" : "ДДВ салдо"}: </span>
-                          <span className="font-bold text-lg">{mkd(Math.abs(b))} ден.</span>
+                          <span className="font-bold text-lg">{mkd(Math.abs(b))} ден</span>
                           <span className="text-xs text-gray-500 ml-2">(излезен {mkd(reportData.vatRecapitulation.outgoingVat)} − влезен {mkd(reportData.vatRecapitulation.incomingVat)})</span>
                         </>); })()}
                       </div>
@@ -1063,7 +1064,7 @@ export default function Accounting(props: { embedTab?: string; section?: "sales"
                       <Section title="Требовања (потрошен материјал)" count={req.length} total={reportData.totalRequisitionCost} color="bg-orange-50/60"
                         headers={["Раб. налог", "Материјал", "Количина", "Цена", "Вкупно"]}
                         rows={req.map((r: any, n: number) => (
-                          <TableRow key={n}><TableCell className="font-mono text-xs">{r.workOrderNumber}</TableCell><TableCell className="text-sm">{r.materialName}</TableCell><TableCell className="text-sm text-right">{r.quantity} {r.unit}</TableCell><TableCell className="text-sm text-right">{mkd(r.unitCost)}</TableCell><TableCell className="text-sm text-right font-medium">{mkd(r.totalCost)}</TableCell></TableRow>
+                          <TableRow key={n}><TableCell className="font-mono text-xs">{r.workOrderNumber}</TableCell><TableCell className="text-sm">{r.materialName}</TableCell><TableCell className="text-sm text-right whitespace-nowrap">{fmtQty(r.quantity)} {unitMk(r.unit)}</TableCell><TableCell className="text-sm text-right">{mkd(r.unitCost)}</TableCell><TableCell className="text-sm text-right font-medium">{mkd(r.totalCost)}</TableCell></TableRow>
                         ))}
                       />
                     </div>
@@ -1120,8 +1121,8 @@ export default function Accounting(props: { embedTab?: string; section?: "sales"
                       <TableCell className="max-w-[260px] truncate" title={[inv.customerName, inv.customerCompany].filter(Boolean).join(" · ")}>{inv.customerCompany || inv.customerName}</TableCell>
                       <TableCell><Badge className={invStatus[inv.status]?.cls}>{invStatus[inv.status]?.label}</Badge></TableCell>
                       <TableCell>{inv.invoiceType === "standard" ? "Фактура" : inv.invoiceType === "proforma" ? "Про-фактура" : "Книжно одобрување"}</TableCell>
-                      <TableCell className="font-medium tabular-nums whitespace-nowrap">{Number(inv.totalAmount).toLocaleString("mk-MK", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} {inv.currency === "MKD" ? "ден." : inv.currency}</TableCell>
-                      <TableCell className="tabular-nums">{Number(inv.vatAmount).toLocaleString("mk-MK", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</TableCell>
+                      <TableCell className="font-medium tabular-nums whitespace-nowrap">{fmtAmount(inv.totalAmount, inv.currency)}</TableCell>
+                      <TableCell className="tabular-nums">{fmtMoney(inv.vatAmount)}</TableCell>
                       <TableCell className="text-gray-500">{formatDate(inv.issueDate)}</TableCell>
                       <TableCell className="whitespace-nowrap">
                         <div className="flex gap-1">
@@ -1163,7 +1164,7 @@ export default function Accounting(props: { embedTab?: string; section?: "sales"
                       <TableCell className="font-mono text-sm font-medium">{inv.supplierInvoiceNumber}</TableCell>
                       <TableCell>{inv.supplierName}</TableCell>
                       <TableCell><Badge className={incStatus[inv.status]?.cls}>{incStatus[inv.status]?.label}</Badge></TableCell>
-                      <TableCell className="font-medium">{inv.totalAmount} {inv.currency}</TableCell>
+                      <TableCell className="font-medium whitespace-nowrap">{fmtAmount(inv.totalAmount, inv.currency)}</TableCell>
                       <TableCell>
                         {inv.hasFile ? (
                           <Button size="sm" variant="outline" className="text-emerald-600 h-7 text-xs" onClick={() => openStoredFile(utils.accounting.documentFile.fetch, "incoming_invoice", inv.id).catch((e) => toast.error(e.message))}>
@@ -1204,7 +1205,7 @@ export default function Accounting(props: { embedTab?: string; section?: "sales"
                       <TableCell>{r.supplierName || "-"}</TableCell>
                       <TableCell><Badge className={recStatus[r.status]?.cls}>{recStatus[r.status]?.label}</Badge></TableCell>
                       <TableCell className="text-gray-500">{formatDate(r.receiptDate)}</TableCell>
-                      <TableCell className="font-medium">{r.totalAmount} ден.</TableCell>
+                      <TableCell className="font-medium whitespace-nowrap">{fmtAmount(r.totalAmount)}</TableCell>
                       <TableCell><Button size="sm" variant="ghost" className="text-red-500" onClick={() => { if (confirm("Дали сте сигурни?")) delRec.mutate({ id: r.id }); }}><Trash2 className="h-3.5 w-3.5" /></Button></TableCell>
                     </TableRow>
                   ))}
@@ -1300,10 +1301,10 @@ export default function Accounting(props: { embedTab?: string; section?: "sales"
                         </TableCell>
                         <TableCell className="font-mono text-sm">{p.invoiceNumber || <span className="text-gray-400">—</span>}</TableCell>
                         <TableCell className="text-right">
-                          <div className="font-medium">{p.totalAmount ? Number(p.totalAmount).toLocaleString("mk-MK", { minimumFractionDigits: 2 }) : "—"}</div>
+                          <div className="font-medium">{p.totalAmount ? fmtMoney(p.totalAmount) : "—"}</div>
                           {(p as any).baseAmount && (
                             <div className="text-xs text-gray-400">
-                              основа {Number((p as any).baseAmount).toLocaleString("mk-MK")}
+                              основа {fmtMoney((p as any).baseAmount)}
                             </div>
                           )}
                         </TableCell>
@@ -1352,7 +1353,7 @@ export default function Accounting(props: { embedTab?: string; section?: "sales"
           <DialogHeader><DialogTitle>Издади {issueFor?.invoiceType === "credit_note" ? "книжно одобрување" : issueFor?.invoiceType === "proforma" ? "про-фактура" : "фактура"} {isDraftNo(issueFor?.invoiceNumber) ? "" : issueFor?.invoiceNumber}</DialogTitle></DialogHeader>
           {issueFor && (
             <div className="space-y-3 text-sm">
-              <p className="text-gray-600">{issueFor.customer?.company || issueFor.customer?.name || issueFor.customerCompany || issueFor.customerName} · <b className="text-gray-900">{Number(issueFor.totalAmount).toLocaleString("mk-MK", { minimumFractionDigits: 2 })} {issueFor.currency === "MKD" ? "ден." : issueFor.currency}</b></p>
+              <p className="text-gray-600">{issueFor.customer?.company || issueFor.customer?.name || issueFor.customerCompany || issueFor.customerName} · <b className="text-gray-900">{fmtAmount(issueFor.totalAmount, issueFor.currency)}</b></p>
               <div className="grid grid-cols-2 gap-3">
                 <div className="space-y-1"><Label>Датум на издавање</Label><DateInput value={issueForm.issueDate} onChange={(e) => setIssueForm({ ...issueForm, issueDate: e.target.value })} /></div>
                 <div className="space-y-1"><Label>Рок за плаќање</Label><DateInput value={issueForm.dueDate} onChange={(e) => setIssueForm({ ...issueForm, dueDate: e.target.value })} /></div>
@@ -1396,8 +1397,8 @@ export default function Accounting(props: { embedTab?: string; section?: "sales"
                 <div><span className="text-gray-500">Клиент:</span> {outDetail.customer?.name}</div>
                 <div><span className="text-gray-500">Статус:</span> <Badge className={invStatus[outDetail.status]?.cls}>{invStatus[outDetail.status]?.label}</Badge></div>
                 <div><span className="text-gray-500">Тип:</span> {outDetail.invoiceType === "standard" ? "Фактура" : outDetail.invoiceType === "proforma" ? "Про-фактура" : outDetail.invoiceType === "credit_note" ? "Книжно одобрување" : outDetail.invoiceType}</div>
-                <div><span className="text-gray-500">Износ:</span> <span className="font-semibold">{outDetail.totalAmount} {outDetail.currency}</span></div>
-                <div><span className="text-gray-500">ДДВ:</span> {outDetail.vatAmount} ({outDetail.vatRate}%)</div>
+                <div><span className="text-gray-500">Износ:</span> <span className="font-semibold">{fmtAmount(outDetail.totalAmount, outDetail.currency)}</span></div>
+                <div><span className="text-gray-500">ДДВ:</span> {fmtMoney(outDetail.vatAmount)} ({fmtQty(outDetail.vatRate, 2)}%)</div>
                 <div><span className="text-gray-500">Датум:</span> {formatDate(outDetail.issueDate)}</div>
                 <div><span className="text-gray-500">Рок:</span> {formatDate(outDetail.dueDate)}</div>
                 {(outDetail as any).supplyDate && <div><span className="text-gray-500">Датум на промет:</span> {formatDate((outDetail as any).supplyDate)}</div>}
@@ -1417,9 +1418,9 @@ export default function Accounting(props: { embedTab?: string; section?: "sales"
                       {outDetail.items.map((it: any) => (
                         <tr key={it.id} className="border-t">
                           <td className="px-2 py-1 max-w-[260px] truncate" title={it.description}>{it.description}</td>
-                          <td className="px-2 py-1 text-right whitespace-nowrap">{Number(it.quantity).toLocaleString("mk-MK")} {it.unit}</td>
-                          <td className="px-2 py-1 text-right whitespace-nowrap">{Number(it.unitPrice).toLocaleString("mk-MK", { minimumFractionDigits: 2 })}{Number(it.discount) > 0 ? ` −${Number(it.discount)}%` : ""}</td>
-                          <td className="px-2 py-1 text-right whitespace-nowrap">{Number(it.totalPrice).toLocaleString("mk-MK", { minimumFractionDigits: 2 })}</td>
+                          <td className="px-2 py-1 text-right whitespace-nowrap">{fmtQty(it.quantity)} {unitMk(it.unit)}</td>
+                          <td className="px-2 py-1 text-right whitespace-nowrap">{fmtMoney(it.unitPrice)}{Number(it.discount) > 0 ? ` −${Number(it.discount)}%` : ""}</td>
+                          <td className="px-2 py-1 text-right whitespace-nowrap">{fmtMoney(it.totalPrice)}</td>
                           <td className="px-2 py-1 text-right">{Number(it.vatRate)}%</td>
                         </tr>
                       ))}
@@ -1440,7 +1441,7 @@ export default function Accounting(props: { embedTab?: string; section?: "sales"
               )}
               {((outDetail as any).advances ?? []).length > 0 && (
                 <div className="rounded-lg border border-primary/30 bg-primary/10 px-3 py-2 text-xs space-y-0.5">
-                  {(outDetail as any).advances.map((a: any) => <div key={a.proformaId}>Аванс по {a.number}: <b>{Number(a.amount).toLocaleString("mk-MK", { minimumFractionDigits: 2 })} {outDetail.currency}</b> — се одбива од износот за плаќање</div>)}
+                  {(outDetail as any).advances.map((a: any) => <div key={a.proformaId}>Аванс по {a.number}: <b>{fmtAmount(a.amount, outDetail.currency)}</b> — се одбива од износот за плаќање</div>)}
                 </div>
               )}
               {outDetail.status === "draft" && outDetail.invoiceType !== "proforma" && (
@@ -1497,8 +1498,8 @@ export default function Accounting(props: { embedTab?: string; section?: "sales"
                 <div><span className="text-gray-500">Број:</span> {incDetail.supplierInvoiceNumber}</div>
                 <div><span className="text-gray-500">Добавувач:</span> {incDetail.supplier?.name}</div>
                 <div><span className="text-gray-500">Статус:</span> <Badge className={incStatus[incDetail.status]?.cls}>{incStatus[incDetail.status]?.label}</Badge></div>
-                <div><span className="text-gray-500">Износ:</span> <span className="font-semibold">{incDetail.totalAmount} {incDetail.currency}</span></div>
-                <div><span className="text-gray-500">ДДВ:</span> {incDetail.vatAmount}</div>
+                <div><span className="text-gray-500">Износ:</span> <span className="font-semibold">{fmtAmount(incDetail.totalAmount, incDetail.currency)}</span></div>
+                <div><span className="text-gray-500">ДДВ:</span> {fmtMoney(incDetail.vatAmount)}</div>
                 <div className="col-span-2 flex items-center gap-2"><span className="text-gray-500 shrink-0">Конто:</span>
                   <Select value={(incDetail as any).expenseAccount || "310"} onValueChange={(v) => updIncAccount.mutate({ id: incDetail.id, expenseAccount: v })}>
                     <SelectTrigger className="h-8 w-full min-w-0 max-w-sm"><SelectValue /></SelectTrigger>
@@ -1526,9 +1527,9 @@ export default function Accounting(props: { embedTab?: string; section?: "sales"
                       {incDetail.items.map((it: any, idx: number) => (
                         <TableRow key={idx}>
                           <TableCell className="text-xs">{it.description}</TableCell>
-                          <TableCell className="text-xs">{it.quantity} {it.unit}</TableCell>
-                          <TableCell className="text-xs">{it.unitPrice}</TableCell>
-                          <TableCell className="text-xs font-medium">{it.totalPrice}</TableCell>
+                          <TableCell className="text-xs whitespace-nowrap">{fmtQty(it.quantity)} {unitMk(it.unit)}</TableCell>
+                          <TableCell className="text-xs">{fmtMoney(it.unitPrice)}</TableCell>
+                          <TableCell className="text-xs font-medium">{fmtMoney(it.totalPrice)}</TableCell>
                         </TableRow>
                       ))}
                     </TableBody>

@@ -9,6 +9,7 @@ import { getPool } from "./queries/connection";
 import { logAudit } from "./audit-helper";
 import { loadRates, iso } from "./rates-helper";
 import { convert, round2 } from "@contracts/finance";
+import { fmtMoney } from "@contracts/format";
 import { openDocs, paidByDoc, refreshPaymentStatus, manualPartnerBalances } from "./payment-status";
 import { assertOpen } from "./period-lock";
 import { mkToday } from "./today";
@@ -86,11 +87,11 @@ export const settleRouter = createRouter({
         if (!d) throw bad("Фактурата веќе е платена или не постои");
         if (d.partnerId !== (it.docType === "invoice" ? input.customerId : input.supplierId)) throw bad(`${d.number} не е од избраниот партнер`);
         if (d.currency !== "MKD") throw bad(`${d.number} е во ${d.currency} — компензација се прави само во денари`);
-        if (it.amount > d.open + 0.005) throw bad(`За ${d.number} останува ${d.open.toFixed(2)} ден — не може да се компензира повеќе`);
+        if (it.amount > d.open + 0.005) throw bad(`За ${d.number} останува ${fmtMoney(d.open)} ден — не може да се компензира повеќе`);
         if (d.date > input.date) throw bad(`${d.number} е со датум по датумот на компензацијата`);
       }
       const sR = round2(recv.reduce((s, i) => s + i.amount, 0)), sP = round2(pay.reduce((s, i) => s + i.amount, 0));
-      if (Math.abs(sR - sP) > 0.005) throw bad(`Двете страни мора да се еднакви: побарувања ${sR.toFixed(2)}, обврски ${sP.toFixed(2)}`);
+      if (Math.abs(sR - sP) > 0.005) throw bad(`Двете страни мора да се еднакви: побарувања ${fmtMoney(sR)}, обврски ${fmtMoney(sP)}`);
       const client = await getPool().connect();
       let id = 0, number = "";
       try {
@@ -104,7 +105,7 @@ export const settleRouter = createRouter({
         await client.query("COMMIT");
       } catch (e) { await client.query("ROLLBACK"); throw e; } finally { client.release(); }
       for (const it of input.items) await refreshPaymentStatus(it.docType, it.docId);
-      await logAudit({ action: "CREATE", entityType: "compensation", entityId: id, description: `Компензација ${number}: ${sR.toFixed(2)} ден` }).catch(() => {});
+      await logAudit({ action: "CREATE", entityType: "compensation", entityId: id, description: `Компензација ${number}: ${fmtMoney(sR)} ден` }).catch(() => {});
       return { success: true, id, number };
     }),
 
@@ -264,7 +265,7 @@ export const settleRouter = createRouter({
         const d = docs.find((x) => x.docType === "incoming_invoice" && x.id === it.incomingInvoiceId);
         if (!d) throw bad("Фактурата веќе е платена или не постои");
         if (d.currency !== "MKD") throw bad(`${d.number} е во ${d.currency} — за девизно плаќање се користи налог на банката за странство`);
-        if (it.amount > d.open + 0.005) throw bad(`${d.number}: останува ${d.open.toFixed(2)} ден`);
+        if (it.amount > d.open + 0.005) throw bad(`${d.number}: останува ${fmtMoney(d.open)} ден`);
         const acc = it.payeeAccount.replace(/[\s-]/g, "");
         if (!isMkAccount(acc)) throw bad(`${d.partner ?? d.number}: жиро-сметката мора да има 15 цифри`);
         rows.push({ ...it, payeeAccount: acc, supplierId: d.partnerId, payee: d.partner ?? "" });
@@ -283,7 +284,7 @@ export const settleRouter = createRouter({
         }
         await client.query("COMMIT");
       } catch (e) { await client.query("ROLLBACK"); throw e; } finally { client.release(); }
-      await logAudit({ action: "CREATE", entityType: "payment_order", entityId: batchId, description: `Налози за плаќање: ${rows.length}, ${total.toFixed(2)} ден` }).catch(() => {});
+      await logAudit({ action: "CREATE", entityType: "payment_order", entityId: batchId, description: `Налози за плаќање: ${rows.length}, ${fmtMoney(total)} ден` }).catch(() => {});
       return { success: true, batchId, total, count: rows.length };
     }),
 

@@ -19,6 +19,7 @@ import {
 import { ASSET_CATEGORIES, rateFromLife, lifeFromRate } from "@contracts/depreciation";
 import { Plus, Search, Pencil, Trash2, Archive, RotateCcw, Calculator, Eye } from "lucide-react";
 import { todayIso } from "@/lib/utils";
+import { fmtQty, inputNum } from "@/lib/format";
 import { PageTitle } from "@/components/layout/PageHeader";
 import StatStrip from "@/components/StatStrip";
 
@@ -102,8 +103,8 @@ export default function Assets() {
       description: a.description ?? "", location: a.location ?? "",
       invoiceRef: a.invoiceRef ?? "",
       acquisitionDate: String(a.acquisitionDate).slice(0, 10),
-      acquisitionValue: String(a.acquisitionValue), salvageValue: String(a.salvageValue),
-      usefulLifeYears: String(a.usefulLifeYears), rate: String(a.rate),
+      acquisitionValue: inputNum(a.acquisitionValue), salvageValue: inputNum(a.salvageValue),
+      usefulLifeYears: inputNum(a.usefulLifeYears), rate: inputNum(a.rate),
       depreciationStart: a.depreciationStart ? String(a.depreciationStart).slice(0, 10) : "",
     });
     setErr(null);
@@ -214,7 +215,7 @@ export default function Assets() {
                   <TableCell className="text-right text-sm">{den(a.acquisitionValue)}</TableCell>
                   <TableCell className="text-right text-sm">
                     <span className="text-gray-600">{den(a.accumulated)}</span>
-                    <div className="text-xs text-gray-400">{a.rate}% год.</div>
+                    <div className="text-xs text-gray-400">{fmtQty(a.rate, 2)}% год.</div>
                   </TableCell>
                   <TableCell className="text-right">
                     <span className="font-bold">{den(a.bookValue)}</span>
@@ -309,7 +310,7 @@ export default function Assets() {
             </div>
             <p className="text-xs text-gray-400">
               Стапката и корисниот век се поврзани — менуваш едно, другото се пресметува.
-              Месечна амортизација ≈ {den(((Number(form.acquisitionValue) || 0) - (Number(form.salvageValue) || 0)) * (Number(form.rate) || 0) / 100 / 12)} ден.
+              Месечна амортизација ≈ {den(((Number(form.acquisitionValue) || 0) - (Number(form.salvageValue) || 0)) * (Number(form.rate) || 0) / 100 / 12)} ден
             </p>
             <div className="grid grid-cols-2 gap-4">
               <div className="space-y-2">

@@ -67,12 +67,12 @@ export default function DealFlow({ quotationId, orderId, onProforma, compact = f
 
   return (
     <div className="rounded-xl border bg-white">
-      <div className={`grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 ${compact ? "" : "border-b"}`}>
+      <div className={`grid grid-cols-2 gap-px overflow-hidden bg-border sm:grid-cols-4 lg:grid-cols-8 ${compact ? "rounded-xl" : "rounded-t-xl border-b"}`}>
         {deal.stages.map((s, i) => {
           const done = s.status === "done", cur = s.status === "current", skip = s.status === "skipped";
           return (
             <button key={s.key} onClick={() => s.href && navigate(s.href)} disabled={!s.href}
-              className={`relative text-left px-3 lg:px-2 py-2.5 border-r last:border-r-0 ${cur ? "bg-primary/10" : ""} ${s.href ? "hover:bg-gray-50" : "cursor-default"}`}
+              className={`relative flex min-w-0 flex-col items-start justify-start bg-card px-3 py-2.5 text-left lg:px-2 ${cur ? "after:pointer-events-none after:absolute after:inset-0 after:bg-primary/10" : ""} ${s.href ? "hover:bg-gray-50" : "cursor-default"}`}
               title={s.detail}>
               <div className="flex items-start gap-1.5 lg:gap-1">
                 <span className={`h-5 w-5 shrink-0 rounded-full flex items-center justify-center text-[11px] font-bold

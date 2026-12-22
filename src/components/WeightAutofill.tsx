@@ -1,4 +1,5 @@
 import { useState, useEffect, useMemo } from "react";
+import { fmtQty, unitMk } from "@/lib/format";
 import { trpc } from "@/providers/trpc";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -14,7 +15,6 @@ import {
 } from "@/components/ui/select";
 import { DENSITIES } from "@contracts/weight-geometry";
 
-const UNIT_MK: Record<string, string> = { kg: "кг", m: "м", m2: "м²", pcs: "ком", l: "л", sheet: "табла" };
 
 export function WeightAutofill({ onDone }: { onDone: () => void }) {
   const [open, setOpen] = useState(false);
@@ -216,17 +216,17 @@ export function WeightAutofill({ onDone }: { onDone: () => void }) {
                             return (
                               <>
                                 <span className={`font-bold ${e.changed ? "text-orange-700" : ""}`}>
-                                  {e.weight.toFixed(3)}
+                                  {fmtQty(e.weight)}
                                 </span>
-                                <span className="text-xs text-gray-400 ml-1">кг/{UNIT_MK[r.unit] ?? r.unit}</span>
+                                <span className="text-xs text-gray-400 ml-1">кг/{unitMk(r.unit)}</span>
                                 {e.changed && (
                                   <div className="text-xs text-gray-400">
-                                    беше {r.weightPerUnit.toFixed(3)} за {r.material.toLowerCase()}
+                                    беше {fmtQty(r.weightPerUnit)} за {r.material.toLowerCase()}
                                   </div>
                                 )}
                                 {r.currentWeight > 0 && !e.changed && (
                                   <div className="text-xs text-blue-600">
-                                    беше {Number(r.currentWeight).toFixed(3)}
+                                    беше {fmtQty(r.currentWeight)}
                                   </div>
                                 )}
                               </>

@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { curMk, fmtMoney, fmtPrice, fmtQty, unitMk } from "@/lib/format";
 import { trpc } from "@/providers/trpc";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -10,7 +11,7 @@ import SearchPick from "@/components/SearchPick";
 import { toast } from "sonner";
 import { Plus, Trash2, Mail, CheckCircle2, AlertTriangle, ShieldCheck } from "lucide-react";
 
-const fmt = (n: number | null | undefined) => (n === null || n === undefined ? "—" : n.toLocaleString("mk-MK", { maximumFractionDigits: 2 }));
+const fmt = (n: number | null | undefined) => (n === null || n === undefined ? "—" : fmtMoney(n));
 const fmtD = (d?: string | null) => (d ? `${d.slice(8, 10)}.${d.slice(5, 7)}.${d.slice(0, 4)}` : "—");
 const ymd = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 const ST: Record<string, string> = { draft: "нацрт", sent: "пратено", answered: "има одговори", ordered: "нарачано" };
@@ -69,7 +70,7 @@ function RfqCreate({ onClose }: { onClose: (id?: number) => void }) {
             <div key={i} className="grid grid-cols-[1fr_4rem_1.5rem] sm:grid-cols-[1fr_1fr_6rem_4rem_1.5rem] gap-1.5 [&>*:nth-child(-n+2)]:col-span-3 sm:[&>*:nth-child(-n+2)]:col-span-1">
               <SearchPick items={matItems} value={it.materialId} onChange={(v) => { const m = (mats ?? []).find((x: any) => x.id === v); setItems(items.map((x, j) => j === i ? { ...x, materialId: v, description: x.description || (m?.name ?? ""), unit: m?.unit ?? x.unit } : x)); }} placeholder="Материјал" />
               <Input className="h-9" placeholder="Опис" value={it.description} onChange={(e) => setItems(items.map((x, j) => j === i ? { ...x, description: e.target.value } : x))} />
-              <Input className="h-9" placeholder="Количина" value={it.quantity} onChange={(e) => setItems(items.map((x, j) => j === i ? { ...x, quantity: e.target.value } : x))} />
+              <Input inputMode="decimal" className="h-9" placeholder="Количина" value={it.quantity} onChange={(e) => setItems(items.map((x, j) => j === i ? { ...x, quantity: e.target.value } : x))} />
               <Input className="h-9" placeholder="ЕМ" value={it.unit} onChange={(e) => setItems(items.map((x, j) => j === i ? { ...x, unit: e.target.value } : x))} />
               <button className="text-gray-400 hover:text-red-600" onClick={() => setItems(items.filter((_, j) => j !== i))}><Trash2 className="h-3.5 w-3.5" /></button>
             </div>
@@ -102,7 +103,7 @@ function RfqDetail({ id, onClose }: { id: number; onClose: () => void }) {
   const choose = trpc.purch.rfqChoose.useMutation({ onSuccess: (r) => { toast.success(`Направена набавна нарачка ${r.poNumber} (нацрт)`); inv(); utils.procurement.poList.invalidate(); }, onError: (e) => toast.error(e.message) });
   if (!data) return null;
   const mailto = (o: any) => {
-    const body = `Почитувани,\n\nВе молиме за понуда (цена по единица и рок на испорака) за:\n\n${data.items.map((i, k) => `${k + 1}. ${i.description} — ${i.quantity} ${i.unit ?? ""}`).join("\n")}\n${data.neededBy ? `\nПотребно до: ${fmtD(data.neededBy)}\n` : ""}\nБарање бр. ${data.number}\n\nСо почит,\n${settings?.name ?? ""}`;
+    const body = `Почитувани,\n\nВе молиме за понуда (цена по единица и рок на испорака) за:\n\n${data.items.map((i, k) => `${k + 1}. ${i.description} — ${fmtQty(i.quantity)} ${unitMk(i.unit)}`).join("\n")}\n${data.neededBy ? `\nПотребно до: ${fmtD(data.neededBy)}\n` : ""}\nБарање бр. ${data.number}\n\nСо почит,\n${settings?.name ?? ""}`;
     window.location.href = `mailto:${o.email ?? ""}?subject=${encodeURIComponent(`Барање за понуда ${data.number} — ${data.title}`)}&body=${encodeURIComponent(body)}`;
     sent.mutate({ rfqSupplierId: o.id });
   };
@@ -117,11 +118,11 @@ function RfqDetail({ id, onClose }: { id: number; onClose: () => void }) {
             <tbody>
               {data.items.map((i) => (
                 <tr key={i.id} className="border-b border-gray-100">
-                  <td className="py-1.5">{i.description}</td><td className="text-right">{i.quantity} {i.unit}</td>
+                  <td className="py-1.5">{i.description}</td><td className="text-right whitespace-nowrap">{fmtQty(i.quantity)} {unitMk(i.unit)}</td>
                   {data.offers.map((o) => {
                     const p = o.prices[i.id]; const best = data.best[i.id];
-                    return <td key={o.id} className="text-right px-2">{o.respondedAt && !resp[o.id] ? <span className={p && p === best ? "font-bold text-emerald-700" : ""}>{fmt(p)}</span>
-                      : <Input className="h-7 w-24 ml-auto text-right text-xs" placeholder="цена" value={resp[o.id]?.[i.id] ?? (p ? String(p) : "")} onChange={(e) => setResp({ ...resp, [o.id]: { ...(resp[o.id] ?? {}), [i.id]: e.target.value } })} />}</td>;
+                    return <td key={o.id} className="text-right px-2">{o.respondedAt && !resp[o.id] ? <span className={p && p === best ? "font-bold text-emerald-700" : ""}>{p ? fmtPrice(p) : "—"}</span>
+                      : <Input inputMode="decimal" className="h-7 w-24 ml-auto text-right text-xs" placeholder="цена" value={resp[o.id]?.[i.id] ?? (p ? String(p) : "")} onChange={(e) => setResp({ ...resp, [o.id]: { ...(resp[o.id] ?? {}), [i.id]: e.target.value } })} />}</td>;
                   })}
                 </tr>
               ))}
@@ -165,7 +166,7 @@ export function PricesTab() {
         <div className="flex flex-wrap items-end gap-2">
           <div className="w-56"><SearchPick items={supItems} value={f.supplierId} onChange={(v) => setF({ ...f, supplierId: v })} placeholder="Добавувач" /></div>
           <div className="flex-1 min-w-[14rem]"><SearchPick items={matItems} value={f.materialId} onChange={(v) => setF({ ...f, materialId: v })} placeholder="Материјал" /></div>
-          <Input className="h-9 w-28" placeholder="Цена" value={f.price} onChange={(e) => setF({ ...f, price: e.target.value })} />
+          <Input inputMode="decimal" className="h-9 w-28" placeholder="Цена" value={f.price} onChange={(e) => setF({ ...f, price: e.target.value })} />
           <Input className="h-9 w-24" placeholder="Рок д." value={f.leadDays} onChange={(e) => setF({ ...f, leadDays: e.target.value })} />
           <Button className="h-9" disabled={!f.supplierId || !f.materialId || !(parseFloat(f.price) > 0)} onClick={() => save.mutate({ supplierId: f.supplierId!, materialId: f.materialId!, price: parseFloat(f.price), leadDays: f.leadDays ? parseInt(f.leadDays) : null })}>Зачувај</Button>
           <Button className="h-9" variant="outline" disabled={fromRec.isPending} onClick={() => fromRec.mutate()}>Од приемниците</Button>
@@ -176,7 +177,7 @@ export function PricesTab() {
         {!data?.length ? <p className="py-8 text-center text-sm text-gray-400">Нема цени</p> : data.map((r) => (
           <div key={r.id} className="flex flex-wrap items-center gap-3 border-b last:border-b-0 px-4 py-1.5 text-sm">
             <span className="flex-1">{r.material}</span><span className="w-48">{r.supplier}</span>
-            <span className={`w-32 text-right tabular-nums ${best.get(r.materialId) === r.price ? "font-bold text-emerald-700" : ""}`}>{fmt(r.price)} {r.currency === "MKD" ? "ден" : r.currency}/{r.unit}</span>
+            <span className={`w-32 text-right tabular-nums ${best.get(r.materialId) === r.price ? "font-bold text-emerald-700" : ""}`}>{fmtPrice(r.price)} {curMk(r.currency)}/{unitMk(r.unit)}</span>
             <span className="w-20 text-xs text-gray-500">{r.leadDays !== null ? `${r.leadDays} д.` : ""}</span>
             <span className="w-36 text-xs text-gray-400">{r.source} · {fmtD(r.validFrom)}</span>
             <button className="text-gray-400 hover:text-red-600" onClick={() => del.mutate({ id: r.id })}><Trash2 className="h-3.5 w-3.5" /></button>
@@ -234,7 +235,7 @@ export function ApprovalsBar() {
         <ShieldCheck className="h-4 w-4 text-primary" />
         <span>{data?.threshold ? `Набавни нарачки над ${fmt(data.threshold)} ден бараат одобрување од администратор пред праќање.` : "Нема праг за одобрување на набавни нарачки."}</span>
         {isAdmin && !edit && <Button size="sm" variant="ghost" className="h-7" onClick={() => { setThr(data?.threshold ? String(data.threshold) : ""); setEdit(true); }}>Промени</Button>}
-        {edit && <><Input className="h-7 w-32" placeholder="праг (ден)" value={thr} onChange={(e) => setThr(e.target.value)} /><Button size="sm" className="h-7" onClick={() => saveThr.mutate({ threshold: thr ? parseFloat(thr) : null })}>Зачувај</Button></>}
+        {edit && <><Input inputMode="decimal" className="h-7 w-32" placeholder="праг (ден)" value={thr} onChange={(e) => setThr(e.target.value)} /><Button size="sm" className="h-7" onClick={() => saveThr.mutate({ threshold: thr ? parseFloat(thr) : null })}>Зачувај</Button></>}
       </div>
       {(data?.list ?? []).map((p) => (
         <div key={p.id} className="flex items-center gap-3 border-t pt-1.5">
