@@ -23,6 +23,7 @@ import SettleTab from "@/components/SettleTab";
 import SearchPick from "@/components/SearchPick";
 import { BookOpen, Scale, FileSpreadsheet, Receipt, Wallet, Landmark, Coins, ListTree, RefreshCw, Plus, Trash2, AlertTriangle, Download, TrendingUp, ListChecks, Lock, Undo2, CalendarCheck, FileBarChart, Handshake } from "lucide-react";
 import { todayIso } from "@/lib/utils";
+import { fmtQty } from "@/lib/format";
 import { PageTitle } from "@/components/layout/PageHeader";
 import StatStrip from "@/components/StatStrip";
 
@@ -513,7 +514,7 @@ function VatTab() {
                   <TableCell className="whitespace-nowrap">{fmtDate(r.date)}</TableCell>
                   <TableCell>{r.partner}{r.foreign && <span className="text-xs text-gray-400"> · {r.country || r.currency}</span>}</TableCell>
                   <TableCell className="text-xs text-gray-500">{r.taxId}</TableCell>
-                  <TableCell className="text-right">{r.vatRate}%</TableCell>
+                  <TableCell className="text-right">{fmtQty(r.vatRate, 2)}%</TableCell>
                   <TableCell className="text-right tabular-nums">{fmt(r.baseMkd)}</TableCell>
                   <TableCell className="text-right tabular-nums">{fmt(r.vatMkd)}</TableCell>
                   <TableCell className="text-right tabular-nums font-medium">{fmt(r.totalMkd)}</TableCell>
@@ -683,7 +684,7 @@ function RatesTab() {
               : main.map(r => (
                 <TableRow key={r.date + r.currency}>
                   <TableCell>{fmtDate(r.date)}</TableCell><TableCell className="font-medium">{r.currency}</TableCell>
-                  <TableCell className="text-right tabular-nums">{r.rate.toFixed(4)}</TableCell>
+                  <TableCell className="text-right tabular-nums">{fmtQty(r.rate, 4)}</TableCell>
                   <TableCell><Badge variant="outline" className="font-normal">{r.source === "nbrm" ? "НБРМ" : "рачно"}</Badge></TableCell>
                 </TableRow>
               ))}
@@ -775,7 +776,7 @@ function ProfitTab() {
         { label: "Приход", value: fmt(t?.revenue), unit: "ден", hint: `од ${t?.counted ?? 0} нарачки со познат трошок` },
         { label: "Планиран трошок", value: fmt(t?.plannedCost), unit: "ден" },
         { label: "Реален трошок", value: fmt(t?.actualCost), unit: "ден" },
-        { label: "Добивка", value: fmt(t?.profit), unit: "ден", tone: !t?.counted ? undefined : (t.profit ?? 0) >= 0 ? "good" : "bad", hint: margin !== null ? `маржа ${margin.toFixed(1)}%` : undefined },
+        { label: "Добивка", value: fmt(t?.profit), unit: "ден", tone: !t?.counted ? undefined : (t.profit ?? 0) >= 0 ? "good" : "bad", hint: margin !== null ? `маржа ${fmtQty(margin, 1)}%` : undefined },
       ]} />
       <Card><CardContent className="p-0">
         <Table>
@@ -814,7 +815,7 @@ function ProfitTab() {
                           <div className="h-1.5 flex-1 rounded-full bg-gray-100 overflow-hidden">
                             <div className={`h-full rounded-full ${m >= 20 ? "bg-emerald-500" : m >= 0 ? "bg-warning" : "bg-red-500"}`} style={{ width: `${Math.min(100, Math.abs(m))}%` }} />
                           </div>
-                          <span className={`text-xs tabular-nums w-12 text-right ${m < 0 ? "text-red-600" : ""}`}>{m.toFixed(1)}%</span>
+                          <span className={`text-xs tabular-nums w-12 text-right ${m < 0 ? "text-red-600" : ""}`}>{fmtQty(m, 1)}%</span>
                         </div>
                       )}
                     </TableCell>

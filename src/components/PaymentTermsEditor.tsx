@@ -1,4 +1,5 @@
 import { Button } from "@/components/ui/button";
+import { fmtMoney } from "@/lib/format";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Plus } from "lucide-react";
@@ -42,7 +43,7 @@ export function PaymentTermsEditor({ value, onChange, total, currency }: {
           </Select>
           {total !== undefined && (
             <span className="text-xs text-gray-500 text-right whitespace-nowrap sm:w-28">
-              {(total * (row.percent || 0) / 100).toLocaleString("mk-MK", { maximumFractionDigits: 2 })} {currency}
+              {fmtMoney(total * (row.percent || 0) / 100)} {currency}
             </span>
           )}
           <Button type="button" size="sm" variant="ghost" className="h-7 w-7 p-0 text-red-500"

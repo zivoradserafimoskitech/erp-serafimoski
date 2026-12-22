@@ -12,6 +12,7 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/compone
 import SearchPick from "@/components/SearchPick";
 import SendEmailDialog from "@/components/SendEmailDialog";
 import { printQualityIssue, qualityIssueHtml } from "@/lib/print-documents";
+import { fmtMoney } from "@/lib/format";
 import { toast } from "sonner";
 import { Factory, UserX, Truck, Package, Hammer, Mail, Printer, CheckCircle2, Trash2, Pencil, ExternalLink, Wallet } from "lucide-react";
 
@@ -22,7 +23,7 @@ const KIND: Record<string, { label: string; cls: string }> = {
 };
 const STATUS: Record<string, string> = { open: "Отворена", in_progress: "Во решавање", closed: "Затворена" };
 const fmtDate = (d?: string | null) => (d ? `${d.slice(8, 10)}.${d.slice(5, 7)}.${d.slice(0, 4)}` : "—");
-const money = (n: number) => n.toLocaleString("mk-MK", { maximumFractionDigits: 2 });
+const money = fmtMoney;
 
 /** Преглед на неусогласеност: врски до налог/клиент/добавувач/материјал и корекции (доработка, рекламација, мерка). */
 export default function QualityIssueDetailDialog({ issue, onClose }: { issue: any | null; onClose: () => void }) {

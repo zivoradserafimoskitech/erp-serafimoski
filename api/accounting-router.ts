@@ -6,6 +6,7 @@ import { createRouter, publicQuery } from "./middleware";
 import { listLimit } from "./list-limit";
 import { openDocs, refreshPaymentStatus, assertNoPayments, manualPartnerBalances, advanceAllocations, paidByDoc, type OpenDoc, type PayWarning } from "./payment-status";
 import { guessExpenseAccount, toMkd, vatMismatch, round2 } from "@contracts/finance";
+import { fmtMoney, fmtQty } from "@contracts/format";
 import { loadRates, iso } from "./rates-helper";
 import { assertOpen } from "./period-lock";
 import { assertSequential, nextSequential, isLastInSequence, isDraftNumber, seqKindOf } from "./invoice-numbering";
@@ -263,7 +264,7 @@ export const accountingRouter = createRouter({
             const totalStock = stock.reduce((sum: any, s: any) => sum + parseFloat(String(s.quantity)), 0);
             const qty = parseFloat(item.quantity);
             if (totalStock < qty) {
-              throw new Error(`Нема доволно залиха за ${item.description}. На залиха: ${totalStock.toFixed(3)}, потребно: ${qty.toFixed(3)}`);
+              throw new Error(`Нема доволно залиха за ${item.description}. На залиха: ${fmtQty(totalStock)}, потребно: ${fmtQty(qty)}`);
             }
           }
         }
@@ -1715,7 +1716,7 @@ export const accountingRouter = createRouter({
         const prev = (await getPool().query(
           `SELECT COALESCE(SUM(ABS(subtotal)),0) s FROM invoices WHERE invoice_type = 'credit_note' AND original_invoice_id = $1 AND status <> 'cancelled'`, [input.invoiceId])).rows[0];
         const leftBase = Math.round((Math.abs(Number(orig.subtotal)) - Number(prev.s)) * 100) / 100;
-        if (subtotal - leftBase > 0.005) throw new TRPCError({ code: "BAD_REQUEST", message: `Книжното (${subtotal.toFixed(2)}) го надминува остатокот од фактурата ${orig.invoice_number} (${leftBase.toFixed(2)})` });
+        if (subtotal - leftBase > 0.005) throw new TRPCError({ code: "BAD_REQUEST", message: `Книжното (${fmtMoney(subtotal)}) го надминува остатокот од фактурата ${orig.invoice_number} (${fmtMoney(leftBase)})` });
       }
       const number = await getNextDocNumber("salesReturn").catch(async () => {
         const y = Number(mkToday().slice(0, 4));
@@ -1740,7 +1741,7 @@ export const accountingRouter = createRouter({
           const returned = await alreadyReturnedQty({ orderItemId: it.orderItemId });
           const max = returnableQty(Number(oi.delivered_qty), returned);
           if (qty - max > 0.0005) {
-            throw new Error(`„${it.description}“: бараш ${qty}, може да се врати најмногу ${max} (испорачано ${oi.delivered_qty}, веќе вратено ${returned})`);
+            throw new Error(`„${it.description}“: бараш ${fmtQty(qty)}, може да се врати најмногу ${fmtQty(max)} (испорачано ${fmtQty(oi.delivered_qty)}, веќе вратено ${fmtQty(returned)})`);
           }
         } else if (it.productId && input.invoiceId) {
           const returned = await alreadyReturnedQty({ productId: it.productId, invoiceId: input.invoiceId });
@@ -1751,7 +1752,7 @@ export const accountingRouter = createRouter({
             [input.invoiceId, it.productId])).rows[0];
           const max = returnableQty(Number(invLine?.q ?? 0), returned);
           if (max > 0 && qty - max > 0.0005) {
-            throw new Error(`„${it.description}“: бараш ${qty}, може да се врати најмногу ${max} од фактурата`);
+            throw new Error(`„${it.description}“: бараш ${fmtQty(qty)}, може да се врати најмногу ${fmtQty(max)} од фактурата`);
           }
         }
         await getPool().query(

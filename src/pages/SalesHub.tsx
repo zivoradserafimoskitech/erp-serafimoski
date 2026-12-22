@@ -51,7 +51,7 @@ export default function SalesHub() {
         { label: "Очекувана вредност во тек", value: fmt(weighted), unit: "ден", to: "/crm", hint: `вредност × веројатност, во денари${stats?.noRate ? ` · ${stats.noRate} без курс` : ""}` },
         { label: "Добиени понуди", value: stats?.quotes.won ?? 0, unit: `од ${stats?.quotes.total ?? 0}`, to: "/ponudi", hint: "од почетокот на годината" },
         { label: "Успешност на понуди", value: stats?.quotes.winRate == null ? "—" : `${Math.round(stats.quotes.winRate * 100)}%`, to: "/ponudi" },
-        { label: "Нарачки во тек", value: openDeals, to: "/tek" },
+        { label: "Понуди и нарачки во тек", value: openDeals, to: "/tek", hint: "од понуда до наплата" },
       ]} />
 
       <LinkGrid items={tiles.map((t) => ({ key: t.to, to: t.to, title: t.title, description: t.desc, icon: t.icon }))} />

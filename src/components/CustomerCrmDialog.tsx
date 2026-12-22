@@ -9,10 +9,11 @@ import { DateInput } from "@/components/ui/date-input";
 import SearchPick from "@/components/SearchPick";
 import { toast } from "sonner";
 import { formatDateTime } from "@/lib/utils";
+import { fmtMoney, fmtQty } from "@/lib/format";
 import { ACT } from "@/pages/Crm";
 import { Link2, Copy, Trash2, StickyNote, AlertTriangle } from "lucide-react";
 
-const fmt = (n: number | null | undefined) => (n === null || n === undefined ? "—" : n.toLocaleString("mk-MK", { maximumFractionDigits: 2 }));
+const fmt = (n: number | null | undefined) => (n === null || n === undefined ? "—" : fmtMoney(n));
 const fmtD = (d?: string | null) => (d ? `${d.slice(8, 10)}.${d.slice(5, 7)}.${d.slice(0, 4)}` : "");
 
 /** Картон на клиент: продажни услови и посебни цени, активности, таен линк за порталот. */
@@ -40,7 +41,7 @@ export default function CustomerCrmDialog({ customer, onClose }: { customer: { i
 
 function PotentialSales({ customerId }: { customerId: number }) {
   const { data, isLoading } = trpc.crm.oppList.useQuery({ customerId, includeClosed: true });
-  const fmt = (n: number) => n.toLocaleString("mk-MK", { maximumFractionDigits: 0 });
+  const fmt = (n: number) => fmtQty(n, 0);
   if (isLoading) return <p className="text-sm text-gray-400 py-4">Се вчитува…</p>;
   if (!data?.length) {
     return (
@@ -98,9 +99,9 @@ function Terms({ customerId }: { customerId: number }) {
       </div>
       {over && <p className="text-xs text-red-700 flex items-center gap-1"><AlertTriangle className="h-3.5 w-3.5" />Клиентот е над кредитниот лимит — при нова понуда/фактура се прикажува предупредување.</p>}
       <div className="flex flex-wrap items-end gap-2">
-        <div className="space-y-1"><Label className="text-xs">Општ попуст %</Label><Input className="h-9 w-24" value={t.discountPct} onChange={(e) => setT({ ...t, discountPct: e.target.value })} /></div>
-        <div className="space-y-1"><Label className="text-xs">Кредитен лимит (ден)</Label><Input className="h-9 w-36" placeholder="без лимит" value={t.creditLimit} onChange={(e) => setT({ ...t, creditLimit: e.target.value })} /></div>
-        <div className="space-y-1"><Label className="text-xs">Рок на плаќање (денови)</Label><Input className="h-9 w-24" value={t.paymentDays} onChange={(e) => setT({ ...t, paymentDays: e.target.value })} /></div>
+        <div className="space-y-1"><Label className="text-xs">Општ попуст %</Label><Input inputMode="decimal" className="h-9 w-24" value={t.discountPct} onChange={(e) => setT({ ...t, discountPct: e.target.value })} /></div>
+        <div className="space-y-1"><Label className="text-xs">Кредитен лимит (ден)</Label><Input inputMode="decimal" className="h-9 w-36" placeholder="без лимит" value={t.creditLimit} onChange={(e) => setT({ ...t, creditLimit: e.target.value })} /></div>
+        <div className="space-y-1"><Label className="text-xs">Рок на плаќање (денови)</Label><Input inputMode="decimal" className="h-9 w-24" value={t.paymentDays} onChange={(e) => setT({ ...t, paymentDays: e.target.value })} /></div>
         <Button className="h-9" variant="outline" disabled={save.isPending} onClick={() => save.mutate({ customerId, discountPct: parseFloat(t.discountPct) || 0, creditLimit: t.creditLimit ? parseFloat(t.creditLimit) : null, paymentDays: t.paymentDays ? parseInt(t.paymentDays) : null })}>Зачувај услови</Button>
       </div>
       <div className="border-t pt-3 space-y-2">
@@ -110,14 +111,14 @@ function Terms({ customerId }: { customerId: number }) {
           <Select value={p.itemType} onValueChange={(v) => setP({ ...p, itemType: v as any, refId: null })}><SelectTrigger className="h-9 w-32"><SelectValue /></SelectTrigger>
             <SelectContent><SelectItem value="material">Материјал</SelectItem><SelectItem value="service">Услуга</SelectItem><SelectItem value="product">Производ</SelectItem></SelectContent></Select>
           <div className="flex-1 min-w-[14rem]"><SearchPick items={items} value={p.refId} onChange={(v) => setP({ ...p, refId: v })} placeholder="Ставка" /></div>
-          <Input className="h-9 w-28" placeholder="цена" value={p.price} onChange={(e) => setP({ ...p, price: e.target.value })} />
-          <Input className="h-9 w-24" placeholder="или %" value={p.discountPct} onChange={(e) => setP({ ...p, discountPct: e.target.value })} />
+          <Input inputMode="decimal" className="h-9 w-28" placeholder="цена" value={p.price} onChange={(e) => setP({ ...p, price: e.target.value })} />
+          <Input inputMode="decimal" className="h-9 w-24" placeholder="или %" value={p.discountPct} onChange={(e) => setP({ ...p, discountPct: e.target.value })} />
           <Button className="h-9" disabled={!p.refId || (!p.price && !p.discountPct)} onClick={() => savePrice.mutate({ customerId, itemType: p.itemType, refId: p.refId!, price: p.price ? parseFloat(p.price) : null, discountPct: p.discountPct ? parseFloat(p.discountPct) : null })}>Додај</Button>
         </div>
         {data.prices.map((x) => (
           <div key={x.id} className="flex items-center gap-2 text-xs border-t pt-1">
             <span className="w-20 text-gray-500">{x.itemType === "material" ? "материјал" : x.itemType === "service" ? "услуга" : "производ"}</span>
-            <span className="flex-1">{x.item}</span><span className="w-32 text-right">{x.price !== null ? `${fmt(x.price)} ден` : `−${x.discountPct}%`}</span>
+            <span className="flex-1">{x.item}</span><span className="w-32 text-right">{x.price !== null ? `${fmt(x.price)} ден` : `−${fmtQty(x.discountPct, 2)}%`}</span>
             <button className="text-gray-400 hover:text-red-600" onClick={() => delPrice.mutate({ id: x.id })}><Trash2 className="h-3.5 w-3.5" /></button>
           </div>
         ))}

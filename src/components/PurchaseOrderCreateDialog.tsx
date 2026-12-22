@@ -12,12 +12,12 @@ import { isLowStock } from "@contracts/stock";
 import { toast } from "sonner";
 import { ShoppingCart, Truck, CalendarDays, Hash, Check, AlertTriangle, Plus, Trash2, Loader2, UserPlus, StickyNote, X, PackageSearch } from "lucide-react";
 import { todayIso } from "@/lib/utils";
+import { fmtMoney, fmtQty, unitMk } from "@/lib/format";
 
-const UNIT_MK: Record<string, string> = { kg: "кг", m: "м", m2: "м²", pcs: "ком", l: "л", sheet: "табла", hour: "ч", m_cut: "м", bend: "свив." };
 const VAT = 0.18;
 type Row = { key: number; materialId: string; description: string; quantity: string; unitPrice: string };
 const addDays = (n: number) => { const d = new Date(); d.setDate(d.getDate() + n); return d.toISOString().slice(0, 10); };
-const money = (n: number) => n.toLocaleString("mk-MK", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const money = fmtMoney;
 let rowKey = 1;
 const emptyRow = (): Row => ({ key: rowKey++, materialId: "", description: "", quantity: "", unitPrice: "" });
 
@@ -212,7 +212,7 @@ export default function PurchaseOrderCreateDialog({ open, onOpenChange, onCreate
                     {rows.map((r, i) => {
                       const m: any = matById.get(r.materialId);
                       const line = (parseFloat(r.quantity) || 0) * (parseFloat(r.unitPrice) || 0);
-                      const unit = m ? UNIT_MK[m.unit] ?? m.unit : "";
+                      const unit = m ? unitMk(m.unit) : "";
                       const half = (r.materialId || r.quantity || r.unitPrice) && !(r.materialId && parseFloat(r.quantity) > 0);
                       return (
                         <tr key={r.key} className={`border-b last:border-b-0 align-top ${half ? "bg-red-50/40" : ""}`}>
@@ -221,7 +221,7 @@ export default function PurchaseOrderCreateDialog({ open, onOpenChange, onCreate
                             <MaterialPicker materials={materials as any} value={r.materialId} onSelect={(mm) => pickMaterial(r.key, mm)} placeholder="Избери материјал…" />
                             {m && (
                               <div className={`mt-1 text-xs ${isLowStock(m) ? "text-red-600" : "text-gray-400"}`}>
-                                На залиха {parseFloat(m.currentStock) || 0} {unit}{parseFloat(m.minStock) > 0 ? ` · мин. ${parseFloat(m.minStock)}` : ""}
+                                На залиха {fmtQty(m.currentStock)} {unit}{parseFloat(m.minStock) > 0 ? ` · мин. ${fmtQty(m.minStock)}` : ""}
                                 {parseFloat(m.lastPurchasePrice) > 0 && <> · последна цена {money(parseFloat(m.lastPurchasePrice))}</>}
                               </div>
                             )}
@@ -248,9 +248,9 @@ export default function PurchaseOrderCreateDialog({ open, onOpenChange, onCreate
               </div>
               <div className="flex justify-end border-t bg-gray-50/60 px-4 py-3">
                 <dl className="text-sm grid grid-cols-[auto_auto] gap-x-6 gap-y-1">
-                  <dt className="text-gray-500">Износ без ДДВ</dt><dd className="text-right tabular-nums">{money(net)} ден.</dd>
-                  <dt className="text-gray-500">ДДВ 18%</dt><dd className="text-right tabular-nums">{money(net * VAT)} ден.</dd>
-                  <dt className="font-semibold text-gray-900">Вкупно со ДДВ</dt><dd className="text-right tabular-nums font-semibold text-gray-900">{money(net * (1 + VAT))} ден.</dd>
+                  <dt className="text-gray-500">Износ без ДДВ</dt><dd className="text-right tabular-nums">{money(net)} ден</dd>
+                  <dt className="text-gray-500">ДДВ 18%</dt><dd className="text-right tabular-nums">{money(net * VAT)} ден</dd>
+                  <dt className="font-semibold text-gray-900">Вкупно со ДДВ</dt><dd className="text-right tabular-nums font-semibold text-gray-900">{money(net * (1 + VAT))} ден</dd>
                 </dl>
               </div>
             </div>

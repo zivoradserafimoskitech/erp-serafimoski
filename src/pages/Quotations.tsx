@@ -6,6 +6,7 @@ import SendEmailDialog from "@/components/SendEmailDialog";
 import DealFlow from "@/components/DealFlow";
 import { useSearchParams } from "react-router";
 import { formatDate } from "@/lib/utils";
+import { curMk, fmtAmount, fmtMoney, fmtQty, inputNum, unitMk } from "@/lib/format";
 import { trpc } from "@/providers/trpc";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -66,7 +67,7 @@ export default function Quotations() {
 
   const { data: companySettings } = trpc.settings.settingsGet.useQuery();
   const quoToWO = trpc.quotation.quotationToWorkOrder.useMutation({ onSuccess: (d) => toast.success(`Креиран налог ${d.woNumber} (${d.materialsCopied} материјали од естимација)`) });
-  const { data: qDetail } = trpc.quotation.quotationById.useQuery({ id: selQ! }, { enabled: !!selQ });
+  const { data: qDetail, isFetched: qFetched } = trpc.quotation.quotationById.useQuery({ id: selQ! }, { enabled: !!selQ });
 
   const DEFAULT_SCHEDULE: Installment[] = [{ percent: 100, when: "after_invoice", days: 14 }];
   // Стари понуди имаат само текст („14 дена“) -- претвори го во рата по фактура
@@ -279,11 +280,11 @@ export default function Quotations() {
     setQSchedule(scheduleFrom(qDetail.paymentSchedule, qDetail.paymentTerms));
     setQItems((qDetail.items ?? []).map((i: any) => ({
       itemType: i.itemType, referenceId: i.referenceId ?? null, description: i.description,
-      quantity: i.quantity, unit: i.unit, unitPrice: i.unitPrice, totalPrice: i.totalPrice,
+      quantity: inputNum(i.quantity), unit: i.unit, unitPrice: inputNum(i.unitPrice), totalPrice: i.totalPrice,
       notes: i.notes ?? "", sortOrder: i.sortOrder ?? 0,
       weightPerUnit: String(i.weightPerUnit ?? "0"), weightKg: String(i.weightKg ?? "0"),
       priceMode: (i.priceMode === "kg" ? "kg" : "unit") as "unit" | "kg",
-      pricePerKg: String(i.pricePerKg ?? "0"),
+      pricePerKg: inputNum(i.pricePerKg) || "0",
       unitCost: String(i.unitCost ?? "0"), totalCost: String(i.totalCost ?? "0"),
     })));
     setEditingId(qDetail.id);
@@ -364,6 +365,8 @@ export default function Quotations() {
 
   const removeItem = (idx: number) => setQItems(qItems.filter((_, i) => i !== idx));
 
+  // празно поле не е „без ДДВ“: корисникот штотуку ја менува стапката
+  const noVat = qForm.vatRate !== "" && Number(qForm.vatRate) === 0;
   const calcTotals = () => {
     const sub = qItems.reduce((s, i) => s + parseFloat(i.totalPrice), 0);
     const vr = parseFloat(qForm.vatRate);
@@ -441,24 +444,24 @@ export default function Quotations() {
                     <div className="space-y-2"><Label>Важи до</Label><DateInput value={qForm.validUntil} onChange={e => setQForm({ ...qForm, validUntil: e.target.value })} /></div>
                   </div>
                   <div className="grid grid-cols-2 gap-3">
-                    <div className="space-y-2"><Label>Испорака (денови)</Label><Input value={qForm.deliveryDays} onChange={e => setQForm({ ...qForm, deliveryDays: e.target.value })} /></div>
-                    <div className="space-y-2"><Label>Валута</Label><Select value={qForm.currency} onValueChange={v => setQForm({ ...qForm, currency: v, vatRate: isForeign(qForm.customerId, v) ? "0" : (Number(qForm.vatRate) === 0 ? "18" : qForm.vatRate) })}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent><SelectItem value="MKD">MKD</SelectItem><SelectItem value="EUR">EUR</SelectItem><SelectItem value="USD">USD</SelectItem></SelectContent></Select></div>
+                    <div className="space-y-2"><Label>Испорака (денови)</Label><Input inputMode="decimal" value={qForm.deliveryDays} onChange={e => setQForm({ ...qForm, deliveryDays: e.target.value })} /></div>
+                    <div className="space-y-2"><Label>Валута</Label><Select value={qForm.currency} onValueChange={v => setQForm({ ...qForm, currency: v, vatRate: isForeign(qForm.customerId, v) ? "0" : (noVat ? "18" : qForm.vatRate) })}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent><SelectItem value="MKD">MKD</SelectItem><SelectItem value="EUR">EUR</SelectItem><SelectItem value="USD">USD</SelectItem></SelectContent></Select></div>
                   </div>
                   <div className="space-y-2"><Label>Продавач</Label><Input value={qForm.salesperson} onChange={e => setQForm({ ...qForm, salesperson: e.target.value })} placeholder="Име на продавач / комерцијалист" /></div>
                   <div className="flex flex-wrap items-center gap-4 rounded-md border px-3 py-2 bg-gray-50">
                     <label className="flex items-center gap-2 text-sm">
-                      <input type="checkbox" checked={Number(qForm.vatRate) === 0} onChange={e => setQForm({ ...qForm, vatRate: e.target.checked ? "0" : "18" })} />
+                      <input type="checkbox" checked={noVat} onChange={e => setQForm({ ...qForm, vatRate: e.target.checked ? "0" : "18" })} />
                       Извоз / странство — без ДДВ
                     </label>
-                    {Number(qForm.vatRate) !== 0 && (
+                    {!noVat && (
                       <label className="flex items-center gap-2 text-sm">ДДВ %
-                        <Input type="number" className="w-20 h-8" value={qForm.vatRate} onChange={e => setQForm({ ...qForm, vatRate: e.target.value })} />
+                        <Input type="number" min={0} step="any" required className="w-20 h-8" value={qForm.vatRate} onChange={e => setQForm({ ...qForm, vatRate: e.target.value })} />
                       </label>
                     )}
                     {credit && (credit.over || credit.overdueCount > 0 || credit.blocked) && (
                       <span className="text-xs text-red-700 block">{credit.blocked ? "БЛОКИРАНО: строг кредитен лимит (CREDIT_LIMIT_STRICT). " : ""}{credit.over ? `Над кредитниот лимит: отворено ${Math.round(credit.open).toLocaleString("mk-MK")} + оваа понуда > лимит ${Math.round(credit.limit ?? 0).toLocaleString("mk-MK")} ден. ` : ""}{credit.overdueCount ? `${credit.overdueCount} фактури по рок (${Math.round(credit.overdueMkd).toLocaleString("mk-MK")} ден).` : ""}</span>
                     )}
-                    {qForm.customerId && isForeign(qForm.customerId, qForm.currency) && Number(qForm.vatRate) !== 0 && (
+                    {qForm.customerId && isForeign(qForm.customerId, qForm.currency) && !noVat && (
                       <span className="text-xs text-amber-700">Клиентот е од странство / валутата не е денари — обично без ДДВ</span>
                     )}
                   </div>
@@ -472,10 +475,10 @@ export default function Quotations() {
                     <h4 className="font-semibold text-sm">Додади ставки во понуда</h4>
                     <div className="grid grid-cols-2 md:grid-cols-5 gap-2">
                       <MaterialPicker tile={{ icon: Package, label: "Материјал" }} title="Избери материјал" materials={materialsData as any} value={null}
-                        onSelect={(m: any) => addItem("material", m.id, m.name, matUnits[m.unit] || m.unit, String(m.lastPurchasePrice ?? m.avgCost ?? "0"), String(m.weightPerUnit ?? "0"))} />
+                        onSelect={(m: any) => addItem("material", m.id, m.name, matUnits[m.unit] || m.unit, inputNum(m.lastPurchasePrice ?? m.avgCost) || "0", String(m.weightPerUnit ?? "0"))} />
                       <MaterialPicker tile={{ icon: Wrench, label: "Услуга" }} title="Избери услуга" value={null}
                         materials={servicesData?.map((sv: any) => ({ id: sv.id, code: sv.code, name: sv.name, unit: svcUnits[sv.unit] || sv.unit, lastPurchasePrice: sv.saleRate })) as any}
-                        onSelect={(sv: any) => addItem("service", sv.id, sv.name, sv.unit, String(sv.lastPurchasePrice ?? "0"))} />
+                        onSelect={(sv: any) => addItem("service", sv.id, sv.name, sv.unit, inputNum(sv.lastPurchasePrice) || "0")} />
                       <MaterialPicker tile={{ icon: Boxes, label: "Производ (каталог)" }} title="Избери производ — ќе се отвори естиматор" value={null}
                         materials={productsData?.map((p: any) => ({ id: p.id, code: p.code, name: p.name, unit: prodUnits[p.unit] || p.unit, lastPurchasePrice: p.defaultPrice })) as any}
                         onSelect={(p: any) => { setEstProduct(p.id); setEstForm({ area: "", perimeter: "", length: "", quantity: "1", width: "", height: "" }); setEstDialog(true); }} />
@@ -507,8 +510,8 @@ export default function Quotations() {
                                   {Number(item.weightPerUnit ?? 0) > 0 && (
                                     <div className="text-[11px] leading-tight text-gray-400 px-1">
                                       {item.priceMode === "kg"
-                                        ? `= ${Number(item.unitPrice).toFixed(2)} ден/${item.unit}`
-                                        : `= ${Number(item.pricePerKg ?? 0).toFixed(2)} ден/кг`}
+                                        ? `= ${fmtMoney(item.unitPrice)} ден/${unitMk(item.unit)}`
+                                        : `= ${fmtMoney(item.pricePerKg)} ден/кг`}
                                     </div>
                                   )}
                                 </div>
@@ -525,9 +528,9 @@ export default function Quotations() {
                                 )}
                               </div>
                               <span className="text-xs text-right whitespace-nowrap text-gray-500">
-                                {Number(item.weightKg ?? 0) > 0 ? `${Number(item.weightKg).toFixed(1)} кг` : "—"}
+                                {Number(item.weightKg ?? 0) > 0 ? `${fmtQty(item.weightKg, 1)} кг` : "—"}
                               </span>
-                              <span className="ml-auto font-medium text-xs text-right whitespace-nowrap">{Number(item.totalPrice).toLocaleString("mk-MK")}</span>
+                              <span className="ml-auto font-medium text-xs text-right whitespace-nowrap">{fmtMoney(item.totalPrice)}</span>
                               </div>
                               <Button size="sm" variant="ghost" className="h-7 w-7 p-0 text-red-500" onClick={() => removeItem(idx)}>×</Button>
                             </div>
@@ -537,16 +540,16 @@ export default function Quotations() {
                           <div className="flex justify-end text-sm">
                             <span className="text-gray-500">
                               Вкупна тежина: <b className="text-gray-800">
-                                {qItems.reduce((a, i) => a + (Number(i.weightKg ?? 0) || 0), 0).toFixed(2)} кг
+                                {fmtQty(qItems.reduce((a, i) => a + (Number(i.weightKg ?? 0) || 0), 0), 2)} кг
                               </b>
                             </span>
                           </div>
                         )}
                         <div className="flex justify-end gap-4 text-sm">
-                          <span className="text-gray-500">Нето: <b>{calcTotals().subtotal}</b> {qForm.currency}</span>
-                          {Number(qForm.vatRate) === 0
+                          <span className="text-gray-500">Нето: <b>{fmtMoney(calcTotals().subtotal)}</b> {curMk(qForm.currency)}</span>
+                          {noVat
                             ? <span className="text-gray-500">Без ДДВ (извоз)</span>
-                            : <span className="text-gray-500">ДДВ ({qForm.vatRate}%): <b>{calcTotals().vatAmount}</b></span>}
+                            : <span className="text-gray-500">ДДВ ({qForm.vatRate}%): <b>{fmtMoney(calcTotals().vatAmount)}</b></span>}
                           <span className="text-gray-800 font-bold">ВКУПНО: {calcTotals().total} {qForm.currency}</span>
                         </div>
                       </div>
@@ -581,17 +584,17 @@ export default function Quotations() {
                             <SelectTrigger className="text-xs"><SelectValue placeholder="+ услуга" /></SelectTrigger>
                             <SelectContent>{servicesData?.map((s: any) => <SelectItem key={s.id} value={s.id.toString()}>{s.name}</SelectItem>)}</SelectContent>
                           </Select>
-                          <span className="text-xs text-gray-500 pb-2">трошок: <b>{estCost.toLocaleString("mk-MK")}</b> ден</span>
+                          <span className="text-xs text-gray-500 pb-2">трошок: <b>{fmtMoney(estCost)}</b> ден</span>
                         </div>
                         {[...estMats.map((m, i) => ({ kind: "m" as const, i, name: m.name, qty: m.quantity, rate: m.price })), ...estSvcs.map((s, i) => ({ kind: "s" as const, i, name: s.name, qty: s.quantity, rate: s.rate }))].map((row, idx) => (
                           <div key={idx} className="grid grid-cols-[1fr_6rem_2rem] sm:grid-cols-[1fr_5rem_6rem_2rem] gap-2 items-center bg-white border rounded px-2 py-1">
                             <span className="col-span-3 flex min-w-0 items-center gap-1.5 text-xs sm:col-span-1">{row.kind === "m" ? <Package className="h-3.5 w-3.5 shrink-0 text-gray-400" /> : <Wrench className="h-3.5 w-3.5 shrink-0 text-gray-400" />}<span className="truncate">{row.name}</span></span>
                             <Input className="h-7 text-xs" type="number" step="0.001" value={row.qty} onChange={e => row.kind === "m" ? setEstMats(estMats.map((m, j) => j === row.i ? { ...m, quantity: e.target.value } : m)) : setEstSvcs(estSvcs.map((s, j) => j === row.i ? { ...s, quantity: e.target.value } : s))} />
-                            <span className="text-xs text-right">{(Number(row.qty || 0) * row.rate).toLocaleString("mk-MK")} ден</span>
+                            <span className="text-xs text-right">{fmtMoney(Number(row.qty || 0) * row.rate)} ден</span>
                             <Button size="sm" variant="ghost" className="h-6 w-6 p-0 text-red-500" onClick={() => row.kind === "m" ? setEstMats(estMats.filter((_, j) => j !== row.i)) : setEstSvcs(estSvcs.filter((_, j) => j !== row.i))}>×</Button>
                           </div>
                         ))}
-                        {customForm.quantity && estCost > 0 && <p className="text-xs text-gray-600">Трошок по ЕМ: <b>{(estCost / Math.max(Number(customForm.quantity), 1)).toFixed(2)}</b> ден {customForm.salePrice && <>· маржа: <b>{(((Number(customForm.salePrice) * Number(customForm.quantity)) - estCost) / Math.max(estCost, 1) * 100).toFixed(0)}%</b></>}</p>}
+                        {customForm.quantity && estCost > 0 && <p className="text-xs text-gray-600">Трошок по ЕМ: <b>{fmtMoney(estCost / Math.max(Number(customForm.quantity), 1))}</b> ден {customForm.salePrice && <>· маржа: <b>{(((Number(customForm.salePrice) * Number(customForm.quantity)) - estCost) / Math.max(estCost, 1) * 100).toFixed(0)}%</b></>}</p>}
                       </div>
                       <Button className="w-full" disabled={!customForm.name || !customForm.salePrice}
                         onClick={() => {
@@ -698,7 +701,7 @@ export default function Quotations() {
                       <TableCell className="font-mono text-sm font-medium">{q.quoteNumber}</TableCell>
                       <TableCell>{q.customerName} {q.customerCompany ? `(${q.customerCompany})` : ""}</TableCell>
                       <TableCell><Badge className={qStatus[q.status]?.cls}>{qStatus[q.status]?.label}</Badge></TableCell>
-                      <TableCell className="font-medium">{Number(q.totalAmount).toLocaleString("mk-MK")} {q.currency}</TableCell>
+                      <TableCell className="font-medium">{fmtAmount(q.totalAmount, q.currency)}</TableCell>
                       <TableCell className="text-gray-500">{q.deliveryDays} дена</TableCell>
                       <TableCell className="text-gray-500">{formatDate(q.validUntil)}</TableCell>
                       <TableCell>
@@ -735,7 +738,7 @@ export default function Quotations() {
                       <TableCell className="font-medium">{s.name}</TableCell>
                       <TableCell><Badge variant="outline">{svcTypes[s.type]}</Badge></TableCell>
                       <TableCell>{svcUnits[s.unit] || s.unit}</TableCell>
-                      <TableCell className="font-medium">{s.saleRate} ден.</TableCell>
+                      <TableCell className="font-medium">{fmtMoney(s.saleRate)} ден</TableCell>
                       <TableCell><Button size="sm" variant="ghost" className="text-red-500" onClick={() => { if (confirm("Дали сте сигурни?")) delSvc.mutate({ id: s.id }); }}><Trash2 className="h-3.5 w-3.5" /></Button></TableCell>
                     </TableRow>
                   ))}
@@ -761,8 +764,8 @@ export default function Quotations() {
                       <TableCell className="font-medium">{p.name}</TableCell>
                       <TableCell><Badge variant="outline">{prodCats[p.category]}</Badge></TableCell>
                       <TableCell>{prodUnits[p.unit] || p.unit}</TableCell>
-                      <TableCell className="font-medium">{p.defaultPrice} ден.</TableCell>
-                      <TableCell className="text-gray-500">{p.materialCost}+{p.laborCost}</TableCell>
+                      <TableCell className="font-medium">{fmtMoney(p.defaultPrice)} ден</TableCell>
+                      <TableCell className="text-gray-500">{fmtMoney(p.materialCost)} + {fmtMoney(p.laborCost)}</TableCell>
                       <TableCell><Button size="sm" variant="ghost" className="text-red-500" onClick={() => { if (confirm("Дали сте сигурни?")) delProd.mutate({ id: p.id }); }}><Trash2 className="h-3.5 w-3.5" /></Button></TableCell>
                     </TableRow>
                   ))}
@@ -775,10 +778,16 @@ export default function Quotations() {
       {/* Detail Dialog */}
       <Dialog open={detailOpen} onOpenChange={setDetailOpen}>
         <DialogContent className="sm:max-w-5xl max-h-[92vh] overflow-y-auto p-0 gap-0">
+          {!qDetail && (
+            <DialogHeader className="px-4 py-7 text-left sm:px-8">
+              <DialogTitle className="text-2xl">Понуда</DialogTitle>
+              <p className="text-sm text-muted-foreground">{qFetched ? "Понудата не е најдена." : "Се вчитува…"}</p>
+            </DialogHeader>
+          )}
           {qDetail && (
             <>
               {/* Header */}
-              <div className="px-4 sm:px-8 pt-7 pb-5 border-b">
+              <div className="px-4 sm:pl-8 sm:pr-14 pt-7 pb-5 border-b">
                 <DialogHeader className="text-left">
                   <div className="flex flex-wrap items-start justify-between gap-4 lg:flex-nowrap">
                     <div>
@@ -831,12 +840,12 @@ export default function Quotations() {
                   <div className="flex flex-wrap gap-x-6 gap-y-3 sm:gap-x-10">
                     <div>
                       <div className="text-xs font-medium text-gray-500 mb-1">Нето</div>
-                      <div className="text-xl font-semibold text-gray-800">{Number(qDetail.subtotal).toLocaleString("mk-MK")} <span className="text-sm font-normal text-gray-500">{qDetail.currency}</span></div>
+                      <div className="text-xl font-semibold text-gray-800">{fmtMoney(qDetail.subtotal)} <span className="text-sm font-normal text-gray-500">{curMk(qDetail.currency)}</span></div>
                     </div>
                     {Number(qDetail.vatRate) > 0 ? (
                       <div>
                         <div className="text-xs font-medium text-gray-500 mb-1">ДДВ ({Number(qDetail.vatRate)}%)</div>
-                        <div className="text-xl font-semibold text-gray-800">{Number(qDetail.vatAmount).toLocaleString("mk-MK")} <span className="text-sm font-normal text-gray-500">{qDetail.currency}</span></div>
+                        <div className="text-xl font-semibold text-gray-800">{fmtMoney(qDetail.vatAmount)} <span className="text-sm font-normal text-gray-500">{curMk(qDetail.currency)}</span></div>
                       </div>
                     ) : (
                       <div>
@@ -847,7 +856,7 @@ export default function Quotations() {
                   </div>
                   <div className="sm:text-right">
                     <div className="text-xs font-medium text-gray-500 mb-1">Вкупно за плаќање</div>
-                    <div className="text-3xl font-semibold tracking-tight">{Number(qDetail.totalAmount).toLocaleString("mk-MK")} <span className="text-lg font-semibold">{qDetail.currency}</span></div>
+                    <div className="text-3xl font-semibold tracking-tight">{fmtMoney(qDetail.totalAmount)} <span className="text-lg font-semibold">{curMk(qDetail.currency)}</span></div>
                   </div>
                 </div>
 
@@ -905,9 +914,9 @@ export default function Quotations() {
                                   }}><DraftingCompass className="mr-1 inline h-3.5 w-3.5" />{String(i.notes).split(" · ").slice(0, 4).join(" · ")} — преземи DXF</button>
                                 )}
                               </TableCell>
-                              <TableCell className="whitespace-nowrap text-gray-600">{i.quantity} {i.unit}</TableCell>
-                              <TableCell className="text-right text-gray-600">{Number(i.unitPrice).toLocaleString("mk-MK")}</TableCell>
-                              <TableCell className="text-right font-semibold text-gray-800">{Number(i.totalPrice).toLocaleString("mk-MK")}</TableCell>
+                              <TableCell className="whitespace-nowrap text-gray-600">{fmtQty(i.quantity)} {unitMk(i.unit)}</TableCell>
+                              <TableCell className="text-right text-gray-600">{fmtMoney(i.unitPrice)}</TableCell>
+                              <TableCell className="text-right font-semibold text-gray-800">{fmtMoney(i.totalPrice)}</TableCell>
                             </TableRow>
                           ))}
                         </TableBody>
@@ -998,7 +1007,7 @@ export default function Quotations() {
                     <div key={i} className="flex items-center gap-2">
                       <span className="text-xs text-gray-400 w-5 text-right">{i + 1}.</span>
                       <Input value={d} onChange={e => setPf({ ...pf, descriptions: pf.descriptions.map((x, j) => j === i ? e.target.value : x) })} />
-                      <span className="text-xs text-gray-500 whitespace-nowrap">{qDetail.items?.[i]?.quantity} {qDetail.items?.[i]?.unit}</span>
+                      <span className="text-xs text-gray-500 whitespace-nowrap">{fmtQty(qDetail.items?.[i]?.quantity)} {unitMk(qDetail.items?.[i]?.unit)}</span>
                     </div>
                   ))}
                 </div>
@@ -1015,8 +1024,8 @@ export default function Quotations() {
               )}
               {pfPreview && (
                 <div className="rounded-lg bg-blue-50 border border-blue-200 p-3 text-sm flex justify-between">
-                  <span>Основица: <b>{pfPreview.sub.toFixed(2)}</b> · ДДВ: <b>{pfPreview.vat.toFixed(2)}</b></span>
-                  <span className="font-bold text-blue-700">Вкупно: {pfPreview.total.toFixed(2)} {pf.currency}</span>
+                  <span>Основица: <b>{fmtMoney(pfPreview.sub)}</b> · ДДВ: <b>{fmtMoney(pfPreview.vat)}</b></span>
+                  <span className="font-bold text-blue-700">Вкупно: {fmtAmount(pfPreview.total, pf.currency)}</span>
                 </div>
               )}
               <Button className="w-full" disabled={createPf.isPending || pfFactor() === null || !pf.issueDate || scheduleTotal(pf.schedule) !== 100}
@@ -1026,7 +1035,7 @@ export default function Quotations() {
                   const conv = f !== 1
                     ? (pf.language === "en"
                         ? `\nExchange rate: 1 ${pf.currency === "MKD" ? qDetail.currency : pf.currency} = ${pf.rate} MKD.`
-                        : `\nКурс: 1 ${pf.currency === "MKD" ? qDetail.currency : pf.currency} = ${pf.rate} MKD.`)
+                        : `\nКурс: 1 ${pf.currency === "MKD" ? qDetail.currency : pf.currency} = ${fmtQty(pf.rate, 4)} MKD.`)
                     : "";
                   createPf.mutate({
                     quotationId: qDetail.id, language: pf.language, currency: pf.currency, priceFactor: f,
@@ -1111,7 +1120,7 @@ export default function Quotations() {
                 </div>
                 {estNeedsPerimeter && (Number(estForm.area) > 0) && (
                   <p className="col-span-2 sm:col-span-4 text-xs text-gray-500">
-                    Пресметано: {estForm.area} m² површина · {estForm.perimeter} м периметар за рамка
+                    Пресметано: {fmtQty(estForm.area)} м² површина · {fmtQty(estForm.perimeter)} м периметар за рамка
                   </p>
                 )}
               </div>
@@ -1119,18 +1128,18 @@ export default function Quotations() {
             {estimateData && (
               <div className="space-y-3">
                 <div className="flex gap-4 text-sm">
-                  <span className="text-gray-600">Материјал: <b>{estimateData.materialCost} ден</b></span>
-                  <span className="text-gray-600">Услуги: <b>{estimateData.serviceCost} ден</b></span>
-                  <span className="text-gray-800 font-bold">ВКУПНО: {estimateData.totalCost} ден</span>
+                  <span className="text-gray-600">Материјал: <b>{fmtMoney(estimateData.materialCost)} ден</b></span>
+                  <span className="text-gray-600">Услуги: <b>{fmtMoney(estimateData.serviceCost)} ден</b></span>
+                  <span className="text-gray-800 font-bold">ВКУПНО: {fmtMoney(estimateData.totalCost)} ден</span>
                 </div>
                 <Table>
                   <TableHeader><TableRow className="text-xs"><TableHead>Тип</TableHead><TableHead>Опис</TableHead><TableHead>Кол</TableHead><TableHead>Ед</TableHead><TableHead>Цена</TableHead><TableHead>Вкупно</TableHead></TableRow></TableHeader>
                   <TableBody>
                     {estimateData.lineItems.map((li: any, idx: number) => (
                       <TableRow key={idx}><TableCell className="text-xs"><Badge variant="outline">{li.itemType === "material" ? "Мат" : "Усл"}</Badge></TableCell>
-                        <TableCell className="text-xs">{li.description}</TableCell><TableCell className="text-xs">{li.quantity}</TableCell>
-                        <TableCell className="text-xs">{li.unit}</TableCell><TableCell className="text-xs">{li.unitCost}</TableCell>
-                        <TableCell className="text-xs font-medium">{li.totalCost}</TableCell></TableRow>
+                        <TableCell className="text-xs">{li.description}</TableCell><TableCell className="text-xs">{fmtQty(li.quantity)}</TableCell>
+                        <TableCell className="text-xs">{unitMk(li.unit)}</TableCell><TableCell className="text-xs">{fmtMoney(li.unitCost)}</TableCell>
+                        <TableCell className="text-xs font-medium">{fmtMoney(li.totalCost)}</TableCell></TableRow>
                     ))}
                   </TableBody>
                 </Table>

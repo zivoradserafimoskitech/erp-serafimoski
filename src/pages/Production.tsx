@@ -15,6 +15,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { toast } from "sonner";
 import ListLimitNote from "@/components/ListLimitNote";
 import { printWorkOrder, printRequisition } from "@/lib/print-documents";
+import { fmtMoney, fmtQty, unitMk } from "@/lib/format";
 import { Search, Plus, Trash2, Eye, Package, Layers, ArrowDownLeft, FileText, Printer, ClipboardList, Truck, Clock, ShieldAlert, ClipboardCheck, Route, CalendarDays, LayoutGrid } from "lucide-react";
 import { MaterialPicker } from "@/components/MaterialPicker";
 import ScheduleBoard from "@/components/ScheduleBoard";
@@ -129,12 +130,12 @@ export default function Production() {
       utils.production.workOrderById.invalidate();
       utils.storage.materialList.invalidate();
       utils.storage.storageStats.invalidate();
-      toast.success(`Материјалот е испорачан (ед.цена: ${data.unitCost} ден)`);
+      toast.success(`Материјалот е испорачан (ед. цена: ${fmtMoney(data.unitCost)} ден)`);
     },
     onError: (e) => toast.error(e.message),
   });
   const costUpdateMut = trpc.production.workOrderUpdateCost.useMutation({
-    onSuccess: (data) => { utils.production.workOrderById.invalidate(); toast.success(`Цена на налогот: ${data.totalCost} ден`); },
+    onSuccess: (data) => { utils.production.workOrderById.invalidate(); toast.success(`Цена на налогот: ${fmtMoney(data.totalCost)} ден`); },
   });
 
 
@@ -231,7 +232,7 @@ export default function Production() {
                         <TableCell><Badge className={st.cls}>{st.label}</Badge></TableCell>
                         <TableCell><Badge className={pr.cls}>{pr.label}</Badge></TableCell>
                         <TableCell>{wo.assignedTo || "-"}</TableCell>
-                        <TableCell className="text-gray-500">{parseFloat(wo.costAmount ?? "0").toFixed(2)} ден</TableCell>
+                        <TableCell className="text-gray-500">{fmtMoney(wo.costAmount)} ден</TableCell>
                         <TableCell>
                           <div className="flex gap-1">
                             <Select value={wo.status} onValueChange={(v) => { if (v === "completed" && wo.status !== "completed") { setCompleteForm({ producedQty: "1", producedUnit: "ком" }); setCompleteWO({ id: wo.id, woNumber: wo.woNumber }); } else { updateMut.mutate({ id: wo.id, status: v as any }); } }}>
@@ -333,7 +334,7 @@ export default function Production() {
             const matsCost = mats.reduce((a, m) => a + (parseFloat(m.totalCost ?? "0") || 0), 0);
             const doneOps = ops.filter((o) => o.status === "completed" || o.status === "skipped").length;
             const pct = ops.length ? Math.round((doneOps / ops.length) * 100) : 0;
-            const den = (n: number) => n.toLocaleString("mk-MK", { minimumFractionDigits: 0, maximumFractionDigits: 2 });
+            const den = fmtMoney;
             const opStatus: Record<string, string> = {
               pending: "bg-gray-100 text-gray-700", in_progress: "bg-blue-100 text-blue-700",
               completed: "bg-emerald-100 text-emerald-700", skipped: "bg-gray-100 text-gray-400 line-through",
@@ -492,7 +493,7 @@ export default function Production() {
                             <span className="text-gray-600 text-xs">{l.operator || "—"}</span>
                             <span className="text-gray-400 text-xs">
                               {formatDateTime(l.startedAt)}
-                              {l.endedAt && ` → ${new Date(l.endedAt).toLocaleTimeString("mk-MK", { hour: "2-digit", minute: "2-digit" })}`}
+                              {l.endedAt && ` → ${formatDateTime(l.endedAt).slice(-5)}`}
                             </span>
                             <span className="ml-auto font-semibold">
                               {l.endedAt ? (mins >= 60 ? `${Math.floor(mins / 60)}ч ${Math.round(mins % 60)}мин` : `${Math.round(mins)} мин`) : (
@@ -512,16 +513,16 @@ export default function Production() {
                     <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
                       <div className="rounded-xl border bg-gray-50 px-4 py-3">
                         <div className="text-xs text-gray-500 font-semibold">Планирано</div>
-                        <div className="text-lg font-bold">{woDetail.weightSummary.plannedKg.toLocaleString("mk-MK")} <span className="text-xs text-gray-400">кг</span></div>
+                        <div className="text-lg font-bold">{fmtQty(woDetail.weightSummary.plannedKg, 1)} <span className="text-xs text-gray-400">кг</span></div>
                       </div>
                       <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3">
                         <div className="text-xs text-emerald-700 font-semibold">Реално потрошено</div>
-                        <div className="text-lg font-bold text-emerald-800">{woDetail.weightSummary.actualKg.toLocaleString("mk-MK")} <span className="text-xs text-emerald-600">кг</span></div>
+                        <div className="text-lg font-bold text-emerald-800">{fmtQty(woDetail.weightSummary.actualKg, 1)} <span className="text-xs text-emerald-600">кг</span></div>
                       </div>
                       <div className={`rounded-xl border px-4 py-3 ${woDetail.weightSummary.diffKg > 0 ? "border-red-200 bg-red-50" : woDetail.weightSummary.diffKg < 0 ? "border-blue-200 bg-blue-50" : "bg-gray-50"}`}>
                         <div className="text-xs text-gray-500 font-semibold">Разлика</div>
                         <div className={`text-lg font-bold ${woDetail.weightSummary.diffKg > 0 ? "text-red-700" : woDetail.weightSummary.diffKg < 0 ? "text-blue-700" : ""}`}>
-                          {woDetail.weightSummary.diffKg > 0 ? "+" : ""}{woDetail.weightSummary.diffKg.toLocaleString("mk-MK")} <span className="text-xs text-gray-400">кг</span>
+                          {woDetail.weightSummary.diffKg > 0 ? "+" : ""}{fmtQty(woDetail.weightSummary.diffKg, 1)} <span className="text-xs text-gray-400">кг</span>
                         </div>
                       </div>
                     </div>
@@ -541,9 +542,9 @@ export default function Production() {
                         <div key={wm.id} className="grid grid-cols-2 md:grid-cols-[1fr_7rem_6rem_7rem_6rem_7.5rem_2.5rem] gap-3 items-center px-4 py-3 border-t first:border-t-0 md:first:border-t text-sm">
                           <div className="min-w-0 col-span-2 md:col-span-1">
                             <p className="font-medium text-gray-800 truncate">{wm.materialName || wm.materialCode}</p>
-                            {Number(wm.weightKg ?? 0) > 0 && <p className="text-xs text-gray-400">{Number(wm.weightKg).toFixed(1)} кг</p>}
+                            {Number(wm.weightKg ?? 0) > 0 && <p className="text-xs text-gray-400">{fmtQty(wm.weightKg, 1)} кг</p>}
                           </div>
-                          <span className="md:text-right text-gray-700">{parseFloat(wm.quantity)} <span className="text-gray-400 text-xs">{wm.materialUnit}</span></span>
+                          <span className="md:text-right text-gray-700">{fmtQty(wm.quantity)} <span className="text-gray-400 text-xs">{unitMk(wm.materialUnit)}</span></span>
                           <span className="md:text-right text-gray-500">{den(parseFloat(wm.unitCost ?? "0"))}</span>
                           <span className="md:text-right font-semibold text-gray-800">{den(parseFloat(wm.totalCost ?? "0"))} ден</span>
                           <Badge className={wm.isActual === "actual" ? "bg-emerald-100 text-emerald-800 w-fit" : "bg-gray-100 text-gray-600 w-fit"}>

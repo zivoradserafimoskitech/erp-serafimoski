@@ -20,6 +20,7 @@ import {
 import SearchPick from "@/components/SearchPick";
 import WarehousesDialog from "@/components/WarehousesDialog";
 import { printStockTransfer } from "@/lib/print-documents";
+import { fmtMoney, fmtQty as fmt, unitMk } from "@/lib/format";
 import { ArrowLeft, ArrowLeftRight, ArrowRight, CheckCircle2, Pencil, Plus, Printer, Trash2, Undo2, Warehouse, XCircle } from "lucide-react";
 import { toast } from "sonner";
 
@@ -30,9 +31,6 @@ const STATUS: Record<string, { label: string; cls: string }> = {
   reversed: { label: "Сторниран", cls: "bg-red-100 text-red-700" },
 };
 const FILTERS = [["all", "Сите"], ["draft", "Нацрти"], ["confirmed", "Потврдени"], ["cancelled", "Откажани"]] as const;
-const UNIT_MK: Record<string, string> = { kg: "кг", m: "м", m2: "м²", pcs: "ком", l: "л", sheet: "табла", hour: "ч", m_cut: "м", bend: "свив." };
-const unitMk = (u: string) => UNIT_MK[u] ?? u;
-const fmt = (n: number, digits = 3) => n.toLocaleString("mk-MK", { maximumFractionDigits: digits });
 const EPS = 0.0005;
 
 function StatusBadge({ t }: { t: { status: string; reversed: boolean } }) {
@@ -284,8 +282,8 @@ function TransferDetail({ id, onBack }: { id: number; onBack: () => void }) {
                       {stock ? `${fmt(haveOf(i.materialId))} ${unitMk(i.unit)}` : "…"}
                     </TableCell>
                   ) : <>
-                    <TableCell className="hidden text-right text-sm text-muted-foreground whitespace-nowrap sm:table-cell">{i.unitCost == null ? "-" : `${fmt(i.unitCost, 2)} ден.`}</TableCell>
-                    <TableCell className="text-right text-sm whitespace-nowrap">{i.unitCost == null ? "-" : `${fmt(i.quantity * i.unitCost, 2)} ден.`}</TableCell>
+                    <TableCell className="hidden text-right text-sm text-muted-foreground whitespace-nowrap sm:table-cell">{i.unitCost == null ? "-" : `${fmtMoney(i.unitCost)} ден`}</TableCell>
+                    <TableCell className="text-right text-sm whitespace-nowrap">{i.unitCost == null ? "-" : `${fmtMoney(i.quantity * i.unitCost)} ден`}</TableCell>
                   </>}
                   {withNotes && <TableCell className="whitespace-normal text-sm text-muted-foreground">{i.notes}</TableCell>}
                 </TableRow>
@@ -295,7 +293,7 @@ function TransferDetail({ id, onBack }: { id: number; onBack: () => void }) {
         </CardContent>
       </Card>
       {t.status === "confirmed" && value > 0 && (
-        <p className="text-right text-sm">Пренесена вредност: <b>{fmt(value, 2)} ден.</b><span className="block text-xs text-muted-foreground">Вкупната вредност на залихата не се менува.</span></p>
+        <p className="text-right text-sm">Пренесена вредност: <b>{fmtMoney(value)} ден</b><span className="block text-xs text-muted-foreground">Вкупната вредност на залихата не се менува.</span></p>
       )}
 
       {editOpen && <TransferForm edit={t} onClose={() => setEditOpen(false)} onSaved={() => setEditOpen(false)} />}

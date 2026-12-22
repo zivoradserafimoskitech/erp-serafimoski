@@ -11,7 +11,7 @@ import PageHeader from "@/components/layout/PageHeader";
 import StatStrip from "@/components/StatStrip";
 
 const money = (v: unknown) => Number(v ?? 0).toLocaleString("mk-MK", { maximumFractionDigits: 0 });
-const den = (v: unknown) => `${money(v)} ден.`;
+const den = (v: unknown) => `${money(v)} ден`;
 const ymd = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 const MONTHS = ["јануари", "февруари", "март", "април", "мај", "јуни", "јули", "август", "септември", "октомври", "ноември", "декември"];
 
@@ -141,7 +141,7 @@ function StageCard({ deals }: { deals: DealRow[] | undefined }) {
         <CardDescription>
           {!deals ? "Се вчитува…"
             : !total ? "Нема понуди и нарачки во тек."
-            : <>{total} во тек. Најмногу чекаат на: <b className="font-semibold text-foreground">{top.map((r) => r.label).join(", ")}</b> ({max}).</>}
+            : <>{total} {total === 1 ? "понуда или нарачка" : "понуди и нарачки"} во тек. Најмногу чекаат на: <b className="font-semibold text-foreground">{top.map((r) => r.label).join(", ")}</b> ({max}).</>}
         </CardDescription>
       </CardHeader>
       <CardContent>

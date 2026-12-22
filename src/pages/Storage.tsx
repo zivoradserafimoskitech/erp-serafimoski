@@ -1,6 +1,7 @@
 import { useState, useEffect } from "react";
 import { useSearchParams } from "react-router";
 import { formatDate } from "@/lib/utils";
+import { fmtMoney, fmtQty, inputNum, unitMk } from "@/lib/format";
 import { toast } from "sonner";
 import { trpc } from "@/providers/trpc";
 import { Button } from "@/components/ui/button";
@@ -255,10 +256,10 @@ export default function Storage() {
                     <TableRow key={fg.id} className={parseFloat(String(fg.quantity || "0")) <= 0 ? "is-off" : ""}>
                       <TableCell className="font-medium">{fg.productName ?? `#${fg.productId}`}</TableCell>
                       <TableCell className="font-mono text-xs text-gray-500">{fg.productCode ?? "-"}</TableCell>
-                      <TableCell className="font-semibold">{parseFloat(String(fg.quantity || "0")).toFixed(3).replace(/\.?0+$/, "")} {fg.unit ?? "ком"}</TableCell>
+                      <TableCell className="font-semibold">{fmtQty(fg.quantity)} {unitMk(fg.unit ?? "ком")}</TableCell>
                       <TableCell className="text-gray-500">{fg.warehouseName ?? fg.warehouseCode ?? "-"}</TableCell>
                       <TableCell className="font-mono text-xs">{fg.woNumber ?? "-"}</TableCell>
-                      <TableCell className="text-gray-500">{fg.unitCost && parseFloat(String(fg.unitCost)) > 0 ? `${fg.unitCost} ден.` : "-"}</TableCell>
+                      <TableCell className="text-gray-500">{fg.unitCost && parseFloat(String(fg.unitCost)) > 0 ? `${fmtMoney(fg.unitCost)} ден` : "-"}</TableCell>
                       <TableCell className="text-gray-400 text-xs">{formatDate(fg.updatedAt)}</TableCell>
                     </TableRow>
                   ))}
@@ -325,14 +326,14 @@ export default function Storage() {
                       </TableCell>
                       <TableCell><Badge variant="outline">{materialTypes[m.type] || m.type}</Badge></TableCell>
                       <TableCell>
-                        <span className={isLow ? "text-red-600 font-semibold" : ""}>{m.currentStock} {units[m.unit]}</span>
+                        <span className={isLow ? "text-red-600 font-semibold" : ""}>{fmtQty(m.currentStock)} {units[m.unit]}</span>
                         {m.stockPlaces?.map((p: any) => (
-                          <div key={p.warehouseId} className="max-w-[10rem] whitespace-normal text-xs leading-tight mt-0.5 text-muted-foreground">{p.main ? "главен" : p.name}: {p.quantity}</div>
+                          <div key={p.warehouseId} className="max-w-[10rem] whitespace-normal text-xs leading-tight mt-0.5 text-muted-foreground">{p.main ? "главен" : p.name}: {fmtQty(p.quantity)}</div>
                         ))}
                         {Number((m as any).reservedQty ?? 0) > 0 && (
                           <div className="text-xs leading-tight mt-0.5" title={`Резервирано за ${(m as any).reservedWorkOrders} отворени налози`}>
-                            <span className="text-amber-700">рез. {parseFloat((m as any).reservedQty)}</span>
-                            <span className={Number((m as any).availableQty) < 0 ? "text-red-600 font-semibold" : "text-emerald-700"}> · слоб. {parseFloat((m as any).availableQty)}</span>
+                            <span className="text-amber-700">рез. {fmtQty((m as any).reservedQty)}</span>
+                            <span className={Number((m as any).availableQty) < 0 ? "text-red-600 font-semibold" : "text-emerald-700"}> · слоб. {fmtQty((m as any).availableQty)}</span>
                           </div>
                         )}
                         {isLow && <AlertTriangle className="inline h-3.5 w-3.5 ml-1 text-red-500" />}
@@ -340,23 +341,23 @@ export default function Storage() {
                       <TableCell className="text-right">
                         {Number((m as any).weightPerUnit ?? 0) > 0 ? (
                           <>
-                            <span className="font-medium">{Number((m as any).weightPerUnit).toFixed(3)}</span>
+                            <span className="font-medium">{fmtQty((m as any).weightPerUnit)}</span>
                             <span className="text-xs text-gray-400 ml-1">{unitMeta(m.unit).shortLabel}</span>
                             <div className="text-xs text-gray-400">
-                              вкупно {lineWeightKg((m as any).weightPerUnit, m.currentStock).toLocaleString("mk-MK")} кг
+                              вкупно {fmtQty(lineWeightKg((m as any).weightPerUnit, m.currentStock), 1)} кг
                             </div>
                           </>
                         ) : <span className="text-gray-400">—</span>}
                       </TableCell>
-                      <TableCell className="text-gray-500">{m.avgCost} ден</TableCell>
-                      <TableCell className="text-gray-500">{m.minStock} {units[m.unit]}</TableCell>
+                      <TableCell className="text-gray-500">{fmtMoney(m.avgCost)} ден</TableCell>
+                      <TableCell className="text-gray-500">{fmtQty(m.minStock)} {units[m.unit]}</TableCell>
                           <TableCell className="text-gray-500">{m.location || "-"}</TableCell>
                       <TableCell>
                         <div className="flex gap-1">
                           <Button size="sm" variant="outline" onClick={() => { setSelectedMaterial(m.id); setTxForm(emptyTx); setTxDialogOpen(true); }}>
                             <ArrowDownLeft className="h-3.5 w-3.5" />
                           </Button>
-                          <Button size="sm" variant="outline" title="Измени" onClick={() => { setEditForm({ ...m }); setEditOpen(true); }}>
+                          <Button size="sm" variant="outline" title="Измени" onClick={() => { setEditForm({ ...m, minStock: inputNum(m.minStock), weightPerUnit: inputNum((m as any).weightPerUnit) }); setEditOpen(true); }}>
                             <Pencil className="h-3.5 w-3.5" />
                           </Button>
                           <Button size="sm" variant="outline" className="text-red-500 hover:text-red-600" onClick={() => { if (confirm("Дали сте сигурни?")) deleteMutation.mutate({ id: m.id }); }}>
@@ -397,7 +398,7 @@ export default function Storage() {
                 <SelectTrigger className="w-full" aria-label="Магацин"><SelectValue placeholder="Избери магацин" /></SelectTrigger>
                 <SelectContent>{txWarehouses?.filter((w) => w.active).map((w) => <SelectItem key={w.id} value={String(w.id)}>{w.name}</SelectItem>)}</SelectContent>
               </Select>
-              {txMaterial && txWarehouse && <p className="text-xs text-muted-foreground">{txMaterial.name}: сега има {txHave.toLocaleString("mk-MK", { maximumFractionDigits: 3 })} {units[txMaterial.unit] ?? txMaterial.unit} во овој магацин.</p>}
+              {txMaterial && txWarehouse && <p className="text-xs text-muted-foreground">{txMaterial.name}: сега има {fmtQty(txHave)} {units[txMaterial.unit] ?? txMaterial.unit} во овој магацин.</p>}
             </div>
             <div className="space-y-2">
               <Label>{txForm.type === "adjustment" ? "Нова состојба во магацинот *" : "Количина *"}</Label>
@@ -494,8 +495,8 @@ export default function Storage() {
                     <p className="text-xs text-gray-400">{um.hint}</p>
                     {Number(val) > 0 && (
                       <p className="text-xs text-gray-600 border-t border-primary/20 pt-1.5">
-                        Тековна залиха {editForm.currentStock} {units[editForm.unit] ?? editForm.unit} ={" "}
-                        <b>{lineWeightKg(val, editForm.currentStock).toLocaleString("mk-MK")} кг</b>
+                        Тековна залиха {fmtQty(editForm.currentStock)} {units[editForm.unit] ?? editForm.unit} ={" "}
+                        <b>{fmtQty(lineWeightKg(val, editForm.currentStock), 1)} кг</b>
                       </p>
                     )}
                   </div>

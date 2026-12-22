@@ -17,6 +17,7 @@ import {
 } from "@/components/ui/table";
 import { MaterialPicker } from "@/components/MaterialPicker";
 import { printRemnantLabels } from "@/lib/print-documents";
+import { fmtMm, fmtQty } from "@/lib/format";
 import { Search, Plus, Printer, Scissors, Trash2, RotateCcw, Settings2 } from "lucide-react";
 import StatStrip from "@/components/StatStrip";
 
@@ -157,8 +158,8 @@ export default function RemnantsTab() {
       <StatStrip items={[
         { label: "Достапни парчиња", value: stats?.totalPieces ?? 0 },
         { label: "Вкупна должина", value: stats?.totalMeters ?? 0, unit: "м" },
-        { label: "Тежина", value: (stats?.totalWeightKg ?? 0).toLocaleString("mk-MK"), unit: "кг" },
-        { label: "Приближна вредност", value: (stats?.totalValue ?? 0).toLocaleString("mk-MK"), unit: "ден" },
+        { label: "Тежина", value: fmtQty(stats?.totalWeightKg, 1), unit: "кг" },
+        { label: "Приближна вредност", value: fmtQty(stats?.totalValue, 0), unit: "ден" },
       ]} />
 
       {(stats?.unweighable ?? 0) > 0 && (
@@ -244,18 +245,18 @@ export default function RemnantsTab() {
                       <div className="text-xs text-gray-400 font-mono">{r.materialCode ?? ""}</div>
                     </TableCell>
                     <TableCell className="text-right">
-                      <span className="font-bold">{Number(r.lengthMm).toFixed(0)}</span>
+                      <span className="font-bold">{fmtMm(r.lengthMm)}</span>
                       <span className="text-xs text-gray-400 ml-1">mm</span>
-                      <div className="text-xs text-gray-400">{(Number(r.lengthMm) / 1000).toFixed(2)} м</div>
+                      <div className="text-xs text-gray-400">{fmtQty(Number(r.lengthMm) / 1000, 2)} м</div>
                     </TableCell>
                     <TableCell className="text-right">
                       {Number(r.weightKg ?? 0) > 0 ? (
                         <>
-                          <span className="font-medium">{Number(r.weightKg).toFixed(1)}</span>
+                          <span className="font-medium">{fmtQty(r.weightKg, 1)}</span>
                           <span className="text-xs text-gray-400 ml-1">кг</span>
                           {Number(r.estValue ?? 0) > 0 && (
                             <div className="text-xs text-emerald-600">
-                              ≈ {Number(r.estValue).toLocaleString("mk-MK")} ден
+                              ≈ {fmtQty(r.estValue, 0)} ден
                             </div>
                           )}
                         </>
@@ -330,7 +331,7 @@ export default function RemnantsTab() {
                 <Input type="number" step="1" min="1" value={form.lengthMm} autoFocus
                   onChange={(e) => setForm({ ...form, lengthMm: e.target.value })} required />
                 {form.lengthMm && (
-                  <p className="text-xs text-gray-400">{(Number(form.lengthMm) / 1000).toFixed(3)} м</p>
+                  <p className="text-xs text-gray-400">{fmtQty(Number(form.lengthMm) / 1000)} м</p>
                 )}
               </div>
               <div className="space-y-2">
@@ -368,8 +369,8 @@ export default function RemnantsTab() {
               <div className="bg-gray-50 rounded-lg px-4 py-3 text-sm">
                 <div className="font-medium">{selected.materialName}</div>
                 <div className="text-gray-500">
-                  Расположиво: <b>{Number(selected.lengthMm).toFixed(0)} mm</b>
-                  {Number(selected.weightKg ?? 0) > 0 && <> · <b>{Number(selected.weightKg).toFixed(1)} кг</b></>}
+                  Расположиво: <b>{fmtMm(selected.lengthMm)} mm</b>
+                  {Number(selected.weightKg ?? 0) > 0 && <> · <b>{fmtQty(selected.weightKg, 1)} кг</b></>}
                 </div>
               </div>
               <div className="space-y-2">
@@ -379,7 +380,7 @@ export default function RemnantsTab() {
                   onChange={(e) => setUseForm({ ...useForm, usedLengthMm: e.target.value })} required />
                 {useForm.usedLengthMm && (
                   <p className="text-xs text-gray-500">
-                    Останува ≈ {Math.max(0, Number(selected.lengthMm) - Number(useForm.usedLengthMm) - (cutParams?.kerf ?? 2)).toFixed(0)} mm
+                    Останува ≈ {fmtMm(Math.max(0, Number(selected.lengthMm) - Number(useForm.usedLengthMm) - (cutParams?.kerf ?? 2)))} mm
                     <span className="text-gray-400"> (по рез од {cutParams?.kerf ?? 2} mm)</span>
                   </p>
                 )}

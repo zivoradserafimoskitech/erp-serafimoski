@@ -4,6 +4,7 @@ import { TRPCError } from "@trpc/server";
 import { getPool } from "./queries/connection";
 import { iso } from "./rates-helper";
 import { round2 } from "@contracts/finance";
+import { fmtMoney } from "@contracts/format";
 
 import { DRAFT_PREFIX } from "./invoice-numbering";
 
@@ -67,9 +68,9 @@ export function assertTotals(inv: { subtotal: any; vatAmount: any; totalAmount: 
   const vat = round2(items.reduce((a, i) => a + (Number(i.totalPrice) || 0) * (Number(i.vatRate) || 0) / 100, 0));
   const tol = 0.5 + 0.01 * items.length;
   if (Math.abs(base - Math.abs(Number(inv.subtotal))) > tol)
-    throw bad(`${inv.invoiceNumber}: збирот на ставките (${base.toFixed(2)}) не е еднаков на основицата (${Number(inv.subtotal).toFixed(2)})`);
+    throw bad(`${inv.invoiceNumber}: збирот на ставките (${fmtMoney(base)}) не е еднаков на основицата (${fmtMoney(inv.subtotal)})`);
   if (Math.abs(vat - Math.abs(Number(inv.vatAmount))) > tol)
-    throw bad(`${inv.invoiceNumber}: ДДВ по стапките на ставките е ${vat.toFixed(2)}, а на фактурата ${Number(inv.vatAmount).toFixed(2)}`);
+    throw bad(`${inv.invoiceNumber}: ДДВ по стапките на ставките е ${fmtMoney(vat)}, а на фактурата ${fmtMoney(inv.vatAmount)}`);
   if (Math.abs(round2(Number(inv.subtotal) + Number(inv.vatAmount)) - Number(inv.totalAmount)) > 0.02)
     throw bad(`${inv.invoiceNumber}: основица + ДДВ не е еднакво на вкупниот износ`);
 }

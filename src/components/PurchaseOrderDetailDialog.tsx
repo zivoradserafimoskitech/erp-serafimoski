@@ -6,6 +6,7 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/compone
 import SendEmailDialog from "@/components/SendEmailDialog";
 import { printPurchaseOrder, purchaseOrderHtml, type DocLang } from "@/lib/print-documents";
 import { formatDate } from "@/lib/utils";
+import { fmtMoney, fmtQty, unitMk } from "@/lib/format";
 import { toast } from "sonner";
 import { Printer, Mail, Send, CheckCircle2, XCircle, Truck, CalendarDays, Phone, AtSign, X, PackageCheck } from "lucide-react";
 
@@ -17,9 +18,8 @@ const STATUS: Record<string, { label: string; cls: string }> = {
   received: { label: "Примена", cls: "bg-teal-100 text-teal-700" },
   cancelled: { label: "Откажана", cls: "bg-red-100 text-red-700" },
 };
-const UNIT_MK: Record<string, string> = { kg: "кг", m: "м", m2: "м²", pcs: "ком", l: "л", sheet: "табла", hour: "ч", m_cut: "м", bend: "свив." };
-const money = (v: any) => Number(v ?? 0).toLocaleString("mk-MK", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-const qty = (v: any) => Number(v ?? 0).toLocaleString("mk-MK", { maximumFractionDigits: 3 });
+const money = fmtMoney;
+const qty = (v: any) => fmtQty(v);
 
 /** Преглед на набавна нарачка: печатење (МК/EN), праќање до добавувачот со PDF, промена на статус. */
 export default function PurchaseOrderDetailDialog({ poId, open, onOpenChange }: { poId: number | null; open: boolean; onOpenChange: (o: boolean) => void }) {
@@ -114,7 +114,7 @@ export default function PurchaseOrderDetailDialog({ poId, open, onOpenChange }: 
                     </tr></thead>
                     <tbody>
                       {items.map((it, i) => {
-                        const u = UNIT_MK[it.materialUnit] ?? it.materialUnit ?? "";
+                        const u = unitMk(it.materialUnit);
                         const rec = Number(it.receivedQuantity ?? 0), q = Number(it.quantity ?? 0);
                         return (
                           <tr key={it.id} className="border-b last:border-b-0">

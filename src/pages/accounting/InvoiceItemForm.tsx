@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { fmtMoney, fmtQty, inputNum, unitMk } from "@/lib/format";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -50,7 +51,7 @@ export default function InvoiceItemForm({
       // Check stock
       const stock = getStockForProduct(product.id);
       if (stock < parseFloat(quantity || "0")) {
-        alert(`Нема доволно залиха! На залиха: ${stock.toFixed(2)}, побарано: ${parseFloat(quantity || "0").toFixed(2)}`);
+        alert(`Нема доволно залиха! На залиха: ${fmtQty(stock)}, побарано: ${fmtQty(quantity)}`);
         return;
       }
     } else if (itemType === "service" && selectedServiceId) {
@@ -127,7 +128,7 @@ export default function InvoiceItemForm({
             if (product) {
               setDescription(product.name);
               setUnit(product.unit || "ком");
-              setUnitPrice(product.price || "");
+              setUnitPrice(inputNum(product.price));
             }
           }}>
             <SelectTrigger><SelectValue placeholder="Избери производ..." /></SelectTrigger>
@@ -136,7 +137,7 @@ export default function InvoiceItemForm({
                 const stock = getStockForProduct(p.id);
                 return (
                   <SelectItem key={p.id} value={p.id.toString()}>
-                    {p.name} ({p.code}) - {stock.toFixed(2)} {p.unit} на залиха
+                    {p.name} ({p.code}) - {fmtQty(stock)} {unitMk(p.unit)} на залиха
                   </SelectItem>
                 );
               })}
@@ -144,7 +145,7 @@ export default function InvoiceItemForm({
           </Select>
           {selectedProductId && (
             <p className="text-xs text-blue-600">
-              На залиха: {getStockForProduct(parseInt(selectedProductId)).toFixed(2)} {unit}
+              На залиха: {fmtQty(getStockForProduct(parseInt(selectedProductId)))} {unitMk(unit)}
             </p>
           )}
         </div>
@@ -159,14 +160,14 @@ export default function InvoiceItemForm({
             if (service) {
               setDescription(service.name);
               setUnit(service.unit || "час");
-              setUnitPrice(service.price || "");
+              setUnitPrice(inputNum(service.price));
             }
           }}>
             <SelectTrigger><SelectValue placeholder="Избери услуга..." /></SelectTrigger>
             <SelectContent>
               {services?.map(s => (
                 <SelectItem key={s.id} value={s.id.toString()}>
-                  {s.name} ({s.code}) - {s.price ?? "?"} ден./{s.unit}
+                  {s.name} ({s.code}) - {s.price == null ? "?" : fmtMoney(s.price)} ден/{unitMk(s.unit)}
                 </SelectItem>
               ))}
             </SelectContent>

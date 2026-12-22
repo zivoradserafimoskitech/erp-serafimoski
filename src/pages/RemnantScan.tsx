@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { fmtMm, fmtQty } from "@/lib/format";
 import { useParams, useNavigate } from "react-router";
 import { trpc } from "@/providers/trpc";
 import { Button } from "@/components/ui/button";
@@ -90,14 +91,14 @@ export default function RemnantScan() {
 
           <div className="mt-4 flex items-end gap-4">
             <div>
-              <div className="text-4xl font-bold leading-none">{total.toFixed(0)}</div>
-              <div className="text-xs text-gray-400 mt-0.5">mm · {(total / 1000).toFixed(2)} м</div>
+              <div className="text-4xl font-bold leading-none">{fmtMm(total)}</div>
+              <div className="text-xs text-gray-400 mt-0.5">mm · {fmtQty(total / 1000, 2)} м</div>
             </div>
             {Number(r.weightKg ?? 0) > 0 && (
               <div className="pb-1">
-                <div className="text-xl font-bold text-slate-700">{Number(r.weightKg).toFixed(1)} <span className="text-sm text-gray-400">кг</span></div>
+                <div className="text-xl font-bold text-slate-700">{fmtQty(r.weightKg, 1)} <span className="text-sm text-gray-400">кг</span></div>
                 {Number(r.estValue ?? 0) > 0 && (
-                  <div className="text-xs text-emerald-600">≈ {Number(r.estValue).toLocaleString("mk-MK")} ден</div>
+                  <div className="text-xs text-emerald-600">≈ {fmtQty(r.estValue, 0)} ден</div>
                 )}
               </div>
             )}
@@ -130,7 +131,7 @@ export default function RemnantScan() {
                 onChange={(e) => setUsedLength(e.target.value)} />
               {usedLength && (
                 <p className="text-sm text-center text-gray-600">
-                  Останува ≈ <b>{rest.toFixed(0)} mm</b>
+                  Останува ≈ <b>{fmtMm(rest)} mm</b>
                   {rest > 0 && rest < minRem && (
                     <span className="text-amber-700"> — под {minRem} mm, оди во отпад</span>
                   )}

@@ -10,6 +10,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/u
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
 import { formatDate } from "@/lib/utils";
+import { fmtAmount } from "@/lib/format";
 import { toast } from "sonner";
 import { Search, FileText, Download, RefreshCw, Send, SearchIcon } from "lucide-react";
 
@@ -182,7 +183,7 @@ export default function UJPEFakturaTab() {
                   <TableRow key={inv.id}>
                     <TableCell className="font-mono text-sm font-medium">{inv.invoiceNumber}</TableCell>
                     <TableCell>{inv.customerName} {inv.customerCompany ? `(${inv.customerCompany})` : ""}</TableCell>
-                    <TableCell className="font-medium">{inv.totalAmount} {inv.currency}</TableCell>
+                    <TableCell className="font-medium whitespace-nowrap">{fmtAmount(inv.totalAmount, inv.currency)}</TableCell>
                     <TableCell>{inv.eInvoiceId ? <Badge className="bg-emerald-100 text-emerald-700">{inv.eInvoiceId.substring(0, 8)}...</Badge> : <Badge className="bg-gray-100 text-gray-500">Неиспратена</Badge>}</TableCell>
                     <TableCell>
                       <div className="flex gap-1">

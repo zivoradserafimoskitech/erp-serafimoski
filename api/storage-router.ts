@@ -10,6 +10,7 @@ import {
   inventoryTransactions, warehouses,
 } from "@db/schema";
 import { isLowStock } from "@contracts/stock";
+import { fmtMoney } from "@contracts/format";
 import { adjustStock, warehouseQty, syncMaterialTotal, applyReceiptToPo, mainMaterialWarehouseId, seedCardStock, shortageMessage } from "./stock-helper";
 import { logAudit } from "./audit-helper";
 
@@ -397,7 +398,7 @@ export const storageRouter = createRouter({
           totalCost: (qty * totalUnitCost).toFixed(2),
           sourceDocType: "receipt",
           sourceDocId: receiptId,
-          notes: `Приемница со просечна цена ${newGlobalAvg.toFixed(2)}`,
+          notes: `Приемница со просечна цена ${fmtMoney(newGlobalAvg)}`,
           createdBy: userId ?? null,
         } as any);
       }

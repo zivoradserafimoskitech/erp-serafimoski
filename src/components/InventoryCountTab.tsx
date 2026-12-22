@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { DateInput } from "@/components/ui/date-input";
 import { formatDate, todayIso } from "@/lib/utils";
+import { fmtMoney, fmtQty } from "@/lib/format";
 import { trpc } from "@/providers/trpc";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -122,10 +123,10 @@ export default function InventoryCountTab() {
                         <div className="text-sm font-medium">{it.materialName}</div>
                         <div className="text-xs text-gray-400 font-mono">{it.materialCode}</div>
                       </TableCell>
-                      <TableCell className="text-right text-sm text-gray-500">{Number(it.systemQty).toLocaleString("mk-MK")}</TableCell>
+                      <TableCell className="text-right text-sm text-gray-500">{fmtQty(it.systemQty)}</TableCell>
                       <TableCell className="text-right">
                         {isDone ? (
-                          <span className="text-sm">{Number(it.countedQty).toLocaleString("mk-MK")}</span>
+                          <span className="text-sm">{fmtQty(it.countedQty)}</span>
                         ) : (
                           <Input className="h-8 text-right" type="number" step="0.001"
                             value={qtyDraft[it.id] ?? it.countedQty ?? it.systemQty}
@@ -134,10 +135,10 @@ export default function InventoryCountTab() {
                         )}
                       </TableCell>
                       <TableCell className={`text-right text-sm font-medium ${diff > 0 ? "text-emerald-600" : diff < 0 ? "text-red-600" : "text-gray-400"}`}>
-                        {diff > 0 ? "+" : ""}{diff.toLocaleString("mk-MK")}
+                        {diff > 0 ? "+" : ""}{fmtQty(diff)}
                       </TableCell>
                       <TableCell className={`text-right text-sm ${diff > 0 ? "text-emerald-600" : diff < 0 ? "text-red-600" : "text-gray-400"}`}>
-                        {Number(it.totalDifference ?? 0).toLocaleString("mk-MK")} ден.
+                        {fmtMoney(it.totalDifference)} ден
                       </TableCell>
                     </TableRow>
                   );
@@ -149,7 +150,7 @@ export default function InventoryCountTab() {
 
         {items.length > 0 && (
           <div className="text-right text-sm text-gray-600">
-            Вкупна вредност на разликата: <b className={totalDiff > 0 ? "text-emerald-600" : totalDiff < 0 ? "text-red-600" : ""}>{totalDiff.toLocaleString("mk-MK")} ден.</b>
+            Вкупна вредност на разликата: <b className={totalDiff > 0 ? "text-emerald-600" : totalDiff < 0 ? "text-red-600" : ""}>{fmtMoney(totalDiff)} ден</b>
             <div className="text-xs text-gray-500 mt-1">При завршување залихата се израмнува на пребројаното — ако во меѓувреме нешто влегло или излегло, разликата се пресметува одново.</div>
           </div>
         )}

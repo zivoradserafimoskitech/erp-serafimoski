@@ -2,6 +2,7 @@ import { useState, useEffect } from "react";
 import CustomerCrmDialog from "@/components/CustomerCrmDialog";
 import { DateInput } from "@/components/ui/date-input";
 import { formatDate } from "@/lib/utils";
+import { fmtAmount, fmtMoney, fmtQty } from "@/lib/format";
 import { toast } from "sonner";
 import { useSearchParams } from "react-router";
 import { trpc } from "@/providers/trpc";
@@ -377,7 +378,7 @@ export default function Customers() {
                   ))}
                   {items.length > 0 && (
                     <div className="text-right text-sm font-semibold">
-                      Вкупно: {items.reduce((s, i) => s + parseFloat(i.totalPrice || "0"), 0).toFixed(2)} ден.
+                      Вкупно: {fmtMoney(items.reduce((s, i) => s + parseFloat(i.totalPrice || "0"), 0))} ден
                     </div>
                   )}
                 </div>
@@ -505,7 +506,7 @@ export default function Customers() {
                             </Select>
                           </TableCell>
                           <TableCell><Badge className={pr.className}>{pr.label}</Badge></TableCell>
-                          <TableCell className="font-medium whitespace-nowrap">{Number(o.totalAmount || 0).toLocaleString("mk-MK", { maximumFractionDigits: 2 })} {o.currency && o.currency !== "MKD" ? o.currency : "ден."}</TableCell>
+                          <TableCell className="font-medium whitespace-nowrap">{fmtAmount(o.totalAmount, o.currency)}</TableCell>
                           <TableCell className="text-gray-500">{formatDate(o.deliveryDate)}</TableCell>
                           <TableCell>{o.status === "confirmed" ? <Button size="sm" variant="outline" onClick={() => chainWO.mutate({ orderId: o.id })} disabled={chainWO.isPending}>→ Налог</Button> : o.status === "in_production" ? <span className="text-xs text-gray-500">во налог</span> : <span className="text-xs text-gray-400">потврди прво</span>}</TableCell>
                           <TableCell>
@@ -542,7 +543,7 @@ export default function Customers() {
                 <div><span className="text-gray-500">Компанија:</span> {orderDetail.customer?.company || "-"}</div>
                 <div><span className="text-gray-500">Статус:</span> <Badge className={orderStatusConfig[orderDetail.status]?.className}>{orderStatusConfig[orderDetail.status]?.label}</Badge></div>
                 <div><span className="text-gray-500">Приоритет:</span> <Badge className={priorityConfig[orderDetail.priority]?.className}>{priorityConfig[orderDetail.priority]?.label}</Badge></div>
-                <div><span className="text-gray-500">Вкупно (без ДДВ):</span> <span className="font-semibold">{Number(orderDetail.totalAmount || 0).toLocaleString("mk-MK", { maximumFractionDigits: 2 })} {(orderDetail as any).currency && (orderDetail as any).currency !== "MKD" ? (orderDetail as any).currency : "ден."}</span></div>
+                <div><span className="text-gray-500">Вкупно (без ДДВ):</span> <span className="font-semibold">{fmtAmount(orderDetail.totalAmount, (orderDetail as any).currency)}</span></div>
                 <div><span className="text-gray-500">Испорака:</span> {formatDate(orderDetail.deliveryDate)}</div>
               </div>
 
@@ -554,9 +555,9 @@ export default function Customers() {
                       <div key={item.id} className="bg-gray-50 p-2 rounded text-sm">
                         <div className="font-medium">{item.description}</div>
                         <div className="text-gray-500 flex gap-3 mt-1">
-                          <span>Кол: {item.quantity}</span>
-                          <span>Цена: {item.unitPrice} ден.</span>
-                          <span>Вкупно: {item.totalPrice} ден.</span>
+                          <span>Кол: {fmtQty(item.quantity)}</span>
+                          <span>Цена: {fmtMoney(item.unitPrice)} ден</span>
+                          <span>Вкупно: {fmtMoney(item.totalPrice)} ден</span>
                           {item.material && <span>Мат: {item.material}</span>}
                         </div>
                       </div>

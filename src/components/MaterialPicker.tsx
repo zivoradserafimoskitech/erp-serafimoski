@@ -1,4 +1,5 @@
 import { useMemo, useState, type ComponentType } from "react";
+import { fmtMoney } from "@/lib/format";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
@@ -93,7 +94,7 @@ export function MaterialPicker({
                 <span className="text-xs truncate">{m.name}</span>
                 <span className="text-xs text-gray-500 text-center">{m.unit}</span>
                 <span className="text-xs text-right font-medium whitespace-nowrap">
-                  {m.lastPurchasePrice ? Number(m.lastPurchasePrice).toLocaleString("mk-MK") + " ден" : "—"}
+                  {m.lastPurchasePrice ? fmtMoney(m.lastPurchasePrice) + " ден" : "—"}
                 </span>
               </button>
             ))}

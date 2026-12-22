@@ -9,6 +9,7 @@ import { DateInput } from "@/components/ui/date-input";
 import { PlainTable } from "@/components/ui/plain-table";
 import { toast } from "sonner";
 import { downloadTableXlsx } from "@/lib/xlsx";
+import { fmtQty } from "@/lib/format";
 import PageHeader from "@/components/layout/PageHeader";
 import LinkGrid from "@/components/LinkGrid";
 import EmptyState from "@/components/layout/EmptyState";
@@ -179,10 +180,10 @@ function ProfitBy({ view, from, to }: { view: "customer" | "product"; from: stri
         <tbody>
           {isLoading ? <tr><td colSpan={7} className="py-8 text-center text-gray-400">Вчитување...</td></tr> : !rows.length ? <tr><td colSpan={7} className="py-8 text-center text-gray-400">Нема податоци за периодот</td></tr> : rows.map((r, i) => (
             <tr key={i} className="border-b border-gray-100">
-              <td className="py-1.5 font-medium">{r.customer ?? r.product}{r.qty ? <span className="text-xs text-gray-400"> · {r.qty.toLocaleString("mk-MK")} ед.</span> : null}</td>
+              <td className="py-1.5 font-medium">{r.customer ?? r.product}{r.qty ? <span className="text-xs text-gray-400"> · {fmtQty(r.qty)} ед.</span> : null}</td>
               <td className="text-right">{r.orders}</td><td className="text-right tabular-nums">{fmt(r.revenue)}</td><td className="text-right tabular-nums text-gray-500">{fmt(r.cost)}</td>
               <td className={`text-right tabular-nums font-semibold ${r.profit < 0 ? "text-red-600" : ""}`}>{fmt(r.profit)}</td>
-              <td className={`text-right ${r.marginPct !== null && r.marginPct < 10 ? "text-red-600" : ""}`}>{r.marginPct === null ? "—" : `${r.marginPct}%`}</td>
+              <td className={`text-right ${r.marginPct !== null && r.marginPct < 10 ? "text-red-600" : ""}`}>{r.marginPct === null ? "—" : `${fmtQty(r.marginPct, 1)}%`}</td>
               <td className="pl-3"><div className="h-2 rounded bg-gray-100"><div className={`h-2 rounded ${r.profit < 0 ? "bg-red-400" : "bg-emerald-500"}`} style={{ width: `${(Math.abs(r.profit) / maxP) * 100}%` }} /></div></td>
             </tr>
           ))}
@@ -202,7 +203,7 @@ function ByMachine({ from, to }: { from: string; to: string }) {
           <th className="text-right font-medium">Трошок</th><th className="text-right font-medium">Приход (распределен)</th><th className="text-right font-medium">Придонес</th><th className="text-right font-medium">Приход/час</th><th className="text-right font-medium">Цена/час</th></tr></thead>
         <tbody>{(data ?? []).map((m) => (
           <tr key={m.machineId} className="border-b border-gray-100">
-            <td className="py-1.5 font-medium">{m.machine}</td><td className="text-right tabular-nums">{m.hours}<span className="text-xs text-gray-400"> / {m.available}</span></td>
+            <td className="py-1.5 font-medium">{m.machine}</td><td className="text-right tabular-nums">{fmtQty(m.hours, 1)}<span className="text-xs text-gray-400"> / {fmtQty(m.available, 1)}</span></td>
             <td className="text-right">{pct(m.utilization)}</td><td className="text-right tabular-nums">{fmt(m.cost)}</td><td className="text-right tabular-nums">{fmt(m.revenue)}</td>
             <td className={`text-right tabular-nums font-semibold ${m.contribution < 0 ? "text-red-600" : ""}`}>{fmt(m.contribution)}</td>
             <td className="text-right tabular-nums">{fmt(m.revenuePerHour)}</td><td className="text-right tabular-nums text-gray-500">{fmt(m.ratePerHour)}</td>

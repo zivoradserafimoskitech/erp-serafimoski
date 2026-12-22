@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { fmtMm, fmtQty } from "@/lib/format";
 import { trpc } from "@/providers/trpc";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -98,7 +99,7 @@ export default function DxfCalcDialog({ open, onOpenChange, materials, onAdd }: 
     try { drawingId = (await saveDrawing.mutateAsync({ fileName, dxf: text, stats, calc })).id; } catch (e: any) { toast.error(`Цртежот не е зачуван: ${e.message}`); }
     const name = fileName.replace(/\.dxf$/i, "");
     onAdd({
-      description: `Ласерско сечење по цртеж ${name} — ${thickness} mm${mat ? ` ${mat.name}` : ""} (${fmt(stats.bbox.width, 0)}×${fmt(stats.bbox.height, 0)} mm)`.slice(0, 500),
+      description: `Ласерско сечење по цртеж ${name} — ${fmtQty(thickness)} mm${mat ? ` ${mat.name}` : ""} (${fmtMm(stats.bbox.width)}×${fmtMm(stats.bbox.height)} mm)`.slice(0, 500),
       quantity: String(Math.max(1, parseFloat(qty) || 1)), unit: "ком",
       unitPrice: calc.unitPrice.toFixed(2), unitCost: calc.unitCost.toFixed(2), weightPerUnit: calc.kg.toFixed(4),
       notes: `${drawingId ? `Цртеж #${drawingId} · ` : ""}рез ${fmt(calc.cutM)} m · ${stats.pierces} пробивања · ${fmt(calc.minutes)} мин/ком · машина ${fmt(calc.machine)} + материјал ${fmt(calc.material)} ден/ком`,
@@ -131,7 +132,7 @@ export default function DxfCalcDialog({ open, onOpenChange, materials, onAdd }: 
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-sm">
                   <div className="rounded-lg border p-2"><p className="text-xs text-gray-500">Должина на сечење</p><p className="font-semibold">{fmt(stats.cutLength / 1000, 3)} m</p></div>
                   <div className="rounded-lg border p-2"><p className="text-xs text-gray-500">Пробивања</p><p className="font-semibold">{stats.pierces}</p><p className="text-[11px] text-gray-400">{stats.closedContours} контури{stats.openPaths ? ` + ${stats.openPaths} отворени` : ""}</p></div>
-                  <div className="rounded-lg border p-2"><p className="text-xs text-gray-500">Габарит</p><p className="font-semibold">{fmt(stats.bbox.width, 1)} × {fmt(stats.bbox.height, 1)} mm</p></div>
+                  <div className="rounded-lg border p-2"><p className="text-xs text-gray-500">Габарит</p><p className="font-semibold">{fmtMm(stats.bbox.width, 1)} × {fmtMm(stats.bbox.height, 1)} mm</p></div>
                   <div className="rounded-lg border p-2"><p className="text-xs text-gray-500">Нето површина</p><p className="font-semibold">{fmt(stats.netArea / 1e6, 4)} m²</p></div>
                 </div>
               )}
@@ -163,14 +164,14 @@ export default function DxfCalcDialog({ open, onOpenChange, materials, onAdd }: 
                 </Select>
               </div>
               <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-                <div className="space-y-1"><Label className="text-xs">Дебелина mm</Label><Input className="h-9" value={thickness} onChange={(e) => setThickness(e.target.value)} /></div>
+                <div className="space-y-1"><Label className="text-xs">Дебелина mm</Label><Input inputMode="decimal" className="h-9" value={thickness} onChange={(e) => setThickness(e.target.value)} /></div>
                 <div className="space-y-1 col-span-2"><Label className="text-xs">Вид</Label>
                   <Select value={densityKey} onValueChange={setDensityKey}><SelectTrigger className="h-9"><SelectValue /></SelectTrigger>
                     <SelectContent>{Object.entries(DENSITIES).map(([k, d]) => <SelectItem key={k} value={k}>{d.label}</SelectItem>)}</SelectContent></Select>
                 </div>
               </div>
               <div className="grid grid-cols-2 gap-2">
-                <div className="space-y-1"><Label className="text-xs">Цена материјал ден/кг</Label><Input className={`h-9 ${!(parseFloat(pricePerKg) > 0) ? "border-amber-400" : ""}`} value={pricePerKg} onChange={(e) => setPricePerKg(e.target.value)} /></div>
+                <div className="space-y-1"><Label className="text-xs">Цена материјал ден/кг</Label><Input inputMode="decimal" className={`h-9 ${!(parseFloat(pricePerKg) > 0) ? "border-amber-400" : ""}`} value={pricePerKg} onChange={(e) => setPricePerKg(e.target.value)} /></div>
                 <div className="space-y-1"><Label className="text-xs">Материјал се наплаќа по</Label>
                   <Select value={basis} onValueChange={(v) => setBasis(v as any)}><SelectTrigger className="h-9"><SelectValue /></SelectTrigger>
                     <SelectContent><SelectItem value="bbox">габарит + раб</SelectItem><SelectItem value="net">нето (без отвори)</SelectItem></SelectContent></Select>
@@ -183,14 +184,14 @@ export default function DxfCalcDialog({ open, onOpenChange, materials, onAdd }: 
                 {machine && !machine.perHour && !machine.perMeter && <p className="text-xs text-amber-700">Машината нема цена по час — пресметај ја во Каталог → Машини (амортизација, струја, гас, сервис), инаку сечењето излегува 0.</p>}
               </div>
               <div className="grid grid-cols-2 gap-2">
-                <div className="space-y-1"><Label className="text-xs">Брзина m/min</Label><Input className="h-9" value={speed} onChange={(e) => { setSpeed(e.target.value); setSpeedTouched(true); }} /></div>
-                <div className="space-y-1"><Label className="text-xs">Пробивање сек.</Label><Input className="h-9" value={pierce} onChange={(e) => { setPierce(e.target.value); setSpeedTouched(true); }} /></div>
+                <div className="space-y-1"><Label className="text-xs">Брзина m/min</Label><Input inputMode="decimal" className="h-9" value={speed} onChange={(e) => { setSpeed(e.target.value); setSpeedTouched(true); }} /></div>
+                <div className="space-y-1"><Label className="text-xs">Пробивање сек.</Label><Input inputMode="decimal" className="h-9" value={pierce} onChange={(e) => { setPierce(e.target.value); setSpeedTouched(true); }} /></div>
               </div>
               <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-                <div className="space-y-1"><Label className="text-xs">Парчиња</Label><Input className="h-9" value={qty} onChange={(e) => setQty(e.target.value)} /></div>
-                <div className="space-y-1"><Label className="text-xs">Маржа %</Label><Input className="h-9" value={margin} onChange={(e) => setMargin(e.target.value)} /></div>
-                <div className="space-y-1"><Label className="text-xs">Раб mm</Label><Input className="h-9" value={edge} onChange={(e) => setEdge(e.target.value)} /></div>
-                <div className="space-y-1"><Label className="text-xs">Подгот. мин</Label><Input className="h-9" value={setupMin} onChange={(e) => setSetupMin(e.target.value)} /></div>
+                <div className="space-y-1"><Label className="text-xs">Парчиња</Label><Input inputMode="decimal" className="h-9" value={qty} onChange={(e) => setQty(e.target.value)} /></div>
+                <div className="space-y-1"><Label className="text-xs">Маржа %</Label><Input inputMode="decimal" className="h-9" value={margin} onChange={(e) => setMargin(e.target.value)} /></div>
+                <div className="space-y-1"><Label className="text-xs">Раб mm</Label><Input inputMode="decimal" className="h-9" value={edge} onChange={(e) => setEdge(e.target.value)} /></div>
+                <div className="space-y-1"><Label className="text-xs">Подгот. мин</Label><Input inputMode="decimal" className="h-9" value={setupMin} onChange={(e) => setSetupMin(e.target.value)} /></div>
               </div>
               {calc && (
                 <div className="rounded-lg border border-primary/20 bg-primary/10 p-3 space-y-1">
@@ -209,7 +210,7 @@ export default function DxfCalcDialog({ open, onOpenChange, materials, onAdd }: 
                   <div className="grid grid-cols-[1fr_1fr_1fr_1.5rem] gap-1 text-gray-500"><span>mm</span><span>m/min</span><span>пробив. сек</span><span /></div>
                   {table.map((r, i) => (
                     <div key={i} className="grid grid-cols-[1fr_1fr_1fr_1.5rem] gap-1">
-                      {(["t", "speed", "pierce"] as const).map((k) => <Input key={k} className="h-7 text-xs" value={r[k]} onChange={(e) => setTable(table.map((x, j) => (j === i ? { ...x, [k]: e.target.value } : x)))} />)}
+                      {(["t", "speed", "pierce"] as const).map((k) => <Input inputMode="decimal" key={k} className="h-7 text-xs" value={r[k]} onChange={(e) => setTable(table.map((x, j) => (j === i ? { ...x, [k]: e.target.value } : x)))} />)}
                       <button type="button" className="text-gray-400 hover:text-red-600" onClick={() => setTable(table.filter((_, j) => j !== i))}><Trash2 className="h-3.5 w-3.5" /></button>
                     </div>
                   ))}

@@ -2,10 +2,11 @@
 // Заедничка визуелна рамка: фактура, работен налог, испратница
 
 import { parseSchedule, describeInstallment, advancePercent, type Installment } from "@contracts/payment-terms";
+import { fmtMm, fmtMoney, fmtQty, unitMk } from "@contracts/format";
 
 type Money = string | number | null | undefined;
 
-const den = (v: Money) => Number(v ?? 0).toLocaleString("mk-MK", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const den = (v: Money) => fmtMoney(v);
 const esc = (s: any) => String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 const dt = (s: any) => {
   if (!s) return "—";
@@ -442,7 +443,7 @@ export async function printWorkOrder(wo: any, settings: any) {
   const hasKg = mats.some((m) => Number(m.weightKg ?? 0) > 0);
   const matRows = mats.map((m, i) => `<tr>
     <td class="c">${i + 1}</td><td>${esc(m.materialCode ?? "")}</td><td>${esc(m.materialName ?? "—")}</td>
-    <td class="c">${esc(m.materialUnit ?? "")}</td><td class="r">${den(m.quantity)}</td>
+    <td class="c">${esc(unitMk(m.materialUnit))}</td><td class="r">${den(m.quantity)}</td>
     ${hasKg ? `<td class="r">${Number(m.weightKg ?? 0) > 0 ? den(m.weightKg) : "—"}</td>` : ""}
     <td class="c">${m.isActual === "actual" ? "Реално" : "Планирано"}</td></tr>`).join("");
 
@@ -503,7 +504,7 @@ export function printDeliveryNote(dn: any, settings: any) {
   const hasWeight = totalWeight > 0;
   const rows = items.map((it, i) => `<tr>
     <td class="c">${i + 1}</td><td>${esc(it.description)}</td>
-    <td class="c">${esc(it.unit ?? "")}</td><td class="r"><b>${den(it.quantity)}</b></td>
+    <td class="c">${esc(unitMk(it.unit))}</td><td class="r"><b>${den(it.quantity)}</b></td>
     ${hasWeight ? `<td class="r">${Number(it.weightKg ?? 0) > 0 ? den(it.weightKg) : "—"}</td>` : ""}
     <td>${esc(it.notes ?? "")}</td></tr>`).join("");
 
@@ -659,7 +660,7 @@ export function printRequisition(wo: any, settings: any) {
   const hasKg = totalKg > 0;
   const rows = mats.map((m, i) => `<tr>
     <td class="c">${i + 1}</td><td>${esc(m.materialCode ?? "")}</td><td>${esc(m.materialName ?? "—")}</td>
-    <td class="c">${esc(m.materialUnit ?? "")}</td><td class="r"><b>${den(m.quantity)}</b></td>
+    <td class="c">${esc(unitMk(m.materialUnit))}</td><td class="r"><b>${den(m.quantity)}</b></td>
     ${hasKg ? `<td class="r">${Number(m.weightKg ?? 0) > 0 ? den(m.weightKg) : "—"}</td>` : ""}
     <td class="c" style="width:70px;border-bottom:1px solid #ccc"></td>
     <td style="width:90px"></td></tr>`).join("");
@@ -695,7 +696,7 @@ export function printReceipt(rc: any, settings: any) {
   const items: any[] = rc?.items ?? [];
   const rows = items.map((it: any, i: number) => `<tr>
     <td class="c">${i + 1}</td><td>${esc(it.materialName ?? it.description ?? "—")}</td>
-    <td class="c">${esc(it.unit ?? "")}</td><td class="r">${den(it.quantity)}</td>
+    <td class="c">${esc(unitMk(it.unit))}</td><td class="r">${den(it.quantity)}</td>
     <td class="r">${den(it.unitPrice)}</td><td class="r"><b>${den(it.totalPrice)}</b></td></tr>`).join("");
   const body = `
   ${header(s, "ПРИЕМНИЦА", rc?.receiptNumber ?? "", `
@@ -729,7 +730,7 @@ export function printStockTransfer(t: any, settings: any) {
   const hasNotes = items.some((it) => it.notes);
   const rows = items.map((it, i) => `<tr>
     <td class="c">${i + 1}</td><td>${esc(it.materialName)}${it.materialCode ? ` <span style="color:#777">(${esc(it.materialCode)})</span>` : ""}</td>
-    <td class="c">${unitLbl(it.unit, "mk")}</td><td class="r"><b>${Number(it.quantity ?? 0).toLocaleString("mk-MK", { maximumFractionDigits: 3 })}</b></td>
+    <td class="c">${unitLbl(it.unit, "mk")}</td><td class="r"><b>${fmtQty(it.quantity)}</b></td>
     ${hasNotes ? `<td>${esc(it.notes ?? "")}</td>` : ""}</tr>`).join("");
   const place = (label: string, name: any, address: any) => `<div class="party"><h3>${label}</h3><div class="n">${esc(name)}</div>${address ? `<div>${esc(address)}</div>` : ""}</div>`;
   const body = `
@@ -795,7 +796,7 @@ export function accountantReportHtml(rep: any, period: { startDate: string; endD
   const woTotal = woList.length ? `<tr class="sumrow"><td colspan="5">Вкупно налози (${woList.length})</td><td class="r">${den(woCost)}</td></tr>` : "";
 
   const reqList: any[] = rep?.requisitions ?? [];
-  const req = reqList.map((r, n) => `<tr><td class="c dim">${String(n + 1).padStart(2, "0")}</td><td class="mono">${esc(r.workOrderNumber)}</td><td>${esc(r.materialName)}</td><td class="r">${esc(r.quantity)} ${esc(r.unit ?? "")}</td><td class="r">${den(r.unitCost)}</td><td class="r"><b>${den(r.totalCost)}</b></td></tr>`).join("");
+  const req = reqList.map((r, n) => `<tr><td class="c dim">${String(n + 1).padStart(2, "0")}</td><td class="mono">${esc(r.workOrderNumber)}</td><td>${esc(r.materialName)}</td><td class="r">${fmtQty(r.quantity)} ${esc(unitMk(r.unit))}</td><td class="r">${den(r.unitCost)}</td><td class="r"><b>${den(r.totalCost)}</b></td></tr>`).join("");
   const reqTotal = reqList.length ? `<tr class="sumrow"><td colspan="5">Вкупно требовања (${reqList.length})</td><td class="r">${den(rep?.totalRequisitionCost)}</td></tr>` : "";
 
   const html = `<!doctype html>
@@ -929,7 +930,7 @@ export async function printRemnantLabels(remnants: any[], settings: any) {
   const totalKg = list.reduce((a, r) => a + (Number(r.weightKg ?? 0) || 0), 0);
   const cards = list
     .map((r) => {
-      const lenM = (Number(r.lengthMm ?? 0) / 1000).toFixed(3);
+      const lenM = fmtQty(Number(r.lengthMm ?? 0) / 1000);
       const qr = qrMap.get(r.code);
       return `<div class="lbl">
         <div class="lbl-top">
@@ -941,9 +942,9 @@ export async function printRemnantLabels(remnants: any[], settings: any) {
             <div class="lbl-code">${esc(r.code)}</div>
             <div class="lbl-mat">${esc(r.materialName ?? "")}</div>
             <div class="lbl-sub">${esc(r.materialCode ?? "")}</div>
-            <div class="lbl-len">${esc(Number(r.lengthMm ?? 0).toFixed(0))} <small>mm</small></div>
+            <div class="lbl-len">${fmtMm(r.lengthMm)} <small>mm</small></div>
             <div class="lbl-sub">${lenM} m${(r.quantity ?? 1) > 1 ? ` · ${r.quantity} ком` : ""}${
-              Number(r.weightKg ?? 0) > 0 ? ` · <b>${Number(r.weightKg).toFixed(1)} кг</b>` : ""
+              Number(r.weightKg ?? 0) > 0 ? ` · <b>${fmtQty(r.weightKg, 1)} кг</b>` : ""
             }</div>
           </div>
           ${qr ? `<div class="lbl-qr"><img src="${qr}"><span>скенирај</span></div>` : ""}
@@ -979,7 +980,7 @@ export async function printRemnantLabels(remnants: any[], settings: any) {
   @media print { body { padding:0; } }
 </style></head><body>
   <h1>Етикети за остатоци · ${list.length} ${list.length === 1 ? "парче" : "парчиња"}${
-    totalKg > 0 ? ` · вкупно ${totalKg.toFixed(1)} кг` : ""
+    totalKg > 0 ? ` · вкупно ${fmtQty(totalKg, 1)} кг` : ""
   }</h1>
   <div class="sheet">${cards}</div>
 <script>window.onload = () => setTimeout(() => window.print(), 300);</script>
@@ -1185,8 +1186,8 @@ export function purchaseOrderHtml(po: any, settings: any, lang: DocLang = "mk"):
     return `<tr>
       <td class="c">${i + 1}</td>
       <td><b>${esc(it.materialName ?? it.description ?? "—")}</b>${it.materialCode ? ` <span style="color:#999;font-size:9.5px">${esc(it.materialCode)}</span>` : ""}${desc}</td>
-      <td class="c">${u}</td><td class="r">${Number(it.quantity ?? 0).toLocaleString("mk-MK", { maximumFractionDigits: 3 })}</td>
-      <td class="r">${den(it.unitPrice)}</td><td class="r"><b>${den(it.totalPrice)}</b></td></tr>`;
+      <td class="c">${u}</td><td class="r">${lang === "en" ? Number(it.quantity ?? 0).toLocaleString("en-GB", { maximumFractionDigits: 3 }) : fmtQty(it.quantity)}</td>
+      <td class="r">${num(it.unitPrice, lang)}</td><td class="r"><b>${num(it.totalPrice, lang)}</b></td></tr>`;
   }).join("");
   const body = `
   ${header(s, t.title, po?.poNumber ?? "", `
@@ -1211,9 +1212,9 @@ export function purchaseOrderHtml(po: any, settings: any, lang: DocLang = "mk"):
     <th class="r" style="width:70px">${t.qty}</th><th class="r" style="width:80px">${t.price}</th><th class="r" style="width:92px">${t.total}</th>
   </tr></thead><tbody>${rows || `<tr><td colspan="6" class="c" style="padding:12px;color:#999">—</td></tr>`}</tbody></table>
   <div class="totals">
-    <div class="row"><span>${t.net}</span><span>${den(net)} ${t.cur}</span></div>
-    <div class="row"><span>${t.vat}</span><span>${den(net * 0.18)} ${t.cur}</span></div>
-    <div class="row grand"><span>${t.grand}</span><span>${den(net * 1.18)} ${t.cur}</span></div>
+    <div class="row"><span>${t.net}</span><span>${num(net, lang)} ${t.cur}</span></div>
+    <div class="row"><span>${t.vat}</span><span>${num(net * 0.18, lang)} ${t.cur}</span></div>
+    <div class="row grand"><span>${t.grand}</span><span>${num(net * 1.18, lang)} ${t.cur}</span></div>
   </div>
   ${po?.notes ? `<div class="box"><b>${t.notes}:</b> ${esc(po.notes)}</div>` : ""}
   <div class="notes">${t.terms}</div>

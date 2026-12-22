@@ -12,6 +12,7 @@ import { refreshPaymentStatus } from "./payment-status";
 import { assertOpen } from "./period-lock";
 import { getPool } from "./queries/connection";
 import { BANK_KINDS, suggestBankKind } from "@contracts/finance";
+import { fmtMoney } from "@contracts/format";
 import { TRPCError } from "@trpc/server";
 
 /** Ставката мора да е во отворен период за да се менува нејзиното книжење. */
@@ -437,7 +438,7 @@ export const bankRouter = createRouter({
 
       const sum = r2(input.lines.reduce((s, l) => s + l.amount, 0));
       if (sum > Number(t.amount) + 0.005) {
-        throw new Error(`Распределено ${sum.toFixed(2)} над износот на уплатата ${Number(t.amount).toFixed(2)}`);
+        throw new Error(`Распределено ${fmtMoney(sum)} над износот на уплатата ${fmtMoney(t.amount)}`);
       }
 
       // Кои документи беа засегнати претходно — и нив треба да им се освежи статусот
@@ -463,7 +464,7 @@ export const bankRouter = createRouter({
 
       await logAudit({
         action: "UPDATE", entityType: "bank_transaction", entityId: input.txId,
-        description: `Распределена уплата: ${input.lines.length} документи, ${sum.toFixed(2)} ден`,
+        description: `Распределена уплата: ${input.lines.length} документи, ${fmtMoney(sum)} ден`,
       }).catch(() => {});
 
       return { success: true, allocated: sum, remaining: r2(Number(t.amount) - sum) };

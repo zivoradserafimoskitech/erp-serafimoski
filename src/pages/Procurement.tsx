@@ -2,6 +2,7 @@ import { useState, useEffect } from "react";
 import { RfqTab, PricesTab, MatchTab, ApprovalsBar } from "@/components/purch/PurchTabs";
 import { useSearchParams } from "react-router";
 import { formatDate } from "@/lib/utils";
+import { fmtMoney } from "@/lib/format";
 import { trpc } from "@/providers/trpc";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -323,7 +324,7 @@ export default function Procurement() {
                               </SelectContent>
                             </Select>
                           </TableCell>
-                          <TableCell className="font-medium tabular-nums">{Number(po.totalAmount).toLocaleString("mk-MK", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ден.</TableCell>
+                          <TableCell className="font-medium tabular-nums">{fmtMoney(po.totalAmount)} ден</TableCell>
                           <TableCell className="text-gray-500">{formatDate(po.expectedDate)}</TableCell>
                           <TableCell onClick={(e) => e.stopPropagation()}>
                             <div className="flex gap-1">

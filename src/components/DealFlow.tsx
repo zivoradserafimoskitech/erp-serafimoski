@@ -5,7 +5,7 @@ import { toast } from "sonner";
 import { Check, ChevronRight, Loader2, ExternalLink, Minus } from "lucide-react";
 
 export type DealStage = { key: string; label: string; status: "done" | "current" | "todo" | "skipped"; detail: string; href?: string; action?: string; actionLabel?: string; refId?: number };
-export type Deal = { dealKey: string; quotationId: number | null; quoteNumber: string; customer: string | null; total: number; currency: string; orderId: number | null; closed: boolean; currentStage: string | null; stages: DealStage[] };
+export type Deal = { dealKey: string; quotationId: number | null; quoteNumber: string; customer: string | null; total: number; currency: string; orderId: number | null; closed: boolean; cancelled?: boolean; currentStage: string | null; stages: DealStage[] };
 
 /** Мала лента (за листа): точки со боја по статус. */
 export function DealFlowMini({ stages }: { stages: DealStage[] }) {
@@ -67,12 +67,12 @@ export default function DealFlow({ quotationId, orderId, onProforma, compact = f
 
   return (
     <div className="rounded-xl border bg-white">
-      <div className={`grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 ${compact ? "" : "border-b"}`}>
+      <div className={`grid grid-cols-2 gap-px overflow-hidden bg-border sm:grid-cols-4 lg:grid-cols-8 ${compact ? "rounded-xl" : "rounded-t-xl border-b"}`}>
         {deal.stages.map((s, i) => {
           const done = s.status === "done", cur = s.status === "current", skip = s.status === "skipped";
           return (
             <button key={s.key} onClick={() => s.href && navigate(s.href)} disabled={!s.href}
-              className={`relative text-left px-3 lg:px-2 py-2.5 border-r last:border-r-0 ${cur ? "bg-primary/10" : ""} ${s.href ? "hover:bg-gray-50" : "cursor-default"}`}
+              className={`relative flex min-w-0 flex-col items-start justify-start bg-card px-3 py-2.5 text-left lg:px-2 ${cur ? "after:pointer-events-none after:absolute after:inset-0 after:bg-primary/10" : ""} ${s.href ? "hover:bg-gray-50" : "cursor-default"}`}
               title={s.detail}>
               <div className="flex items-start gap-1.5 lg:gap-1">
                 <span className={`h-5 w-5 shrink-0 rounded-full flex items-center justify-center text-[11px] font-bold
@@ -90,6 +90,8 @@ export default function DealFlow({ quotationId, orderId, onProforma, compact = f
         <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
           {deal.closed ? (
             <p className="text-sm font-medium text-emerald-700 flex items-center gap-1.5"><Check className="h-4 w-4" />Нарачката е завршена и наплатена</p>
+          ) : deal.cancelled ? (
+            <p className="text-sm font-medium text-red-700">Нарачката е откажана, нема следен чекор</p>
           ) : current ? (
             <p className="text-sm text-gray-600">Следен чекор: <b className="text-gray-900">{current.label}</b> <span className="text-gray-400">— {current.detail}</span></p>
           ) : <span />}

@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { Link } from "react-router";
 import { cn } from "@/lib/utils";
+import { fmtQty } from "@/lib/format";
 
 export type Stat = {
   label: ReactNode;
@@ -33,7 +34,7 @@ export default function StatStrip({ items, className }: { items: Stat[]; classNa
             {s.to ? <Link to={s.to} className="after:absolute after:inset-0">{s.label}</Link> : s.label}
           </dt>
           <dd className={cn("mt-0.5 text-[22px] font-semibold leading-tight tracking-[-0.01em]", s.tone && TONE[s.tone])}>
-            {s.value}
+            {typeof s.value === "number" ? fmtQty(s.value) : s.value}
             {s.unit ? <span className="ml-1 text-sm font-medium tracking-normal text-muted-foreground">{s.unit}</span> : null}
           </dd>
           {s.hint ? <dd className="mt-1 text-xs leading-snug text-muted-foreground">{s.hint}</dd> : null}

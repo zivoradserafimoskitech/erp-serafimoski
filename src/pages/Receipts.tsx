@@ -2,6 +2,7 @@ import { useState, useRef, useCallback, useEffect } from "react";
 import { DateInput } from "@/components/ui/date-input";
 import { useSearchParams, useNavigate } from "react-router";
 import { formatDate, todayIso } from "@/lib/utils";
+import { fmtAmount, fmtMoney, fmtQty, inputNum, unitMk } from "@/lib/format";
 import { trpc } from "@/providers/trpc";
 import { printReceipt } from "@/lib/print-documents";
 import { Button } from "@/components/ui/button";
@@ -305,8 +306,8 @@ export default function Receipts() {
     setForm({
       receiptNumber: full.receiptNumber ?? "", supplierId: full.supplierId ? String(full.supplierId) : "", poId: full.poId ? String(full.poId) : "",
       warehouseId: full.warehouseId ? String(full.warehouseId) : "", receiptDate: String(full.receiptDate ?? "").slice(0, 10) || todayIso(),
-      supplierDocNumber: full.supplierDocNumber ?? "", transportCost: String(full.transportCost ?? "0"), customsCost: String(full.customsCost ?? "0"),
-      otherCost: String(full.otherCost ?? "0"), notes: full.notes ?? "",
+      supplierDocNumber: full.supplierDocNumber ?? "", transportCost: inputNum(full.transportCost) || "0", customsCost: inputNum(full.customsCost) || "0",
+      otherCost: inputNum(full.otherCost) || "0", notes: full.notes ?? "",
     });
     setItems((full.items ?? []).map((i: any) => ({
       materialId: String(i.materialId), quantity: String(Number(i.quantity)), unit: i.unit ?? i.unitLabel ?? "kg", unitPrice: String(Number(i.unitPrice)),
@@ -520,7 +521,7 @@ export default function Receipts() {
                           <TableCell className="text-xs font-medium">{doc.originalFileName}</TableCell>
                           <TableCell className="text-xs">{doc.supplierName ?? "-"}</TableCell>
                           <TableCell className="text-xs">{doc.invoiceNumber ?? "-"}</TableCell>
-                          <TableCell className="text-xs">{doc.totalAmount ? `${parseFloat(String(doc.totalAmount)).toFixed(2)} ${doc.currency}` : "-"}</TableCell>
+                          <TableCell className="text-xs">{doc.totalAmount ? fmtAmount(doc.totalAmount, doc.currency) : "-"}</TableCell>
                           <TableCell>
                             <Badge className="text-xs bg-blue-100 text-blue-800">
                               {parsedStatuses[doc.status]}
@@ -579,7 +580,7 @@ export default function Receipts() {
                           <SelectItem key={p.id} value={String(p.id)}>
                             <span className="font-mono text-xs font-semibold">{p.poNumber}</span>
                             <span className="text-gray-600"> · {p.supplierName}</span>
-                            <span className="text-gray-400"> · {Number(p.totalAmount).toLocaleString("mk-MK")} ден.{p.status === "partial" ? " · делумно примена" : ""}</span>
+                            <span className="text-gray-400"> · {fmtMoney(p.totalAmount)} ден{p.status === "partial" ? " · делумно примена" : ""}</span>
                           </SelectItem>
                         ))}
                       </SelectContent>
@@ -624,7 +625,7 @@ export default function Receipts() {
                       <div className="space-y-1 min-w-0">
                         <Label className="text-xs text-gray-500">Материјал</Label>
                         <MaterialPicker materials={materialsData as any} value={itemForm.materialId}
-                          onSelect={(m) => setItemForm({ ...itemForm, materialId: String(m.id), unitPrice: itemForm.unitPrice && itemForm.unitPrice !== "0" ? itemForm.unitPrice : String(m.lastPurchasePrice ?? m.avgCost ?? "") })} />
+                          onSelect={(m) => setItemForm({ ...itemForm, materialId: String(m.id), unitPrice: itemForm.unitPrice && itemForm.unitPrice !== "0" ? itemForm.unitPrice : inputNum(m.lastPurchasePrice ?? m.avgCost) })} />
                       </div>
                       <div className="space-y-1">
                         <Label className="text-xs text-gray-500">Количина</Label>
@@ -693,8 +694,8 @@ export default function Receipts() {
                               {/* на телефон: количина, цена и вкупно се во втор ред под материјалот */}
                               <div className="order-1 col-span-2 flex items-center justify-between gap-2 md:contents">
                               <span className="flex w-28 items-center gap-1 md:w-auto"><Input type="number" step="0.001" min="0" className="h-7 text-xs px-1.5 text-right" value={it.quantity} onChange={e => setItemQty(idx, e.target.value)} /><span className="text-[11px] text-gray-400">{it.unit}</span></span>
-                              <span className="text-xs">{Number(it.unitPrice).toLocaleString("mk-MK")}</span>
-                              <span className="text-xs font-medium text-right whitespace-nowrap">{Number(it.totalPrice).toLocaleString("mk-MK")}</span>
+                              <span className="text-xs">{fmtMoney(it.unitPrice)}</span>
+                              <span className="text-xs font-medium text-right whitespace-nowrap">{fmtMoney(it.totalPrice)}</span>
                               </div>
                               <Button size="sm" variant="ghost" className="h-7 w-7 p-0 text-red-500" onClick={() => removeItem(idx)}>
                                 <X className="h-3 w-3" />
@@ -753,9 +754,9 @@ export default function Receipts() {
                         {r.poId && <div className="text-xs text-emerald-700">по {poListData?.find((p: any) => p.id === r.poId)?.poNumber ?? "нарачка"}</div>}
                       </TableCell>
                       <TableCell>{formatDate(r.receiptDate)}</TableCell>
-                      <TableCell className="text-right tabular-nums font-medium">{Number(r.totalAmount ?? 0).toLocaleString("mk-MK", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ден.</TableCell>
+                      <TableCell className="text-right tabular-nums font-medium">{fmtMoney(r.totalAmount)} ден</TableCell>
                       <TableCell className="text-xs">
-                        {(parseFloat(r.transportCost ?? "0") + parseFloat(r.customsCost ?? "0") + parseFloat(r.otherCost ?? "0")).toFixed(2)} ден.
+                        {fmtMoney(parseFloat(r.transportCost ?? "0") + parseFloat(r.customsCost ?? "0") + parseFloat(r.otherCost ?? "0"))} ден
                       </TableCell>
                       <TableCell><Badge className={statusColors[r.status]}>{statuses[r.status]}</Badge></TableCell>
                       <TableCell className="text-right">
@@ -803,7 +804,7 @@ export default function Receipts() {
               <div className="grid grid-cols-2 gap-3 text-sm sm:grid-cols-3">
                 <div><span className="text-gray-500">Добавувач:</span> {selectedParsedDoc.supplierName ?? "-"}</div>
                 <div><span className="text-gray-500">Број:</span> {selectedParsedDoc.invoiceNumber ?? "-"}</div>
-                <div><span className="text-gray-500">Вкупно:</span> {selectedParsedDoc.totalAmount ? `${parseFloat(String(selectedParsedDoc.totalAmount)).toFixed(2)} ${selectedParsedDoc.currency ?? "MKD"}` : "-"}</div>
+                <div><span className="text-gray-500">Вкупно:</span> {selectedParsedDoc.totalAmount ? fmtAmount(selectedParsedDoc.totalAmount, selectedParsedDoc.currency) : "-"}</div>
               </div>
 
               {selectedParsedDoc.items && selectedParsedDoc.items.length > 0 ? (
@@ -871,8 +872,8 @@ export default function Receipts() {
                               <span className="text-gray-400">-</span>
                             )}
                           </TableCell>
-                          <TableCell className="text-xs">{item.quantity ?? "-"} {item.unit ?? ""}</TableCell>
-                          <TableCell className="text-xs">{item.unitPrice ?? "-"}</TableCell>
+                          <TableCell className="text-xs">{item.quantity == null ? "-" : fmtQty(item.quantity)} {unitMk(item.unit)}</TableCell>
+                          <TableCell className="text-xs">{item.unitPrice == null ? "-" : fmtMoney(item.unitPrice)}</TableCell>
                           <TableCell>
                             <Badge className={itemStatusColors[item.isConfirmed] + " text-xs"}>
                               {itemStatuses[item.isConfirmed]}

@@ -11,6 +11,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { toast } from "sonner";
 import { Plus, RotateCcw, Trash2 } from "lucide-react";
 import { todayIso } from "@/lib/utils";
+import { fmtMoney, fmtQty, inputNum } from "@/lib/format";
 
 type Line = {
   key: string;
@@ -61,9 +62,9 @@ export default function SalesReturnsTab() {
     setLines(returnable.lines.map((l: any) => ({
       key: `r-${l.orderItemId ?? l.documentItemId ?? l.productId ?? Math.random()}`,
       description: l.description,
-      quantity: String(l.returnable),
+      quantity: inputNum(l.returnable),
       unit: l.unit || "ком",
-      unitPrice: String(l.unitPrice ?? "0"),
+      unitPrice: inputNum(l.unitPrice) || "0",
       productId: l.productId ?? undefined,
       orderItemId: l.orderItemId ?? undefined,
       returnable: l.returnable,
@@ -97,7 +98,7 @@ export default function SalesReturnsTab() {
       if (patch.quantity != null && l.returnable != null) {
         const q = parseFloat(patch.quantity) || 0;
         if (q - l.returnable > 0.0005) {
-          toast.error(`Макс. за враќање: ${l.returnable}`);
+          toast.error(`Макс. за враќање: ${fmtQty(l.returnable)}`);
           next.quantity = String(l.returnable);
         }
       }
@@ -113,7 +114,7 @@ export default function SalesReturnsTab() {
         const qty = parseFloat(l.quantity) || 0;
         const price = parseFloat(l.unitPrice) || 0;
         if (l.returnable != null && qty - l.returnable > 0.0005) {
-          throw new Error(`„${l.description}“: макс. ${l.returnable}`);
+          throw new Error(`„${l.description}“: макс. ${fmtQty(l.returnable)}`);
         }
         return {
           description: l.description,
@@ -218,7 +219,7 @@ export default function SalesReturnsTab() {
                     <div className="col-span-3 space-y-1 min-w-0 sm:col-span-1">
                       <Input className="h-8 text-xs" placeholder="Опис" value={l.description} onChange={(e) => updateLine(l.key, { description: e.target.value })} />
                       {l.returnable != null && (
-                        <p className="text-[11px] text-muted-foreground">макс. {l.returnable}{l.productId ? ` · продукт #${l.productId}` : ""}</p>
+                        <p className="text-[11px] text-muted-foreground">макс. {fmtQty(l.returnable)}{l.productId ? ` · продукт #${l.productId}` : ""}</p>
                       )}
                       <label className="flex items-center gap-1.5 text-xs text-muted-foreground">
                         <input type="checkbox" checked={l.restock} disabled={!l.productId} onChange={(e) => updateLine(l.key, { restock: e.target.checked })} />
@@ -231,7 +232,7 @@ export default function SalesReturnsTab() {
                       onClick={() => setLines((p) => p.filter((x) => x.key !== l.key))}><Trash2 className="h-3.5 w-3.5" /></Button>
                   </div>
                 ))}
-                <p className="text-xs text-right font-medium">Збир (без ДДВ): {totals.sub.toLocaleString("mk-MK", { maximumFractionDigits: 2 })}</p>
+                <p className="text-xs text-right font-medium">Збир (без ДДВ): {fmtMoney(totals.sub)}</p>
               </div>
 
               <label className="flex items-center gap-2 text-sm">

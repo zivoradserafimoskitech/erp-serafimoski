@@ -2,12 +2,13 @@ import { z } from "zod";
 import { eq, desc } from "drizzle-orm";
 import { createRouter, publicQuery } from "./middleware";
 import { getDb, getPool } from "./queries/connection";
+import { fmtQty } from "@contracts/format";
 import {
   warehouses, materialStock,
   inventoryCounts, inventoryCountItems, materials,
   inventoryTransactions,
 } from "@db/schema";
-import { adjustStock, transferStock, warehouseQty, seedCardStock, mainMaterialWarehouseId, fmtQty, type Run } from "./stock-helper";
+import { adjustStock, transferStock, warehouseQty, seedCardStock, mainMaterialWarehouseId, type Run } from "./stock-helper";
 import { logAudit } from "./audit-helper";
 
 const sq: Run = async (sql, params = []) => (await getPool().query(sql, params)).rows as any[];

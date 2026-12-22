@@ -9,9 +9,9 @@ import {
   Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
 } from "@/components/ui/table";
 import { printCertificateStatement } from "@/lib/print-documents";
+import { fmtQty, unitMk } from "@/lib/format";
 import { ShieldCheck, Printer, AlertTriangle } from "lucide-react";
 
-const UNIT_MK: Record<string, string> = { kg: "кг", m: "м", m2: "м²", pcs: "ком", l: "л", sheet: "табла" };
 
 export function DnCertificates({
   deliveryNote,
@@ -157,8 +157,8 @@ export function DnCertificates({
                         ) : <span className="text-gray-400 text-xs">—</span>}
                       </TableCell>
                       <TableCell className="text-right text-xs">
-                        {Number(l.quantity).toLocaleString("mk-MK")}
-                        <span className="text-gray-400 ml-1">{UNIT_MK[l.materialUnit] ?? l.materialUnit}</span>
+                        {fmtQty(l.quantity)}
+                        <span className="text-gray-400 ml-1">{unitMk(l.materialUnit)}</span>
                       </TableCell>
                     </TableRow>
                   ))}

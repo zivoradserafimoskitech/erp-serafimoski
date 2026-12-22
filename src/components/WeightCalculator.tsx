@@ -1,4 +1,5 @@
 import { useState, useMemo } from "react";
+import { fmtQty } from "@/lib/format";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -186,7 +187,7 @@ export function WeightCalculator({
               {result ? (
                 <>
                   <div className="text-2xl font-bold text-primary">
-                    {result.kg.toFixed(3)} <span className="text-sm font-semibold text-primary">{result.unitLabel}</span>
+                    {fmtQty(result.kg)} <span className="text-sm font-semibold text-primary">{result.unitLabel}</span>
                   </div>
                   <div className="text-xs text-gray-500 mt-1">{shape.label} · {result.desc}</div>
                 </>

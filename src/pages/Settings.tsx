@@ -121,7 +121,7 @@ export default function SettingsPage() {
                 <div className="space-y-1"><Label>Е-пошта</Label><Input type="email" value={form.email} onChange={e => setForm({ ...form, email: e.target.value })} /></div>
               </div>
               <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
-                <div className="space-y-1"><Label>ДДВ %</Label><Input value={form.defaultVatRate} onChange={e => setForm({ ...form, defaultVatRate: e.target.value })} /></div>
+                <div className="space-y-1"><Label>ДДВ %</Label><Input inputMode="decimal" value={form.defaultVatRate} onChange={e => setForm({ ...form, defaultVatRate: e.target.value })} /></div>
                 <div className="space-y-1"><Label>Валута</Label><Input value={form.currency} onChange={e => setForm({ ...form, currency: e.target.value })} /></div>
                 <div className="space-y-1"><Label>Вреднување</Label>
                   <Select value={form.valuationMethod} onValueChange={v => setForm({ ...form, valuationMethod: v as any })}>
@@ -230,7 +230,7 @@ export default function SettingsPage() {
                   <SelectTrigger className="w-full"><SelectValue placeholder="Во" /></SelectTrigger>
                   <SelectContent>{unitsData?.map((u: any) => <SelectItem key={u.id} value={u.id.toString()}>{u.code}</SelectItem>)}</SelectContent>
                 </Select>
-                <Input placeholder="Фактор" value={convForm.factor} onChange={e => setConvForm({ ...convForm, factor: e.target.value })} />
+                <Input inputMode="decimal" placeholder="Фактор" value={convForm.factor} onChange={e => setConvForm({ ...convForm, factor: e.target.value })} />
                 <Input placeholder="Тип материјал" value={convForm.materialType} onChange={e => setConvForm({ ...convForm, materialType: e.target.value })} />
                 <Button variant="outline" className="col-span-2 md:col-span-1" disabled={!convForm.fromUnitId || !convForm.toUnitId || !(parseFloat(convForm.factor) > 0) || convCreate.isPending} title="Избери единици и фактор" onClick={() => convCreate.mutate({ ...convForm, fromUnitId: parseInt(convForm.fromUnitId), toUnitId: parseInt(convForm.toUnitId), factor: convForm.factor })}>Додади</Button>
               </div>

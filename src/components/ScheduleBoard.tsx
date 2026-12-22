@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { fmtQty } from "@/lib/format";
 import { DateInput } from "@/components/ui/date-input";
 import { trpc } from "@/providers/trpc";
 import { Button } from "@/components/ui/button";
@@ -106,7 +107,7 @@ export default function ScheduleBoard() {
                       <div className="font-medium text-gray-800 text-sm">{l.name}</div>
                       {l.id === 0
                         ? <button className="text-[11px] text-primary hover:underline text-left leading-tight mt-0.5" onClick={() => setCfgOpen(true)}>Означи која машина ги работи →</button>
-                        : <div className="text-gray-400">{l.hoursPerDay} ч/ден</div>}
+                        : <div className="text-gray-400">{fmtQty(l.hoursPerDay, 1)} ч/ден</div>}
                     </td>
                     {row.days.map(cell => {
                       const w = new Date(cell.date + "T00:00:00Z").getUTCDay();
@@ -118,7 +119,7 @@ export default function ScheduleBoard() {
                           {cell.hours > 0 && (
                             <div className="mb-1">
                               <div className="h-1 rounded-full bg-gray-100 overflow-hidden"><div className={`h-full ${bar}`} style={{ width: `${Math.min(100, pct * 100)}%` }} /></div>
-                              <div className={`text-[11px] mt-0.5 ${pct > 1 ? "text-red-600 font-semibold" : "text-gray-400"}`}>{cell.hours}/{l.hoursPerDay} ч</div>
+                              <div className={`text-[11px] mt-0.5 ${pct > 1 ? "text-red-600 font-semibold" : "text-gray-400"}`}>{fmtQty(cell.hours, 1)}/{fmtQty(l.hoursPerDay, 1)} ч</div>
                             </div>
                           )}
                           <div className="space-y-1">
@@ -129,7 +130,7 @@ export default function ScheduleBoard() {
                                 title={it.parts > 1 ? `Вкупно ${it.totalHours} ч, ден ${it.part} од ${it.parts}` : undefined}
                                 onClick={() => setEdit({ opId: it.opId, label: `${it.woNumber} · ${OPS[it.operation] ?? it.operation}`, machineId: String(l.id || ""), date: it.start })}>
                                 <div className="font-mono font-semibold flex items-center justify-between gap-1">{it.woNumber}{it.parts > 1 && <span className="font-sans font-normal text-[11px] text-gray-400">{it.part}/{it.parts}</span>}</div>
-                                <div className="text-gray-500 truncate">{OPS[it.operation] ?? it.operation} · {it.hours}ч{it.parts > 1 ? ` од ${it.totalHours}` : ""}</div>
+                                <div className="text-gray-500 truncate">{OPS[it.operation] ?? it.operation} · {fmtQty(it.hours, 1)} ч{it.parts > 1 ? ` од ${fmtQty(it.totalHours, 1)}` : ""}</div>
                               </button>
                             ))}
                           </div>
@@ -158,7 +159,7 @@ export default function ScheduleBoard() {
                     onClick={() => setEdit({ opId: u.opId, label: `${u.woNumber} · ${OPS[u.operation] ?? u.operation}`, machineId: u.machineId ? String(u.machineId) : "", date: from })}>
                     <span className="font-mono text-xs font-semibold w-28 shrink-0">{u.woNumber}</span>
                     <span className="flex-1 truncate">{u.sequence}. {OPS[u.operation] ?? u.operation}</span>
-                    <span className="text-xs text-gray-400">{u.hours} ч</span>
+                    <span className="text-xs text-gray-400">{fmtQty(u.hours, 1)} ч</span>
                     {u.priority === "urgent" && <Badge className="bg-red-100 text-red-700 text-[11px]">итно</Badge>}
                   </button>
                   <button className="p-1.5 mr-1 rounded text-gray-400 hover:text-red-600 hover:bg-red-50" title="Откажи ја операцијата (не се работи)" aria-label="Откажи"

@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { fmtQty } from "@/lib/format";
 import { trpc } from "@/providers/trpc";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -206,7 +207,7 @@ function SupplierRating() {
               <td className="text-right tabular-nums">{r.receipts}</td>
               <td className="text-right tabular-nums">{pct(r.delivery)}{r.withDate ? <span className="text-xs text-gray-400"> ({r.onTime}/{r.withDate})</span> : null}</td>
               <td className="text-right tabular-nums">{r.issues}</td>
-              <td className="text-right tabular-nums">{r.priceDeviation === null ? "—" : `${r.priceDeviation >= 0 ? "+" : ""}${(r.priceDeviation * 100).toFixed(1)}%`}</td>
+              <td className="text-right tabular-nums">{r.priceDeviation === null ? "—" : `${r.priceDeviation >= 0 ? "+" : ""}${fmtQty(r.priceDeviation * 100, 1)}%`}</td>
               <td className="text-right">{r.grade ? <span className={`rounded px-2 py-0.5 font-bold ${GR[r.grade]}`}>{r.grade} · {pct(r.score)}</span> : "—"}</td>
             </tr>
           ))}
