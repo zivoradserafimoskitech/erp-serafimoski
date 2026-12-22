@@ -8,6 +8,7 @@ import { useSearchParams } from "react-router";
 import { formatDate } from "@/lib/utils";
 import { curMk, fmtAmount, fmtMoney, fmtQty, inputNum, unitMk } from "@/lib/format";
 import { trpc } from "@/providers/trpc";
+import { useRole } from "@/lib/use-role";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card, CardContent } from "@/components/ui/card";
@@ -31,6 +32,7 @@ import { PageTitle } from "@/components/layout/PageHeader";
 import PageTabs from "@/components/layout/PageTabs";
 export default function Quotations() {
   const utils = trpc.useUtils();
+  const { can } = useRole();
   const [tab, setTab] = useState("quotations");
   const [search, setSearch] = useState("");
 
@@ -262,6 +264,16 @@ export default function Quotations() {
     setQSchedule(DEFAULT_SCHEDULE);
     setQItems([]);
   };
+  // ?new=1&customerId=ID — нова понуда, по желба за избран клиент
+  useEffect(() => {
+    if (params.get("new") !== "1") return;
+    const cid = params.get("customerId");
+    resetQForm();
+    if (cid) setQForm((f) => ({ ...f, customerId: cid }));
+    setEditingId(null);
+    setQDialog(true);
+    params.delete("new"); params.delete("customerId"); setParams(params, { replace: true });
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const openEditQ = () => {
     if (!qDetail) return;
@@ -292,7 +304,7 @@ export default function Quotations() {
     setQDialog(true);
   };
 
-  // причина за одбиена понуда (CRM)
+  // причина за одбиена понуда
   const [lostFor, setLostFor] = useState<number | null>(null);
   const [lostReason, setLostReason] = useState("price");
   const [lostNote, setLostNote] = useState("");
@@ -433,7 +445,7 @@ export default function Quotations() {
                 resetQForm();
               }
             }}>
-              <DialogTrigger asChild><Button  onClick={() => setEditingId(null)}><Plus className="h-4 w-4 mr-2" />Нова понуда</Button></DialogTrigger>
+              {can("quotation.quotationCreate") && <DialogTrigger asChild><Button onClick={() => setEditingId(null)}><Plus className="h-4 w-4 mr-2" />Нова понуда</Button></DialogTrigger>}
               <DialogContent className="sm:max-w-4xl max-h-[95vh] overflow-y-auto">
                 <DialogHeader><DialogTitle>{editingId ? `Измени понуда ${qForm.quoteNumber}` : "Нова понуда"}</DialogTitle></DialogHeader>
                 <form onSubmit={handleQSubmit} className="space-y-4">
@@ -610,7 +622,7 @@ export default function Quotations() {
           )}
           {tab === "services" && (
             <Dialog open={svcDialog} onOpenChange={setSvcDialog}>
-              <DialogTrigger asChild><Button ><Plus className="h-4 w-4 mr-2" />Нова услуга</Button></DialogTrigger>
+              {can("quotation.serviceCreate") && <DialogTrigger asChild><Button><Plus className="h-4 w-4 mr-2" />Нова услуга</Button></DialogTrigger>}
               <DialogContent className="sm:max-w-lg max-h-[90vh] overflow-y-auto">
                 <DialogHeader><DialogTitle>Нова услуга</DialogTitle></DialogHeader>
                 <form onSubmit={e => { e.preventDefault(); createSvc.mutate(svcForm as any); }} className="space-y-3">
@@ -642,7 +654,7 @@ export default function Quotations() {
           )}
           {tab === "products" && (
             <Dialog open={prodDialog} onOpenChange={setProdDialog}>
-              <DialogTrigger asChild><Button ><Plus className="h-4 w-4 mr-2" />Нов производ</Button></DialogTrigger>
+              {can("quotation.productCreate") && <DialogTrigger asChild><Button><Plus className="h-4 w-4 mr-2" />Нов производ</Button></DialogTrigger>}
               <DialogContent className="sm:max-w-lg max-h-[90vh] overflow-y-auto">
                 <DialogHeader><DialogTitle>Нов производ</DialogTitle><p className="text-xs text-gray-500">Производ = готов артикал што го изработуваш и продаваш (панел, ограда, порта...). Услугите се внесуваат одделно.</p></DialogHeader>
                 <form onSubmit={e => { e.preventDefault(); createProd.mutate(prodForm as any); }} className="space-y-3">
@@ -700,17 +712,17 @@ export default function Quotations() {
                     <TableRow key={q.id}>
                       <TableCell className="font-mono text-sm font-medium">{q.quoteNumber}</TableCell>
                       <TableCell>{q.customerName} {q.customerCompany ? `(${q.customerCompany})` : ""}</TableCell>
-                      <TableCell><Badge className={qStatus[q.status]?.cls}>{qStatus[q.status]?.label}</Badge></TableCell>
+                      <TableCell><Badge className={qStatus[q.status]?.cls}>{qStatus[q.status]?.label}</Badge>{q.status === "sent" && q.sentAt && <span className="ml-2 text-[13px] text-gray-500">{formatDate(q.sentAt)}</span>}</TableCell>
                       <TableCell className="font-medium">{fmtAmount(q.totalAmount, q.currency)}</TableCell>
                       <TableCell className="text-gray-500">{q.deliveryDays} дена</TableCell>
                       <TableCell className="text-gray-500">{formatDate(q.validUntil)}</TableCell>
                       <TableCell>
                         <div className="flex gap-1">
                           <Button size="sm" variant="outline" onClick={() => { setSelQ(q.id); setDetailOpen(true); }}><Eye className="h-3.5 w-3.5" /></Button>
-                          {q.status === "accepted" && (
+                          {q.status === "accepted" && can("quotation.quotationConvert") && (
                             <Button size="sm" variant="outline" className="text-purple-600" onClick={() => { setSelQ(q.id); setConvertDialog(true); }}><ArrowRight className="h-3.5 w-3.5" /></Button>
                           )}
-                          <Button size="sm" variant="ghost" className="text-red-500" onClick={() => { if (confirm("Дали сте сигурни?")) delQ.mutate({ id: q.id }); }}><Trash2 className="h-3.5 w-3.5" /></Button>
+                          {can("quotation.quotationDelete") && <Button size="sm" variant="ghost" className="text-red-500" onClick={() => { if (confirm("Дали сте сигурни?")) delQ.mutate({ id: q.id }); }}><Trash2 className="h-3.5 w-3.5" /></Button>}
                         </div>
                       </TableCell>
                     </TableRow>
@@ -739,7 +751,7 @@ export default function Quotations() {
                       <TableCell><Badge variant="outline">{svcTypes[s.type]}</Badge></TableCell>
                       <TableCell>{svcUnits[s.unit] || s.unit}</TableCell>
                       <TableCell className="font-medium">{fmtMoney(s.saleRate)} ден</TableCell>
-                      <TableCell><Button size="sm" variant="ghost" className="text-red-500" onClick={() => { if (confirm("Дали сте сигурни?")) delSvc.mutate({ id: s.id }); }}><Trash2 className="h-3.5 w-3.5" /></Button></TableCell>
+                      <TableCell>{can("quotation.serviceDelete") && <Button size="sm" variant="ghost" className="text-red-500" onClick={() => { if (confirm("Дали сте сигурни?")) delSvc.mutate({ id: s.id }); }}><Trash2 className="h-3.5 w-3.5" /></Button>}</TableCell>
                     </TableRow>
                   ))}
               </TableBody>
@@ -766,7 +778,7 @@ export default function Quotations() {
                       <TableCell>{prodUnits[p.unit] || p.unit}</TableCell>
                       <TableCell className="font-medium">{fmtMoney(p.defaultPrice)} ден</TableCell>
                       <TableCell className="text-gray-500">{fmtMoney(p.materialCost)} + {fmtMoney(p.laborCost)}</TableCell>
-                      <TableCell><Button size="sm" variant="ghost" className="text-red-500" onClick={() => { if (confirm("Дали сте сигурни?")) delProd.mutate({ id: p.id }); }}><Trash2 className="h-3.5 w-3.5" /></Button></TableCell>
+                      <TableCell>{can("quotation.productDelete") && <Button size="sm" variant="ghost" className="text-red-500" onClick={() => { if (confirm("Дали сте сигурни?")) delProd.mutate({ id: p.id }); }}><Trash2 className="h-3.5 w-3.5" /></Button>}</TableCell>
                     </TableRow>
                   ))}
               </TableBody>
@@ -789,34 +801,34 @@ export default function Quotations() {
               {/* Header */}
               <div className="px-4 sm:pl-8 sm:pr-14 pt-7 pb-5 border-b">
                 <DialogHeader className="text-left">
-                  <div className="flex flex-wrap items-start justify-between gap-4 lg:flex-nowrap">
-                    <div>
+                  <div className="flex flex-wrap items-start justify-between gap-4">
+                    <div className="min-w-0">
                       <DialogTitle className="text-2xl">
                         Понуда {qDetail.quoteNumber}
                       </DialogTitle>
-                      <div className="flex items-center gap-2 mt-2 text-gray-600">
-                        <Building2 className="h-4 w-4 text-gray-400" />
-                        <span className="text-base font-medium">{qDetail.customer?.name}</span>
+                      <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-gray-600">
+                        <span className="flex items-center gap-2 text-base font-medium"><Building2 className="h-4 w-4 shrink-0 text-gray-400" />{qDetail.customer?.name}</span>
                         <Badge className={`${qStatus[qDetail.status]?.cls} ml-1`}>{qStatus[qDetail.status]?.label}</Badge>
+                        {qDetail.sentAt && <span className="text-sm text-gray-500">{qDetail.status === "sent" ? "на" : "испратена на"} {formatDate(qDetail.sentAt)}</span>}
                       </div>
                     </div>
-                    <div className="flex flex-wrap gap-2 lg:shrink-0 lg:flex-nowrap">
-                      {qDetail.status !== "converted" && <Button variant="outline" onClick={openEditQ}><Pencil className="h-4 w-4 mr-1.5" />Уреди</Button>}
-                      <Button variant="outline" onClick={() => quoToWO.mutate({ quotationId: qDetail.id })} disabled={quoToWO.isPending}>
+                    <div className="flex flex-wrap gap-2">
+                      {qDetail.status !== "converted" && can("quotation.quotationUpdate") && <Button variant="outline" onClick={openEditQ}><Pencil className="h-4 w-4 mr-1.5" />Уреди</Button>}
+                      {can("quotation.quotationToWorkOrder") && <Button variant="outline" onClick={() => quoToWO.mutate({ quotationId: qDetail.id })} disabled={quoToWO.isPending}>
                         <ArrowRight className="h-4 w-4 mr-1.5" />Налог
-                      </Button>
+                      </Button>}
                       <Button variant="outline" onClick={() => printQuotation(qDetail, companySettings, "mk")}>
                         <FileText className="h-4 w-4 mr-1.5" />PDF МК
                       </Button>
                       <Button variant="outline" onClick={() => printQuotation(qDetail, companySettings, "en")}>
                         <FileText className="h-4 w-4 mr-1.5" />PDF EN
                       </Button>
-                      <Button variant="outline" onClick={() => setMailOpen(true)}>
+                      {can("mail.sendDocument") && <Button variant="outline" onClick={() => setMailOpen(true)}>
                         <Mail className="h-4 w-4 mr-1.5" />Прати
-                      </Button>
-                      <Button onClick={() => openProforma()}>
+                      </Button>}
+                      {can("quotation.quotationToProforma") && <Button onClick={() => openProforma()}>
                         <Receipt className="h-4 w-4 mr-1.5" />Про-фактура
-                      </Button>
+                      </Button>}
                     </div>
                   </div>
                 </DialogHeader>
@@ -829,10 +841,10 @@ export default function Quotations() {
                     <span className="text-foreground/80">
                       Понудата е за странство ({qDetail.currency !== "MKD" ? qDetail.currency : "клиент од друга држава"}), а има ДДВ {Number(qDetail.vatRate)}%.
                     </span>
-                    <Button size="sm" className="shrink-0" disabled={updateQ.isPending}
+                    {can("quotation.quotationUpdate") && <Button size="sm" className="shrink-0" disabled={updateQ.isPending}
                       onClick={() => updateQ.mutate({ id: qDetail.id, vatRate: "0" })}>
                       Без ДДВ (извоз)
-                    </Button>
+                    </Button>}
                   </div>
                 )}
                 {/* Totals — ВКУПНО dominant */}
@@ -930,11 +942,11 @@ export default function Quotations() {
               <div className="px-4 sm:px-8 py-4 border-t bg-gray-50 flex flex-wrap items-center gap-3">
                 <span className="text-sm text-gray-500">Статус:</span>
                 {/* „Претворена“ се добива само со претворање во нарачка; претворената понуда е заклучена */}
-                <Select value={qDetail.status} disabled={qDetail.status === "converted"} onValueChange={v => { if (v === "rejected") setLostFor(qDetail.id); else updateQ.mutate({ id: qDetail.id, status: v as any }); }}>
+                <Select value={qDetail.status} disabled={qDetail.status === "converted" || !can("quotation.quotationUpdate")} onValueChange={v => { if (v === "rejected") setLostFor(qDetail.id); else updateQ.mutate({ id: qDetail.id, status: v as any }); }}>
                   <SelectTrigger className="w-44 bg-white"><SelectValue /></SelectTrigger>
                   <SelectContent>{Object.entries(qStatus).filter(([k]) => k !== "converted" || qDetail.status === "converted").map(([k, v]) => <SelectItem key={k} value={k}>{v.label}</SelectItem>)}</SelectContent>
                 </Select>
-                {qDetail.status === "accepted" && (
+                {qDetail.status === "accepted" && can("quotation.quotationConvert") && (
                   <Button className="ml-auto" onClick={() => { setSelQ(qDetail.id); setConvertDialog(true); }}>
                     <ArrowRight className="h-4 w-4 mr-1.5" />Конвертирај во нарачка
                   </Button>
@@ -947,6 +959,7 @@ export default function Quotations() {
 
       {qDetail && (
         <SendEmailDialog open={mailOpen} onOpenChange={setMailOpen} docType="quotation" docId={qDetail.id} docNumber={qDetail.quoteNumber}
+          customerId={(qDetail as any).customerId ?? null}
           defaultTo={qDetail.customer?.email} companyName={companySettings?.nameEn || companySettings?.name}
           defaultLang={(qDetail.currency ?? "MKD") !== "MKD" ? "en" : "mk"}
           buildHtml={(lang) => quotationHtml(qDetail, companySettings, lang)} />

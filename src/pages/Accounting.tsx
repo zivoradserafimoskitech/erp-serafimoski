@@ -29,6 +29,7 @@ import SalesReturnsTab from "@/pages/accounting/SalesReturnsTab";
 import UJPEFakturaTab from "./accounting/UJPEFakturaTab";
 import EmailInvoicesTab from "./accounting/EmailInvoicesTab";
 import { matUnits } from "./quotations/constants";
+import { dnStatus, docStatus, invStatus } from "@/lib/doc-status";
 import { Search, Plus, Trash2, Eye, FileText, Download, FileUp, Truck, ArrowUpRight, ArrowDownLeft, Calculator, Upload, Building2, ShieldCheck, Undo2, BarChart3, RotateCcw, ReceiptText, Stamp, ArrowRight, Ban, Pencil, Package, Boxes } from "lucide-react";
 import { PageTitle } from "@/components/layout/PageHeader";
 import PageTabs from "@/components/layout/PageTabs";
@@ -55,15 +56,6 @@ const vatGroups = (items: { totalPrice: any; vatRate: any }[]) => {
 };
 
 // ===== STATUS CONFIGS =====
-const invStatus: Record<string, { label: string; cls: string }> = {
-  draft: { label: "Нацрт", cls: "bg-gray-100 text-gray-700" },
-  issued: { label: "Издадена", cls: "bg-blue-100 text-blue-700" },
-  sent: { label: "Испратена", cls: "bg-violet-100 text-violet-700" },
-  partial: { label: "Делумно платена", cls: "bg-teal-100 text-teal-700" },
-  paid: { label: "Платена", cls: "bg-emerald-100 text-emerald-700" },
-  overdue: { label: "Задоцнета", cls: "bg-red-100 text-red-700" },
-  cancelled: { label: "Откажана", cls: "bg-gray-100 text-gray-500" },
-};
 const incStatus: Record<string, { label: string; cls: string }> = {
   received: { label: "Примена", cls: "bg-blue-100 text-blue-700" },
   verified: { label: "Верифицирана", cls: "bg-emerald-100 text-emerald-700" },
@@ -76,15 +68,6 @@ const recStatus: Record<string, { label: string; cls: string }> = {
   draft: { label: "Нацрт", cls: "bg-gray-100 text-gray-700" },
   confirmed: { label: "Потврден", cls: "bg-emerald-100 text-emerald-700" },
   cancelled: { label: "Откажан", cls: "bg-gray-100 text-gray-500" },
-};
-const ORDER_STATUS_MK: Record<string, string> = {
-  pending: "На чекање", confirmed: "Потврдена", in_production: "Во производство", ready: "Готова", delivered: "Испорачана", cancelled: "Откажана",
-};
-const dnStatus: Record<string, { label: string; cls: string }> = {
-  draft: { label: "Нацрт", cls: "bg-gray-100 text-gray-700" },
-  issued: { label: "Издадена", cls: "bg-blue-100 text-blue-700" },
-  delivered: { label: "Испорачана", cls: "bg-emerald-100 text-emerald-700" },
-  cancelled: { label: "Откажана", cls: "bg-gray-100 text-gray-500" },
 };
 
 // Брз избор на период за извештајот (локален датум, не UTC)
@@ -898,7 +881,7 @@ export default function Accounting(props: { embedTab?: string; section?: "sales"
                       <SelectContent>
                         <SelectItem value="__none">— без нарачка —</SelectItem>
                         {(openOrders ?? []).filter((o: any) => o.status !== "cancelled" && o.status !== "delivered").map((o: any) => (
-                          <SelectItem key={o.id} value={String(o.id)}>{o.orderNumber} · {ORDER_STATUS_MK[o.status] ?? o.status}</SelectItem>
+                          <SelectItem key={o.id} value={String(o.id)}>{o.orderNumber} · {docStatus("order", o.status).label}</SelectItem>
                         ))}
                       </SelectContent>
                     </Select>
@@ -1484,7 +1467,7 @@ export default function Accounting(props: { embedTab?: string; section?: "sales"
                 )}
               </div>
               <SendEmailDialog open={mailOpen} onOpenChange={setMailOpen} docType="invoice" docId={outDetail.id} docNumber={outDetail.invoiceNumber}
-                defaultTo={outDetail.customer?.email} companyName={companySettings?.name}
+                customerId={outDetail.customerId} defaultTo={outDetail.customer?.email} companyName={companySettings?.name}
                 defaultLang={(outDetail as any).language === "en" || outDetail.currency !== "MKD" ? "en" : "mk"}
                 variant={outDetail.invoiceType === "proforma" ? "proforma" : outDetail.invoiceType === "credit_note" ? "credit_note" : undefined}
                 warning={outDetail.status === "draft" && outDetail.invoiceType !== "proforma" ? "Ова е нацрт — уште нема број и не е во книгите. На купувачот прати ја издадената фактура (прво „Издади“)." : null}

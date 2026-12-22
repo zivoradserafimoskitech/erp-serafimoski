@@ -12,6 +12,8 @@ export type Stat = {
   to?: string;
   /** Само кога бројката навистина значи нешто добро или лошо; нулите остануваат неутрални. */
   tone?: "good" | "warn" | "bad";
+  /** Додека се вчитува стои цртичка, не нула. */
+  loading?: boolean;
 };
 
 const TONE = { good: "text-emerald-700", warn: "text-amber-700", bad: "text-red-600" } as const;
@@ -33,11 +35,11 @@ export default function StatStrip({ items, className }: { items: Stat[]; classNa
           <dt className="text-[13px] leading-snug text-muted-foreground">
             {s.to ? <Link to={s.to} className="after:absolute after:inset-0">{s.label}</Link> : s.label}
           </dt>
-          <dd className={cn("mt-0.5 text-[22px] font-semibold leading-tight tracking-[-0.01em]", s.tone && TONE[s.tone])}>
-            {typeof s.value === "number" ? fmtQty(s.value) : s.value}
-            {s.unit ? <span className="ml-1 text-sm font-medium tracking-normal text-muted-foreground">{s.unit}</span> : null}
+          <dd className={cn("mt-0.5 text-[22px] font-semibold leading-tight tracking-[-0.01em]", s.loading ? "text-muted-foreground" : s.tone && TONE[s.tone])}>
+            {s.loading ? "—" : typeof s.value === "number" ? fmtQty(s.value) : s.value}
+            {s.unit && !s.loading ? <span className="ml-1 text-sm font-medium tracking-normal text-muted-foreground">{s.unit}</span> : null}
           </dd>
-          {s.hint ? <dd className="mt-1 text-xs leading-snug text-muted-foreground">{s.hint}</dd> : null}
+          {s.hint && !s.loading ? <dd className="mt-1 text-xs leading-snug text-muted-foreground">{s.hint}</dd> : null}
         </div>
       ))}
     </dl>

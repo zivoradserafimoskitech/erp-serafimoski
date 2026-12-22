@@ -621,6 +621,70 @@ export function getExtraSql(): string[] {
     // Пренос меѓу магацини: се внесува како нацрт (порано базата предлагаше „pending“, статус што никаде не се користи)
     `ALTER TABLE "stock_transfers" ALTER COLUMN "status" SET DEFAULT 'draft'`,
     `UPDATE "stock_transfers" SET "status" = 'draft' WHERE "status" IS NULL OR "status" = 'pending'`,
+    // ===== CRM rework: фирми, контакт лица, зделки, активности, е-пошта =====
+    `ALTER TABLE "customers" ADD COLUMN IF NOT EXISTS "tags" text`,
+    `ALTER TABLE "customers" ADD COLUMN IF NOT EXISTS "owner" varchar(160)`,
+    `ALTER TABLE "customers" ADD COLUMN IF NOT EXISTS "website" varchar(255)`,
+    `CREATE TABLE IF NOT EXISTS "crm_contacts" (
+      "id" serial PRIMARY KEY NOT NULL,
+      "customer_id" integer NOT NULL,
+      "name" varchar(255) NOT NULL,
+      "position" varchar(160),
+      "email" varchar(320),
+      "phone" varchar(60),
+      "is_primary" boolean DEFAULT false NOT NULL,
+      "notes" text,
+      "created_at" timestamp DEFAULT now() NOT NULL,
+      "updated_at" timestamp DEFAULT now() NOT NULL
+    )`,
+    `CREATE INDEX IF NOT EXISTS "crm_contacts_customer_idx" ON "crm_contacts" ("customer_id")`,
+    // постоечко „контакт лице“ од клиентот → прв контакт (само ако фирмата уште нема контакти)
+    `INSERT INTO "crm_contacts" ("customer_id", "name", "email", "phone", "is_primary")
+      SELECT c.id, c.contact_person, c.email, c.phone, true FROM "customers" c
+      WHERE COALESCE(TRIM(c.contact_person), '') <> '' AND NOT EXISTS (SELECT 1 FROM "crm_contacts" x WHERE x.customer_id = c.id)`,
+    `ALTER TABLE "crm_opportunities" ADD COLUMN IF NOT EXISTS "contact_id" integer`,
+    `ALTER TABLE "crm_opportunities" ADD COLUMN IF NOT EXISTS "closed_at" timestamp`,
+    `ALTER TABLE "crm_opportunities" ADD COLUMN IF NOT EXISTS "lost_note" text`,
+    `ALTER TABLE "crm_activities" ADD COLUMN IF NOT EXISTS "contact_id" integer`,
+    `ALTER TABLE "crm_activities" ADD COLUMN IF NOT EXISTS "assignee" varchar(160)`,
+    `ALTER TABLE "crm_activities" ADD COLUMN IF NOT EXISTS "auto_key" varchar(160)`,
+    `CREATE UNIQUE INDEX IF NOT EXISTS "crm_activities_auto_key_uq" ON "crm_activities" ("auto_key")`,
+    `CREATE INDEX IF NOT EXISTS "crm_activities_open_idx" ON "crm_activities" ("kind", "done_at", "due_date")`,
+    // пратени пораки (direction „in“ е за дојдовна пошта, засега не се користи)
+    `CREATE TABLE IF NOT EXISTS "crm_email_log" (
+      "id" serial PRIMARY KEY NOT NULL,
+      "direction" varchar(10) DEFAULT 'out' NOT NULL,
+      "customer_id" integer,
+      "contact_id" integer,
+      "opportunity_id" integer,
+      "quotation_id" integer,
+      "to_addr" text NOT NULL,
+      "cc_addr" text,
+      "subject" varchar(300) NOT NULL,
+      "body" text,
+      "attachment" varchar(160),
+      "message_id" varchar(255),
+      "sent_by" varchar(160),
+      "sent_at" timestamp DEFAULT now() NOT NULL
+    )`,
+    `CREATE INDEX IF NOT EXISTS "crm_email_log_customer_idx" ON "crm_email_log" ("customer_id")`,
+    `CREATE TABLE IF NOT EXISTS "crm_notifications" (
+      "id" serial PRIMARY KEY NOT NULL,
+      "recipient" varchar(160),
+      "kind" varchar(40) NOT NULL,
+      "title" varchar(300) NOT NULL,
+      "link" varchar(300),
+      "dedupe_key" varchar(160),
+      "read_at" timestamp,
+      "created_at" timestamp DEFAULT now() NOT NULL
+    )`,
+    `CREATE UNIQUE INDEX IF NOT EXISTS "crm_notifications_dedupe_uq" ON "crm_notifications" ("dedupe_key")`,
+    // датум на праќање на понудата (е-пошта или рачно означена „Испратена“)
+    `ALTER TABLE "quotations" ADD COLUMN IF NOT EXISTS "sent_at" timestamp`,
+    `CREATE INDEX IF NOT EXISTS "crm_notifications_recipient_idx" ON "crm_notifications" ("recipient", "read_at")`,
+    // картичка со понуда што е уште нацрт стоеше во „Понуда пратена“ → „Се прави понуда“
+    `UPDATE "crm_opportunities" o SET stage = 'quoting', probability = CASE WHEN o.probability = 60 THEN 40 ELSE o.probability END FROM "quotations" qt
+      WHERE qt.id = o.quotation_id AND qt.status = 'draft' AND o.stage = 'quoted' AND NOT EXISTS (SELECT 1 FROM "quotations" x WHERE x.opportunity_id = o.id AND x.status = 'sent')`,
 
   ];
 }

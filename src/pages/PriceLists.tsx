@@ -42,7 +42,7 @@ export default function PriceLists() {
 
   return (
     <div className="space-y-6">
-      <PageHeader title="Ценовници" description="Општ попуст, кредитен лимит и посебни цени по клиент (ист извор како CRM дијалогот)." />
+      <PageHeader title="Ценовници" description="Општ попуст, кредитен лимит и посебни цени по клиент. Истите услови се гледаат и кај клиентот, во „Услови и цени“." />
       <Card><CardContent className="p-4 space-y-4">
         <div className="max-w-md space-y-1"><Label className="text-xs">Клиент</Label><SearchPick items={custItems} value={customerId} onChange={(v) => setCustomerId(v)} placeholder="Избери клиент" /></div>
         {!customerId ? <p className="text-sm text-gray-400">Избери клиент за да ги видиш условите и цените.</p> : (

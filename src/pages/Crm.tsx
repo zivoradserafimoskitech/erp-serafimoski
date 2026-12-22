@@ -1,464 +1,288 @@
 import { useMemo, useState } from "react";
-import { Link, useNavigate } from "react-router";
+import { Link, useNavigate, useSearchParams } from "react-router";
 import { trpc } from "@/providers/trpc";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { Textarea } from "@/components/ui/textarea";
 import { Card, CardContent } from "@/components/ui/card";
-import { DateInput } from "@/components/ui/date-input";
-import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import SearchPick from "@/components/SearchPick";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import PageHeader from "@/components/layout/PageHeader";
 import EmptyState from "@/components/layout/EmptyState";
-import { toast } from "sonner";
-import { openBase64 } from "@/lib/stored-file";
-import { cn, formatDateTime, todayIso } from "@/lib/utils";
-import {
-  Target, Plus, Phone, Users, Mail, MapPin, StickyNote, ListTodo, Paperclip,
-  TrendingUp, XCircle, X, ArrowRight, FileText, Truck, Calculator, Info,
-} from "lucide-react";
+import ErrorState from "@/components/layout/ErrorState";
+import LoadingBlock from "@/components/layout/LoadingBlock";
 import StatStrip from "@/components/StatStrip";
+import { toast } from "sonner";
+import { cn, todayIso } from "@/lib/utils";
+import { fmtQty } from "@/lib/format";
+import { useRole } from "@/lib/use-role";
+import { day, money, STAGE_LINE, StageBadge } from "@/components/crm/shared";
+import { Columns3, List, MoreVertical, Paperclip, Plus, Search, X } from "lucide-react";
+import { DEAL_STAGE_LABEL, DEAL_STAGES, daysBetween, isOpenStage, OPEN_STAGES, type DealStage } from "@contracts/crm";
+import DealDialog from "./crm/DealDialog";
+import LostDialog from "./crm/LostDialog";
+import { byUrgency, quoteChangedText, type Deal } from "./crm/deal";
 
-const HELP_KEY = "crm-potential-help-dismissed";
-const fmt = (n: number) => n.toLocaleString("mk-MK", { maximumFractionDigits: 0 });
-const fmtD = (d?: string | null) => (d ? `${d.slice(8, 10)}.${d.slice(5, 7)}.${d.slice(0, 4)}` : "");
-const today = () => todayIso();
+const HELP_KEY = "prodazba-pomos-procitana";
+const VIEW_KEY = "prodazba-prikaz";
+const remember = (key: string, value: string) => { try { localStorage.setItem(key, value); } catch { /* приватен прозорец */ } };
+const recall = (key: string) => { try { return localStorage.getItem(key); } catch { return null; } };
 
-// линијата над колоната „се загрева“ како челикот: од сламена до сина, кога понудата е кај клиентот
-export const STAGE: Record<string, { label: string; line: string }> = {
-  new: { label: "Ново барање", line: "bg-[#ecc26a]" },
-  contacted: { label: "Во контакт", line: "bg-[#cd8a34]" },
-  quoting: { label: "Се прави понуда", line: "bg-[#9c4d7a]" },
-  quoted: { label: "Понуда пратена", line: "bg-[#3d71b8]" },
-  won: { label: "Добиена", line: "bg-emerald-500" },
-  lost: { label: "Изгубена", line: "bg-gray-300" },
-};
-export const LOST: Record<string, string> = {
-  price: "Цена", delivery: "Рок на испорака", competitor: "Отиде кај конкурент", spec: "Не можеме технички",
-  no_response: "Нема одговор", cancelled: "Клиентот се откажа", other: "Друго",
-};
-export const ACT: Record<string, { label: string; icon: any }> = {
-  call: { label: "Повик", icon: Phone }, meeting: { label: "Средба", icon: Users }, email: { label: "Е-пошта", icon: Mail },
-  visit: { label: "Посета", icon: MapPin }, note: { label: "Белешка", icon: StickyNote }, task: { label: "Задача", icon: ListTodo },
-};
-const SOURCES: Record<string, string> = {
-  phone: "Телефон", email: "Е-пошта", web: "Веб", portal: "Портал", fair: "Саем", referral: "Препорака", existing: "Постоечки клиент", other: "Друго",
-};
-
-type Opp = {
-  id?: number; customerId: number | null; company: string; contactName: string; email: string; phone: string;
-  title: string; value: string; probability: string; stage: string; expectedClose: string; source: string;
-  lostReason: string; notes: string; products: string; owner: string; quotationId: number | null;
-};
-const EMPTY: Opp = {
-  customerId: null, company: "", contactName: "", email: "", phone: "", title: "", value: "", probability: "40",
-  stage: "new", expectedClose: "", source: "existing", lostReason: "", notes: "", products: "", owner: "", quotationId: null,
-};
-
-const FLOW = [
-  { t: "Потенцијална продажба", i: Target },
-  { t: "Понуда", i: FileText },
-  { t: "Нарачка", i: Users },
-  { t: "Испратница", i: Truck },
-  { t: "Фактура", i: Calculator },
+const HELP = [
+  ["Запиши го барањето", "Штом некој праша за нешто, внеси кој е, што бара и за колку отприлика."],
+  ["Направи и прати понуда", "Понудата се прави од картичката. Кога ќе ја пратиш, картичката сама минува во „Понуда пратена“."],
+  ["Јави се", "Ако нема одговор по неколку дена, програмата ти става задача да се јавиш."],
+  ["Затвори ја", "Повлечи ја картичката во „Добиена“ или „Изгубена“. Со причината после се гледа зошто губиме."],
 ];
 
-/** Потенцијални продажби: барања пред понуда, поврзани документи и следен чекор. */
+/** Потенцијални продажби: секое барање е картичка што се влече од првиот разговор до добиена или изгубена. */
 export default function Crm() {
   const utils = trpc.useUtils();
-  const { data: opps, isLoading } = trpc.crm.oppList.useQuery({});
-  const { data: tasks } = trpc.crm.activityList.useQuery({ openTasks: true });
-  const yearStart = `${new Date().getFullYear()}-01-01`;
-  const { data: stats } = trpc.crm.crmStats.useQuery({ from: yearStart, to: today() });
-  const [edit, setEdit] = useState<Opp | null>(null);
-  const [helpOpen, setHelpOpen] = useState(() => {
-    try { return localStorage.getItem(HELP_KEY) !== "1"; } catch { return true; }
-  });
-  const done = trpc.crm.activityDone.useMutation({ onSuccess: () => utils.crm.invalidate() });
-  const cols = ["new", "contacted", "quoting", "quoted"];
-  const weighted = (stats?.pipeline ?? []).reduce((s, p) => s + p.weighted, 0);
-  const openCount = (opps ?? []).filter((o) => !["won", "lost"].includes(o.stage)).length;
+  const navigate = useNavigate();
+  const { can, sees } = useRole();
+  const [params, setParams] = useSearchParams();
+  const [view, setViewState] = useState<"board" | "list">(() => (recall(VIEW_KEY) === "list" ? "list" : "board"));
+  const setView = (v: "board" | "list") => { setViewState(v); remember(VIEW_KEY, v); };
+  const [withClosed, setWithClosed] = useState(false);
+  const [search, setSearch] = useState("");
+  const [owner, setOwner] = useState("");
+  const [help, setHelp] = useState(() => recall(HELP_KEY) !== "1");
+  const [lostFor, setLostFor] = useState<{ id: number; title: string } | null>(null);
+  const [drag, setDrag] = useState<number | null>(null);
+  const [over, setOver] = useState<DealStage | null>(null);
+  /** картички што штотуку се преместени: стојат во новата колона додека серверот не одговори */
+  const [moving, setMoving] = useState<Record<number, DealStage>>({});
 
-  const dismissHelp = () => {
-    setHelpOpen(false);
-    try { localStorage.setItem(HELP_KEY, "1"); } catch { /* ignore */ }
+  const today = todayIso();
+  const year = { from: `${today.slice(0, 4)}-01-01`, to: today };
+  const { data, isLoading, error, refetch } = trpc.crm.oppList.useQuery({ includeClosed: view === "list" && withClosed }, { placeholderData: (prev) => prev });
+  const { data: report } = trpc.crm.crmReport.useQuery(year);
+  const { data: tasks } = trpc.crm.myTasksList.useQuery();
+  const canMove = can("crm.dealMove");
+
+  // прозорецот се води од адресата: ?deal=ID отвора картичка, ?new=1&customerId=…&contactId=… нова
+  const n = (k: string) => Number(params.get(k)) || null;
+  const openId = n("deal");
+  const isNew = params.get("new") === "1";
+  const openNew = () => setParams({ new: "1" });
+  const closeDialog = () => setParams({}, { replace: true });
+
+  const deals = useMemo(() => (data ?? []).map((d) => (moving[d.id] ? { ...d, stage: moving[d.id] as string } : d)).sort(byUrgency), [data, moving]);
+  const owners = useMemo(() => [...new Set((data ?? []).map((d) => d.owner).filter((x): x is string => !!x))].sort((a, b) => a.localeCompare(b, "mk")), [data]);
+  const shown = useMemo(() => {
+    const s = search.trim().toLowerCase();
+    return deals.filter((d) => (!owner || d.owner === owner) && (!s || [d.title, d.customer, d.contact, d.products, d.quoteNumber].join(" ").toLowerCase().includes(s)));
+  }, [deals, search, owner]);
+  const open = shown.filter((d) => isOpenStage(d.stage));
+  const sum = (list: Deal[]) => list.reduce((s, d) => s + (d.valueMkd ?? 0), 0);
+  const expected = open.reduce((s, d) => s + ((d.valueMkd ?? 0) * d.probability) / 100, 0);
+  const noRate = open.filter((d) => d.valueMkd === null).length;
+  const closed = report?.deals;
+  const filtered = !!(search.trim() || owner);
+
+  const move = trpc.crm.dealMove.useMutation();
+  const moveTo = async (d: Deal, stage: DealStage) => {
+    if (d.stage === stage) return;
+    if (stage === "lost") { setLostFor(d); return; }
+    setMoving((m) => ({ ...m, [d.id]: stage }));
+    try {
+      const r = await move.mutateAsync({ id: d.id, stage });
+      const title = stage === "won" ? `Добиена: ${d.title}` : `${d.title}: ${DEAL_STAGE_LABEL[stage]}`;
+      toast.success(title, { description: quoteChangedText(r.quote), action: stage === "won" ? { label: "Следен чекор", onClick: () => navigate(`/crm?deal=${d.id}`) } : undefined });
+      utils.quotation.invalidate();
+    } catch (e) { toast.error((e as Error).message); }
+    await utils.crm.oppList.invalidate().catch(() => {});
+    setMoving(({ [d.id]: _, ...rest }) => rest);
+    utils.crm.invalidate();
   };
+  const dropZone = (stage: DealStage) => ({
+    onDragOver: (e: React.DragEvent) => { if (drag === null) return; e.preventDefault(); if (over !== stage) setOver(stage); },
+    onDragLeave: (e: React.DragEvent) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setOver((s) => (s === stage ? null : s)); },
+    onDrop: (e: React.DragEvent) => {
+      e.preventDefault();
+      const d = deals.find((x) => x.id === drag);
+      setDrag(null); setOver(null);
+      if (d) moveTo(d, stage);
+    },
+  });
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
       <PageHeader
         title="Потенцијални продажби"
-        description="Тука се евидентираат барања од клиенти пред да станат понуда. Секоја картичка води кон понуда → нарачка → испратница → фактура."
-        actions={
-          <div className="flex flex-wrap gap-2">
-            {!helpOpen && (
-              <Button variant="outline" size="sm" onClick={() => setHelpOpen(true)}><Info className="h-4 w-4 mr-1" />Како работи</Button>
-            )}
-            <Button onClick={() => setEdit({ ...EMPTY })}><Plus className="h-4 w-4 mr-1.5" />Нова потенцијална продажба</Button>
-          </div>
-        }
+        description="Секое барање од клиент е картичка: од првиот разговор, преку понуда, до добиена или изгубена продажба."
+        actions={<>
+          {!help && <Button variant="ghost" onClick={() => setHelp(true)}>Како работи</Button>}
+          {can("crm.oppSave") && <Button onClick={openNew}><Plus className="h-4 w-4 mr-1.5" />Нова потенцијална продажба</Button>}
+        </>}
       />
 
-      {helpOpen && (
-        <Card className="border-primary/30 bg-primary/5">
-          <CardContent className="p-4 space-y-3 relative">
-            <button type="button" className="absolute right-3 top-3 text-muted-foreground hover:text-foreground" onClick={dismissHelp} aria-label="Затвори">
-              <X className="h-4 w-4" />
-            </button>
-            <p className="text-sm text-foreground/90 pr-6">
-              <b>Потенцијална продажба</b> е запис: „овој клиент сака нешто, уште немаме понуда“.
-              Кога сте спремни, креирате понуда од картичката — потоа истиот тек продолжува како кај секоја нарачка.
-            </p>
-            <div className="flex flex-wrap items-center gap-1.5 text-xs">
-              {FLOW.map((s, i) => {
-                const I = s.i;
-                return (
-                  <span key={s.t} className="inline-flex items-center gap-1.5">
-                    {i > 0 && <ArrowRight className="h-3.5 w-3.5 text-muted-foreground" />}
-                    <span className="inline-flex items-center gap-1 rounded-full border bg-card px-2.5 py-1 font-medium">
-                      <I className="h-3.5 w-3.5 text-primary" />{s.t}
-                    </span>
-                  </span>
-                );
-              })}
-            </div>
+      {help && (
+        <Card>
+          <CardContent className="relative pr-12">
+            <Button variant="ghost" size="icon-sm" className="absolute right-2.5 top-2.5" aria-label="Затвори го објаснувањето" onClick={() => { setHelp(false); remember(HELP_KEY, "1"); }}><X className="size-4" /></Button>
+            <ol className="grid gap-x-8 gap-y-4 sm:grid-cols-2 xl:grid-cols-4">
+              {HELP.map(([title, text], i) => (
+                <li key={title} className="text-sm"><p className="font-semibold">{i + 1}. {title}</p><p className="mt-0.5 text-muted-foreground">{text}</p></li>
+              ))}
+            </ol>
           </CardContent>
         </Card>
       )}
 
       <StatStrip items={[
-        { label: "Во тек (пондерирано)", value: fmt(weighted), unit: "ден" },
-        { label: "Добиени понуди (год.)", value: stats?.quotes.won ?? 0, unit: `од ${stats?.quotes.total ?? 0}` },
-        { label: "Стапка на успех", value: stats?.quotes.winRate == null ? "—" : `${Math.round(stats.quotes.winRate * 100)}%` },
-        { label: "Отворени задачи", value: tasks?.length ?? 0, tone: (tasks ?? []).some((t) => t.dueDate && t.dueDate < today()) ? "bad" : undefined,
-          hint: (tasks ?? []).some((t) => t.dueDate && t.dueDate < today()) ? "има со поминат рок" : undefined },
+        { label: "Отворени", loading: !data, value: fmtQty(sum(open), 0), unit: "ден", hint: `${open.length} ${open.length === 1 ? "потенцијална продажба" : "потенцијални продажби"}${noRate ? `, ${noRate} без внесен курс` : ""}` },
+        { label: "Од нив се очекува", loading: !data, value: fmtQty(expected, 0), unit: "ден", hint: "износ × веројатност на секоја картичка" },
+        { label: "Добиени оваа година", loading: !report, value: closed?.won ?? 0, unit: `од ${(closed?.won ?? 0) + (closed?.lost ?? 0)} затворени`, hint: closed?.winRate == null ? undefined : `${Math.round(closed.winRate * 100)}% · ${money(closed.wonValue)}` },
+        { label: "Задачи за денес", loading: !tasks, value: (tasks?.counts.today ?? 0) + (tasks?.counts.overdue ?? 0), to: "/zadaci", tone: tasks?.counts.overdue ? "bad" : undefined, hint: tasks?.counts.overdue ? `${tasks.counts.overdue} со поминат рок` : undefined },
       ]} />
 
-      {!isLoading && openCount === 0 ? (
-        <Card>
-          <CardContent className="p-0">
-            <EmptyState
-              title="Нема потенцијални продажби"
-              description="Започнете со „Нова потенцијална продажба“: изберете клиент, опишете што бара и очекувана вредност. Потоа од картичката направете понуда."
-              action={<Button onClick={() => setEdit({ ...EMPTY })}><Plus className="h-4 w-4 mr-1.5" />Додај прва</Button>}
-            />
-          </CardContent>
-        </Card>
+      <div className="flex flex-wrap items-center gap-2">
+        <div className="inline-flex rounded-md border bg-card p-0.5" role="group" aria-label="Приказ">
+          {([["board", "Табла", Columns3], ["list", "Листа", List]] as const).map(([k, label, Icon]) => (
+            <Button key={k} size="sm" variant={view === k ? "secondary" : "ghost"} aria-pressed={view === k} onClick={() => setView(k)}><Icon className="size-4 mr-1.5" />{label}</Button>
+          ))}
+        </div>
+        <div className="relative min-w-[13rem] flex-1">
+          <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" />
+          <Input className="pl-9" aria-label="Пребарај потенцијални продажби" placeholder="Што бара, клиент, контакт лице, број на понуда..." value={search} onChange={(e) => setSearch(e.target.value)} />
+        </div>
+        {owners.length > 0 && (
+          <Select value={owner || "all"} onValueChange={(v) => setOwner(v === "all" ? "" : v)}>
+            <SelectTrigger className="w-44" aria-label="Продавач"><SelectValue /></SelectTrigger>
+            <SelectContent><SelectItem value="all">Сите продавачи</SelectItem>{owners.map((o) => <SelectItem key={o} value={o}>{o}</SelectItem>)}</SelectContent>
+          </Select>
+        )}
+        {view === "list" && <label className="flex items-center gap-2 text-sm text-muted-foreground"><input type="checkbox" checked={withClosed} onChange={(e) => setWithClosed(e.target.checked)} />Прикажи и затворени</label>}
+      </div>
+
+      {error ? <Card><ErrorState message={error.message} onRetry={() => refetch()} /></Card> : isLoading ? <LoadingBlock /> : !deals.length ? (
+        <Card><EmptyState title="Нема отворени потенцијални продажби" description="Кога некој ќе праша за цена или за производ, запиши го тука. Од картичката подоцна се прави понудата."
+          action={can("crm.oppSave") ? <Button onClick={openNew}><Plus className="h-4 w-4 mr-1.5" />Нова потенцијална продажба</Button> : undefined} /></Card>
+      ) : view === "list" ? (
+        <Card><CardContent className="p-0">{shown.length ? <DealList rows={shown} today={today} /> : <EmptyState title="Нема картичка што одговара" />}</CardContent></Card>
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
-          {cols.map((st) => {
-            const list = (opps ?? []).filter((o) => o.stage === st);
-            return (
-              <div key={st} className="min-h-[8rem] space-y-2 overflow-hidden rounded-lg border bg-gray-100/60 p-2 pt-0">
-                <div className={cn("-mx-2 h-1", STAGE[st].line)} />
-                <p className="flex items-baseline justify-between gap-2 px-1 pt-1">
-                  <span className="text-sm font-semibold">{STAGE[st].label}</span>
-                  <span className="text-xs text-gray-500">{list.length} · {fmt(list.reduce((s, o) => s + o.value, 0))}</span>
-                </p>
-                {list.map((o) => (
-                  <button
-                    key={o.id}
-                    type="button"
-                    onClick={() => setEdit({
-                      id: o.id, customerId: o.customerId, company: o.company ?? "", contactName: o.contactName ?? "",
-                      email: o.email ?? "", phone: o.phone ?? "", title: o.title, value: String(o.value || ""),
-                      probability: String(o.probability), stage: o.stage, expectedClose: o.expectedClose ?? "",
-                      source: o.source ?? "", lostReason: o.lostReason ?? "", notes: o.notes ?? "",
-                      products: (o as any).products ?? "", owner: o.owner ?? "", quotationId: o.quotationId,
-                    })}
-                    className="w-full text-left rounded-md bg-white border px-3 py-2.5 hover:border-primary/60 shadow-xs transition-colors"
-                  >
-                    <p className="text-sm font-medium leading-tight">{o.title}</p>
-                    <p className="text-xs text-gray-500 mt-0.5">
-                      Клиент: <span className="font-medium text-gray-700">{o.customer ?? o.company ?? "—"}</span>
-                      {o.files ? <span className="ml-1"><Paperclip className="inline h-3 w-3" />{o.files}</span> : null}
-                    </p>
-                    {(o as any).products && <p className="text-xs text-gray-500 line-clamp-1 mt-0.5">{(o as any).products}</p>}
-                    <p className="text-xs mt-1 flex justify-between">
-                      <span className="font-semibold">{fmt(o.value)} {o.currency === "MKD" ? "ден" : o.currency}</span>
-                      <span className="text-gray-400">{o.probability}%{o.expectedClose ? ` · ${fmtD(o.expectedClose)}` : ""}</span>
-                    </p>
-                    {o.quoteNumber && <p className="text-xs text-violet-700">понуда {o.quoteNumber}</p>}
-                    {o.owner && <p className="text-xs text-gray-400">продавач: {o.owner}</p>}
-                  </button>
-                ))}
-              </div>
-            );
-          })}
+        <div className="space-y-3">
+          {/* на телефон колоните се лизгаат настрана, една по една */}
+          <div className="grid grid-cols-1 gap-3 max-md:flex max-md:snap-x max-md:snap-mandatory max-md:overflow-x-auto max-md:pb-2 md:grid-cols-2 xl:grid-cols-4">
+            {OPEN_STAGES.map((st) => {
+              const list = shown.filter((d) => d.stage === st);
+              return (
+                <section key={st} aria-label={DEAL_STAGE_LABEL[st]} {...dropZone(st)}
+                  className={cn("min-h-[9rem] min-w-0 space-y-2 overflow-hidden rounded-lg border bg-gray-100/60 p-2 pt-0 transition-shadow max-md:w-[84%] max-md:shrink-0 max-md:snap-start", over === st && "ring-2 ring-primary")}>
+                  <div className={cn("-mx-2 h-1", STAGE_LINE[st])} />
+                  <div className="flex items-baseline justify-between gap-2 px-1 pt-1">
+                    <h2 className="text-sm font-semibold">{DEAL_STAGE_LABEL[st]} <span className="font-normal text-gray-500">{list.length}</span></h2>
+                    <span className="whitespace-nowrap text-[13px] tabular-nums text-gray-500">{money(sum(list))}</span>
+                  </div>
+                  {list.map((d) => (
+                    <DealCard key={d.id} d={d} today={today} dragging={drag === d.id} canMove={canMove} pending={!!moving[d.id]}
+                      onDragStart={() => setDrag(d.id)} onDragEnd={() => { setDrag(null); setOver(null); }} onOpen={() => setParams({ deal: String(d.id) })} onMove={(to) => moveTo(d, to)} />
+                  ))}
+                  {!list.length && <p className="px-2 py-6 text-center text-[13px] text-gray-500">{filtered ? "Нема картичка што одговара" : canMove ? <><span className="md:hidden">Празно</span><span className="max-md:hidden">Повлечи картичка тука</span></> : "Празно"}</p>}
+                </section>
+              );
+            })}
+          </div>
+          {/* секогаш на дофат: кај долга табла стојат на дното од екранот */}
+          {canMove && (
+            <div className="sticky -bottom-4 z-10 hidden gap-3 bg-background py-3 md:grid md:grid-cols-2 lg:-bottom-8">
+              {(["won", "lost"] as const).map((st) => (
+                <div key={st} {...dropZone(st)}
+                  className={cn("flex items-center justify-center gap-2 rounded-lg border-2 border-dashed px-3 py-3 text-sm transition-colors", drag === null ? "text-gray-500" : "text-foreground", over === st && (st === "won" ? "border-emerald-500 bg-emerald-50" : "border-red-400 bg-red-50"))}>
+                  <span className={cn("size-2 rounded-full", STAGE_LINE[st])} />
+                  {st === "won" ? "Повлечи тука ако е добиена" : "Повлечи тука ако е изгубена"}
+                </div>
+              ))}
+            </div>
+          )}
         </div>
       )}
 
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-        <Card><CardContent className="p-4 space-y-2">
-          <p className="font-semibold flex items-center gap-2"><ListTodo className="h-4 w-4 text-primary" />Задачи</p>
-          {!tasks?.length ? <p className="text-sm text-gray-400">Нема отворени задачи</p> : tasks.map((t) => (
-            <label key={t.id} className="flex items-start gap-2 text-sm border-t pt-1.5">
-              <input type="checkbox" className="mt-1" onChange={() => done.mutate({ id: t.id, done: true })} />
-              <span className="flex-1">{t.subject}<span className="block text-xs text-gray-500">{t.customer ?? ""}{t.opportunity ? ` · ${t.opportunity}` : ""}</span></span>
-              <span className={`text-xs ${t.dueDate && t.dueDate < today() ? "text-red-600 font-semibold" : "text-gray-500"}`}>{fmtD(t.dueDate)}</span>
-            </label>
-          ))}
-        </CardContent></Card>
-        <Card><CardContent className="p-4 space-y-2">
-          <p className="font-semibold flex items-center gap-2"><XCircle className="h-4 w-4 text-red-500" />Зошто губиме (оваа година)</p>
-          {!stats?.lostReasons.length ? (
-            <p className="text-sm text-gray-400">Уште нема изгубени понуди со причина. При одбиена понуда — изберете причина.</p>
-          ) : stats.lostReasons.map((r) => {
-            const max = Math.max(...stats.lostReasons.map((x) => x.count));
-            return (
-              <div key={r.reason} className="flex items-center gap-2 text-sm">
-                <span className="w-40">{r.label}</span>
-                <div className="flex-1 h-2 rounded bg-gray-100"><div className="h-2 rounded bg-red-400" style={{ width: `${(r.count / max) * 100}%` }} /></div>
-                <span className="w-8 text-right tabular-nums">{r.count}</span>
-              </div>
-            );
-          })}
-          <p className="text-xs text-gray-500 flex items-center gap-1"><TrendingUp className="h-3 w-3" />Ако „Цена“ е најчеста — проверете маржа; ако „Рок“ — капацитет во распоредот.</p>
-        </CardContent></Card>
-      </div>
+      {sees("/izvestai") && <p className="text-sm text-muted-foreground">Зошто губиме, успешност по продавач и колку време трае една продажба: <Link className="text-primary hover:underline" to="/izvestai?view=crm&r=crm-report">извештај за продажбата</Link></p>}
 
-      {edit && <OppDialog opp={edit} onClose={() => setEdit(null)} />}
+      {(openId || isNew) && <DealDialog key={openId ?? "new"} id={openId} preset={{ customerId: n("customerId"), contactId: n("contactId") }} onClose={closeDialog} />}
+      {lostFor && <LostDialog deal={lostFor} onClose={() => setLostFor(null)} onDone={() => setLostFor(null)} />}
     </div>
   );
 }
 
-function OppDialog({ opp, onClose }: { opp: Opp; onClose: () => void }) {
-  const utils = trpc.useUtils();
-  const [f, setF] = useState<Opp>(opp);
-  const [newCustOpen, setNewCustOpen] = useState(false);
-  const [nc, setNc] = useState({ name: "", company: "", phone: "", email: "" });
-  const { data: customers } = trpc.customers.customerList.useQuery();
-  const { data: acts } = trpc.crm.activityList.useQuery({ opportunityId: opp.id ?? -1 }, { enabled: !!opp.id });
-  const { data: files } = trpc.crm.oppFiles.useQuery({ id: opp.id ?? -1 }, { enabled: !!opp.id });
-  const { data: timeline } = trpc.crm.oppTimeline.useQuery({ id: opp.id! }, { enabled: !!opp.id });
-  const custItems = useMemo(() => (customers ?? []).map((c: any) => ({ id: c.id as number, label: c.company || c.name, sub: c.city ?? null })), [customers]);
-  const navigate = useNavigate();
-  const save = trpc.crm.oppSave.useMutation({
-    onSuccess: () => { toast.success("Потенцијалната продажба е зачувана"); utils.crm.invalidate(); onClose(); },
-    onError: (e) => toast.error(e.message),
-  });
-  const toQuote = trpc.crm.oppToQuotation.useMutation({
-    onSuccess: (r) => {
-      toast.success(r.existing ? "Понудата веќе постои — ја отвораме" : `Креирана понуда ${r.quoteNumber}`);
-      utils.crm.invalidate();
-      onClose();
-      navigate(`/ponudi?open=${r.id}`);
-    },
-    onError: (e) => toast.error(e.message),
-  });
-  const del = trpc.crm.oppDelete.useMutation({
-    onSuccess: () => { toast.success("Избришано"); utils.crm.invalidate(); onClose(); },
-    onError: (e) => toast.error(e.message),
-  });
-  const createCust = trpc.customers.customerCreate.useMutation({
-    onSuccess: async (r: any) => {
-      const id = Number(r?.id ?? r?.[0]?.insertId);
-      await utils.customers.customerList.invalidate();
-      if (id) setF((prev) => ({ ...prev, customerId: id, company: nc.company || nc.name }));
-      else {
-        const list = await utils.customers.customerList.fetch();
-        const found = (list as any[])?.find((c) => c.name === nc.name || c.company === (nc.company || nc.name));
-        if (found) setF((prev) => ({ ...prev, customerId: found.id, company: nc.company || nc.name }));
-      }
-      setNewCustOpen(false);
-      toast.success("Клиентот е додаден");
-    },
-    onError: (e) => toast.error(e.message),
-  });
-  const [act, setAct] = useState({ kind: "call", subject: "", dueDate: "" });
-  const addAct = trpc.crm.activitySave.useMutation({
-    onSuccess: () => { setAct({ ...act, subject: "", dueDate: "" }); utils.crm.invalidate(); toast.success("Активноста е додадена"); },
-    onError: (e) => toast.error(e.message),
-  });
+/** Колку време чека пратената понуда. */
+function waiting(d: Deal, today: string) {
+  if (d.stage !== "quoted" || !d.quoteSentAt) return null;
+  const days = Math.max(0, daysBetween(new Date(d.quoteSentAt).toLocaleDateString("sv-SE"), today));
+  return days === 0 ? "пратена денес" : `чека ${days} ${days === 1 ? "ден" : "дена"}`;
+}
 
-  const selectedCust = (customers as any[] | undefined)?.find((c) => c.id === f.customerId);
-
-  const primaryNext = () => {
-    const n = timeline?.next;
-    if (!n || n.action === "lost") return null;
-    if (n.action === "create_quote") {
-      return <Button disabled={toQuote.isPending} onClick={() => toQuote.mutate({ opportunityId: f.id! })}>{n.label}</Button>;
-    }
-    if (n.href) {
-      return <Button onClick={() => { onClose(); navigate(n.href!); }}>{n.label}</Button>;
-    }
-    return null;
-  };
-
+function DealCard({ d, today, dragging, pending, canMove, onDragStart, onDragEnd, onOpen, onMove }: {
+  d: Deal; today: string; dragging: boolean; pending: boolean; canMove: boolean; onDragStart: () => void; onDragEnd: () => void; onOpen: () => void; onMove: (to: DealStage) => void;
+}) {
+  const late = !!d.expectedClose && d.expectedClose < today;
+  const taskLate = !!d.nextTask?.dueDate && d.nextTask.dueDate < today;
+  const wait = waiting(d, today);
   return (
-    <Dialog open onOpenChange={(o) => !o && onClose()}>
-      <DialogContent className="sm:max-w-3xl max-h-[92vh] overflow-y-auto">
-        <DialogTitle>{f.id ? "Потенцијална продажба" : "Нова потенцијална продажба"}</DialogTitle>
-        <div className="grid grid-cols-2 gap-2 text-sm">
-          <div className="col-span-2 space-y-1">
-            <Label className="text-xs">Клиент *</Label>
-            <div className="flex gap-2">
-              <div className="flex-1 min-w-0">
-                <SearchPick items={custItems} value={f.customerId} onChange={(v) => setF({ ...f, customerId: v })} placeholder="Избери постоечки клиент…" />
-              </div>
-              <Button type="button" variant="outline" className="shrink-0" onClick={() => setNewCustOpen(true)}>Нов клиент</Button>
-            </div>
-            <p className="text-xs text-muted-foreground">Мора да е поврзано со клиент од списокот (или брзо додајте нов).</p>
-            {selectedCust && (
-              <p className="text-xs text-gray-600">
-                Избран: <Link className="text-primary hover:underline" to={`/klienti`} onClick={onClose}>{selectedCust.company || selectedCust.name}</Link>
-                {selectedCust.phone ? ` · ${selectedCust.phone}` : ""}
-              </p>
-            )}
-          </div>
+    <article draggable={canMove && !pending} onClick={onOpen}
+      onDragStart={(e) => { e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", d.title); onDragStart(); }} onDragEnd={onDragEnd}
+      className={cn("relative rounded-md border bg-white px-3 py-2.5 shadow-xs transition-colors hover:border-primary/60", canMove ? "cursor-grab active:cursor-grabbing" : "cursor-pointer", (dragging || pending) && "opacity-60")}>
+      <h3 className={cn("text-sm font-medium leading-snug", canMove && "pr-6")}>
+        <Link to={`/crm?deal=${d.id}`} draggable={false} className="line-clamp-2 hover:text-primary" onClick={(e) => e.stopPropagation()}>{d.title}</Link>
+      </h3>
+      {canMove && (
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button variant="ghost" size="icon-sm" className="absolute right-1 top-1 text-gray-400 hover:text-foreground" aria-label={`Премести: ${d.title}`} title="Премести во друга фаза" onClick={(e) => e.stopPropagation()}><MoreVertical className="size-4" /></Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end" onClick={(e) => e.stopPropagation()}>
+            <DropdownMenuLabel>Премести во</DropdownMenuLabel>
+            {DEAL_STAGES.filter((s) => s !== d.stage).map((s) => <DropdownMenuItem key={s} onSelect={() => onMove(s)}><span className={cn("size-2 rounded-full", STAGE_LINE[s])} />{DEAL_STAGE_LABEL[s]}</DropdownMenuItem>)}
+          </DropdownMenuContent>
+        </DropdownMenu>
+      )}
+      <p className="mt-0.5 truncate text-[13px] text-gray-500">{d.customer ?? "без клиент"}{d.contact ? ` · ${d.contact}` : ""}</p>
+      <p className="mt-1.5 flex items-baseline justify-between gap-2 text-[13px]">
+        <span className="whitespace-nowrap font-semibold tabular-nums">{d.value ? money(d.value, d.currency) : "без износ"}</span>
+        {d.expectedClose && <span className={cn("whitespace-nowrap", late ? "font-semibold text-red-600" : "text-gray-500")}>одлука до {day(d.expectedClose)}</span>}
+      </p>
+      {(d.quoteNumber || d.files > 0) && (
+        <p className="mt-0.5 flex items-center justify-between gap-2 text-[13px] text-gray-500">
+          <span>{d.quoteNumber ? <>понуда {d.quoteNumber}{wait ? <>, <b className="font-medium text-foreground">{wait}</b></> : null}</> : null}</span>
+          {d.files > 0 && <span className="inline-flex shrink-0 items-center gap-0.5" title="Прикачени датотеки"><Paperclip className="size-3" />{d.files}</span>}
+        </p>
+      )}
+      <div className="mt-1.5 border-t pt-1.5 text-[13px]">
+        {d.nextTask ? (
+          <p className="line-clamp-2" title={d.nextTask.subject}>
+            {d.nextTask.dueDate && <b className={cn("font-semibold", taskLate && "text-red-600")}>{d.nextTask.dueDate === today ? "Денес" : day(d.nextTask.dueDate)}: </b>}{d.nextTask.subject}
+          </p>
+        ) : <p className="text-gray-500">Нема договорен следен чекор</p>}
+      </div>
+      {d.owner && <p className="mt-0.5 text-xs text-gray-500">{d.owner}</p>}
+    </article>
+  );
+}
 
-          <div className="col-span-2 space-y-1">
-            <Label className="text-xs">Што бара клиентот *</Label>
-            <Input value={f.title} onChange={(e) => setF({ ...f, title: e.target.value })} placeholder="на пр. Ограда 40 m, ласерски рез 2 mm" />
-          </div>
-          <div className="col-span-2 space-y-1">
-            <Label className="text-xs">Производ(и) / опис</Label>
-            <Input value={f.products} onChange={(e) => setF({ ...f, products: e.target.value })} placeholder="на пр. панел-ограда + порта, или шифра од каталог" />
-          </div>
-          <div className="space-y-1">
-            <Label className="text-xs">Очекуван износ (ден)</Label>
-            <Input inputMode="decimal" value={f.value} onChange={(e) => setF({ ...f, value: e.target.value })} placeholder="пр. 250000" />
-          </div>
-          <div className="space-y-1">
-            <Label className="text-xs">Очекувано затворање</Label>
-            <DateInput value={f.expectedClose} onChange={(e) => setF({ ...f, expectedClose: e.target.value })} />
-          </div>
-          <div className="space-y-1">
-            <Label className="text-xs">Продавач</Label>
-            <Input value={f.owner} onChange={(e) => setF({ ...f, owner: e.target.value })} placeholder="Име на комерцијалист" />
-          </div>
-          <div className="space-y-1">
-            <Label className="text-xs">Фаза</Label>
-            <Select value={f.stage} onValueChange={(v) => setF({ ...f, stage: v })}>
-              <SelectTrigger><SelectValue /></SelectTrigger>
-              <SelectContent>{Object.entries(STAGE).map(([k, v]) => <SelectItem key={k} value={k}>{v.label}</SelectItem>)}</SelectContent>
-            </Select>
-          </div>
-          <div className="space-y-1">
-            <Label className="text-xs">Веројатност %</Label>
-            <Input inputMode="decimal" value={f.probability} onChange={(e) => setF({ ...f, probability: e.target.value })} placeholder="40" />
-          </div>
-          <div className="space-y-1">
-            <Label className="text-xs">Извор</Label>
-            <Select value={f.source || "none"} onValueChange={(v) => setF({ ...f, source: v === "none" ? "" : v })}>
-              <SelectTrigger><SelectValue /></SelectTrigger>
-              <SelectContent><SelectItem value="none">—</SelectItem>{Object.entries(SOURCES).map(([k, v]) => <SelectItem key={k} value={k}>{v}</SelectItem>)}</SelectContent>
-            </Select>
-          </div>
-          {f.stage === "lost" && (
-            <div className="col-span-2 space-y-1">
-              <Label className="text-xs">Зошто е изгубена *</Label>
-              <Select value={f.lostReason || "none"} onValueChange={(v) => setF({ ...f, lostReason: v === "none" ? "" : v })}>
-                <SelectTrigger><SelectValue /></SelectTrigger>
-                <SelectContent><SelectItem value="none">— избери —</SelectItem>{Object.entries(LOST).map(([k, v]) => <SelectItem key={k} value={k}>{v}</SelectItem>)}</SelectContent>
-              </Select>
-            </div>
-          )}
-          <div className="col-span-2 space-y-1">
-            <Label className="text-xs">Белешка</Label>
-            <Textarea rows={2} value={f.notes} onChange={(e) => setF({ ...f, notes: e.target.value })} placeholder="Дополнителни детали од разговорот…" />
-          </div>
-          <div className="space-y-1"><Label className="text-xs">Контакт лице</Label><Input value={f.contactName} onChange={(e) => setF({ ...f, contactName: e.target.value })} placeholder="опционално" /></div>
-          <div className="grid grid-cols-2 gap-2">
-            <div className="space-y-1"><Label className="text-xs">Телефон</Label><Input value={f.phone} onChange={(e) => setF({ ...f, phone: e.target.value })} /></div>
-            <div className="space-y-1"><Label className="text-xs">Е-пошта</Label><Input value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} /></div>
-          </div>
-        </div>
-
-        {f.id && timeline && (
-          <div className="border rounded-lg p-3 space-y-2 bg-muted/30">
-            <p className="text-xs font-semibold text-gray-600">Поврзани документи</p>
-            {!timeline.steps.length ? (
-              <p className="text-xs text-muted-foreground">Уште нема понуда. Следен чекор: направете понуда.</p>
-            ) : (
-              <ol className="space-y-1.5">
-                {timeline.steps.map((s: any) => (
-                  <li key={`${s.kind}-${s.id}`} className="flex items-center justify-between text-xs gap-2">
-                    <span className="font-medium">
-                      {s.kind === "quote" ? "Понуда" : s.kind === "order" ? "Нарачка" : s.kind === "delivery" ? "Испратница" : "Фактура"}{" "}
-                      {s.number}
-                      <span className="text-muted-foreground font-normal"> · {s.status}</span>
-                    </span>
-                    <Button type="button" size="sm" variant="outline" className="h-7" onClick={() => { onClose(); navigate(s.href); }}>Отвори</Button>
-                  </li>
-                ))}
-              </ol>
-            )}
-            {timeline.next && timeline.next.action !== "lost" && (
-              <p className="text-xs text-muted-foreground">Следно: <b>{timeline.next.label}</b></p>
-            )}
-          </div>
-        )}
-
-        {!!files?.length && (
-          <div className="text-sm space-y-1"><p className="text-xs font-semibold text-gray-500">Прикачени датотеки</p>
-            {files.map((x) => (
-              <button key={x.id} type="button" className="block text-primary hover:underline text-xs" onClick={() => {
-                const m = /^data:([^;]+);base64,(.*)$/s.exec(x.data);
-                openBase64(m ? m[2] : x.data, m ? m[1] : x.mime ?? "application/octet-stream");
-              }}><Paperclip className="inline h-3 w-3 mr-1" />{x.fileName}</button>
-            ))}
-          </div>
-        )}
-
-        {f.id && (
-          <div className="border-t pt-2 space-y-2 text-sm">
-            <p className="text-xs font-semibold text-gray-500">Активности</p>
-            <div className="flex flex-wrap gap-1.5">
-              <Select value={act.kind} onValueChange={(v) => setAct({ ...act, kind: v })}><SelectTrigger className="h-8 w-32"><SelectValue /></SelectTrigger>
-                <SelectContent>{Object.entries(ACT).map(([k, v]) => <SelectItem key={k} value={k}>{v.label}</SelectItem>)}</SelectContent></Select>
-              <Input className="h-8 flex-1 min-w-[12rem]" placeholder="Што е договорено / што треба да се направи" value={act.subject} onChange={(e) => setAct({ ...act, subject: e.target.value })} />
-              {act.kind === "task" && <DateInput className="h-8 w-40" value={act.dueDate} onChange={(e) => setAct({ ...act, dueDate: e.target.value })} />}
-              <Button size="sm" className="h-8" disabled={act.subject.length < 2} onClick={() => addAct.mutate({ customerId: f.customerId, opportunityId: f.id!, kind: act.kind as any, subject: act.subject, dueDate: act.dueDate || null })}>Додај</Button>
-            </div>
-            {(acts ?? []).map((a) => {
-              const I = ACT[a.kind]?.icon ?? StickyNote;
-              return (
-                <p key={a.id} className="text-xs flex items-start gap-1.5"><I className="h-3.5 w-3.5 text-gray-400 mt-0.5" /><span className="flex-1">{a.subject}{a.notes ? <span className="text-gray-500"> — {a.notes}</span> : null}</span>
-                  <span className="text-gray-400">{a.kind === "task" ? (a.doneAt ? "✓" : `до ${fmtD(a.dueDate)}`) : formatDateTime(a.createdAt)}{a.createdBy ? ` · ${a.createdBy}` : ""}</span></p>
-              );
-            })}
-          </div>
-        )}
-
-        <div className="flex flex-wrap justify-between gap-2 pt-2">
-          {f.id ? <Button variant="ghost" className="text-red-600" onClick={() => { if (confirm("Да се избрише потенцијалната продажба?")) del.mutate({ id: f.id! }); }}>Избриши</Button> : <span />}
-          <div className="flex flex-wrap gap-2">
-            {f.id && primaryNext()}
-            <Button variant="outline" onClick={onClose}>Откажи</Button>
-            <Button
-              disabled={f.title.length < 2 || !f.customerId || save.isPending}
-              onClick={() => save.mutate({
-                id: f.id, customerId: f.customerId!, company: f.company || undefined, contactName: f.contactName || undefined,
-                email: f.email || undefined, phone: f.phone || undefined, title: f.title, value: parseFloat(f.value) || 0,
-                probability: parseInt(f.probability) || 0, stage: f.stage as any, expectedClose: f.expectedClose || null,
-                source: f.source || undefined, lostReason: f.lostReason || null, quotationId: f.quotationId,
-                owner: f.owner || undefined, notes: f.notes || undefined, products: f.products || undefined,
-              })}
-            >Зачувај</Button>
-          </div>
-        </div>
-
-        <Dialog open={newCustOpen} onOpenChange={setNewCustOpen}>
-          <DialogContent className="sm:max-w-md">
-            <DialogTitle>Брз нов клиент</DialogTitle>
-            <div className="space-y-2 text-sm">
-              <div className="space-y-1"><Label className="text-xs">Име *</Label><Input value={nc.name} onChange={(e) => setNc({ ...nc, name: e.target.value })} placeholder="Име / краток назив" /></div>
-              <div className="space-y-1"><Label className="text-xs">Фирма</Label><Input value={nc.company} onChange={(e) => setNc({ ...nc, company: e.target.value })} placeholder="опционално" /></div>
-              <div className="grid grid-cols-2 gap-2">
-                <div className="space-y-1"><Label className="text-xs">Телефон</Label><Input value={nc.phone} onChange={(e) => setNc({ ...nc, phone: e.target.value })} /></div>
-                <div className="space-y-1"><Label className="text-xs">Е-пошта</Label><Input value={nc.email} onChange={(e) => setNc({ ...nc, email: e.target.value })} /></div>
-              </div>
-              <Button className="w-full" disabled={nc.name.length < 2 || createCust.isPending}
-                onClick={() => createCust.mutate({ name: nc.name, company: nc.company || undefined, phone: nc.phone || undefined, email: nc.email || undefined })}>
-                {createCust.isPending ? "…" : "Додај и избери"}
-              </Button>
-            </div>
-          </DialogContent>
-        </Dialog>
-      </DialogContent>
-    </Dialog>
+function DealList({ rows, today }: { rows: Deal[]; today: string }) {
+  const navigate = useNavigate();
+  return (
+    <Table>
+      <TableHeader><TableRow><TableHead>Што бара</TableHead><TableHead>Клиент</TableHead><TableHead>Фаза</TableHead><TableHead className="text-right">Износ</TableHead><TableHead className="text-right">Веројатност</TableHead><TableHead>Рок за одлука</TableHead><TableHead>Следен чекор</TableHead><TableHead>Продавач</TableHead></TableRow></TableHeader>
+      <TableBody>
+        {rows.map((d) => {
+          const isOpen = isOpenStage(d.stage);
+          return (
+            <TableRow key={d.id} className={cn("cursor-pointer", !isOpen && "text-muted-foreground")} onClick={() => navigate(`/crm?deal=${d.id}`)}>
+              <TableCell className="min-w-[12rem] whitespace-normal"><Link to={`/crm?deal=${d.id}`} className="font-medium hover:text-primary" onClick={(e) => e.stopPropagation()}>{d.title}</Link></TableCell>
+              <TableCell className="max-w-[15rem] truncate">{d.customerId ? <Link to={`/klienti/${d.customerId}`} className="hover:text-primary hover:underline" onClick={(e) => e.stopPropagation()}>{d.customer}</Link> : d.customer ?? "—"}</TableCell>
+              <TableCell><StageBadge stage={d.stage} />{d.quoteNumber && <p className="mt-0.5 text-xs text-muted-foreground">{d.quoteNumber}</p>}</TableCell>
+              <TableCell className="text-right tabular-nums">{d.value ? money(d.value, d.currency) : "—"}</TableCell>
+              <TableCell className="text-right tabular-nums">{isOpen ? `${d.probability}%` : "—"}</TableCell>
+              <TableCell className={cn(isOpen && d.expectedClose && d.expectedClose < today && "font-semibold text-red-600")}>{day(d.expectedClose) || "—"}</TableCell>
+              <TableCell className="min-w-[13rem] whitespace-normal">{d.nextTask ? <span className="line-clamp-2">{d.nextTask.dueDate && <span className={cn("font-medium", d.nextTask.dueDate < today && "text-red-600")}>{d.nextTask.dueDate === today ? "Денес" : day(d.nextTask.dueDate)}: </span>}{d.nextTask.subject}</span> : "—"}</TableCell>
+              <TableCell>{d.owner ?? "—"}</TableCell>
+            </TableRow>
+          );
+        })}
+      </TableBody>
+    </Table>
   );
 }

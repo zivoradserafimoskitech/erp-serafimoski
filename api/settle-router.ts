@@ -148,7 +148,7 @@ export const settleRouter = createRouter({
       const rate = await loadRates();
       const paid = await paidByDoc(rate, undefined, input.asOf);
       const isC = input.partnerType === "customer";
-      const p = (await q(isC ? `SELECT id, COALESCE(company, name) AS name, address, city, edb, tax_number, email FROM customers WHERE id = $1`
+      const p = (await q(isC ? `SELECT id, COALESCE(NULLIF(company, ''), name) AS name, address, city, edb, tax_number, email FROM customers WHERE id = $1`
         : `SELECT id, name, address, city, edb, email FROM suppliers WHERE id = $1`, [input.partnerId]))[0];
       if (!p) throw bad("Партнерот не постои");
       const docs = isC
@@ -199,7 +199,7 @@ export const settleRouter = createRouter({
     }
     for (const [t, mm] of [["customer", manual.customers], ["supplier", manual.suppliers]] as const)
       for (const [id, v] of mm) { const k = `${t}:${id}`; const g = m.get(k) ?? { partnerType: t, partnerId: id, name: "", balance: 0, count: 0 }; g.balance = round2(g.balance + v); m.set(k, g); }
-    const names = await q(`SELECT 'customer' AS t, id, COALESCE(company, name) AS name, email FROM customers UNION ALL SELECT 'supplier', id, name, email FROM suppliers`);
+    const names = await q(`SELECT 'customer' AS t, id, COALESCE(NULLIF(company, ''), name) AS name, email FROM customers UNION ALL SELECT 'supplier', id, name, email FROM suppliers`);
     const last = await q(`SELECT DISTINCT ON (partner_type, partner_id) partner_type, partner_id, status, as_of, created_at FROM ios_log ORDER BY partner_type, partner_id, created_at DESC`);
     return [...m.values()].filter((g) => Math.abs(g.balance) >= 0.01).map((g) => {
       const n = names.find((x) => x.t === g.partnerType && Number(x.id) === g.partnerId);

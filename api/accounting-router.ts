@@ -1794,7 +1794,7 @@ export const accountingRouter = createRouter({
 
   salesReturnList: publicQuery.query(async () => {
     const rows = await getPool().query(
-      `SELECT r.*, COALESCE(c.company, c.name) AS customer FROM sales_returns r
+      `SELECT r.*, COALESCE(NULLIF(c.company, ''), c.name) AS customer FROM sales_returns r
        LEFT JOIN customers c ON c.id = r.customer_id ORDER BY r.created_at DESC LIMIT 200`,
     ).then((x) => x.rows).catch(() => []);
     return rows.map((r: any) => ({

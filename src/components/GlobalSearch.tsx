@@ -2,11 +2,11 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router";
 import { trpc } from "@/providers/trpc";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
-import { Search, FileText, Receipt, Users, Truck, Package, Factory, ClipboardList, ShoppingCart, Loader2, ArrowLeftRight } from "lucide-react";
+import { Search, FileText, Receipt, Users, Truck, Package, Factory, ClipboardList, ShoppingCart, Loader2, ArrowLeftRight, UserRound, Target } from "lucide-react";
 
 const ICON: Record<string, any> = {
   "Понуда": FileText, "Фактура": Receipt, "Про-фактура": Receipt, "Книжно одобрување": Receipt, "Влезна фактура": Receipt,
-  "Нарачка": ShoppingCart, "Работен налог": Factory, "Клиент": Users, "Добавувач": Truck, "Материјал": Package,
+  "Нарачка": ShoppingCart, "Работен налог": Factory, "Клиент": Users, "Контакт": UserRound, "Потенцијална продажба": Target, "Добавувач": Truck, "Материјал": Package,
   "Испратница": Truck, "Приемница": ClipboardList, "Пренос": ArrowLeftRight,
 };
 
@@ -39,7 +39,7 @@ export default function GlobalSearch({ open, onOpenChange }: { open: boolean; on
         <div className="flex items-center gap-2 border-b px-4">
           <Search className="h-4 w-4 text-gray-400" />
           <input autoFocus value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={onKey}
-            placeholder="Барај клиент, понуда, фактура, налог, материјал..."
+            placeholder="Барај клиент, контакт, понуда, фактура, налог, материјал..."
             className="flex-1 h-12 outline-none text-sm bg-transparent" />
           {isFetching && <Loader2 className="h-4 w-4 animate-spin text-gray-400" />}
         </div>

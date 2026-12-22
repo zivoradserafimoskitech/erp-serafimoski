@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { eq, desc } from "drizzle-orm";
+import { eq, desc, sql } from "drizzle-orm";
 // PostgreSQL compat
 import { createRouter, publicQuery } from "./middleware";
 import { listLimit } from "./list-limit";
@@ -11,6 +11,7 @@ import {
   customers, orders, orderItems,
 } from "@db/schema";
 import { logAudit } from "./audit-helper";
+import { closeSettledTasks, syncDealFromQuoteSafe } from "./deal-sync";
 
 // Поставки за калкулација на сечење од DXF (табела брзини по дебелина, маржа, додатоци)
 const dxfSettingsSchema = z.object({
@@ -22,13 +23,6 @@ const dxfSettingsSchema = z.object({
   materialBasis: z.enum(["net", "bbox"]).default("bbox"),
 });
 const kvq = async (sql: string, params: any[] = []) => (await getPool().query(sql, params)).rows as any[];
-
-/** Прифатена или претворена понуда → потенцијалната продажба е добиена. */
-async function markOpportunityWon(quotationId: number) {
-  const { getPool } = await import("./queries/connection");
-  await getPool().query(`UPDATE crm_opportunities SET stage = 'won', probability = 100, updated_at = now()
-    WHERE stage <> 'won' AND (quotation_id = $1 OR id = (SELECT opportunity_id FROM quotations WHERE id = $1))`, [quotationId]).catch(() => {});
-}
 
 export const quotationRouter = createRouter({
   // ===== SERVICES =====
@@ -434,7 +428,7 @@ export const quotationRouter = createRouter({
           currency: quotations.currency, validUntil: quotations.validUntil,
           deliveryDays: quotations.deliveryDays, paymentTerms: quotations.paymentTerms,
           notes: quotations.notes, convertedOrderId: quotations.convertedOrderId,
-          createdAt: quotations.createdAt, updatedAt: quotations.updatedAt,
+          createdAt: quotations.createdAt, updatedAt: quotations.updatedAt, sentAt: quotations.sentAt,
           customerName: customers.name, customerCompany: customers.company,
         })
         .from(quotations)
@@ -578,6 +572,8 @@ export const quotationRouter = createRouter({
       if (data.status === "converted" && before.status !== "converted") throw new Error("Понудата станува „Претворена“ само со копчето „Претвори во нарачка“");
       const updateData: any = { ...data };
       if (data.validUntil) updateData.validUntil = new Date(data.validUntil);
+      // „Испратена“ означена рачно (пратена на друг начин) → датум на праќање; нова верзија по нацрт брои одново
+      if (data.status === "sent" && before.status !== "sent" && (before.status === "draft" || !before.sentAt)) updateData.sentAt = sql`now()`;
 
       if (items) {
         await db.delete(quotationItems).where(eq(quotationItems.quotationId, id));
@@ -607,7 +603,7 @@ export const quotationRouter = createRouter({
         }
       }
       await db.update(quotations).set(updateData).where(eq(quotations.id, id));
-      if (data.status === "accepted" && before.status !== "accepted") await markOpportunityWon(id);
+      if (data.status && data.status !== before.status) await syncDealFromQuoteSafe(id);
       await logAudit({ action: "UPDATE", entityType: "quotation", entityId: id, description: `Изменета понуда ${before.quoteNumber}` });
       return { success: true };
     }),
@@ -626,6 +622,8 @@ export const quotationRouter = createRouter({
       // потенцијалната продажба и активностите остануваат, само без врска со избришаната понуда
       await getPool().query(`UPDATE crm_opportunities SET quotation_id = NULL WHERE quotation_id = $1`, [input.id]).catch(() => {});
       await getPool().query(`UPDATE crm_activities SET quotation_id = NULL WHERE quotation_id = $1`, [input.id]).catch(() => {});
+      await getPool().query(`UPDATE crm_email_log SET quotation_id = NULL WHERE quotation_id = $1`, [input.id]).catch(() => {});
+      await closeSettledTasks().catch(() => {});
       await db.delete(quotationItems).where(eq(quotationItems.quotationId, input.id));
       await db.delete(quotations).where(eq(quotations.id, input.id));
       await logAudit({ action: "DELETE", entityType: "quotation", entityId: input.id, description: `Избришана понуда #${input.id}` }).catch(() => {});
@@ -727,7 +725,7 @@ export const quotationRouter = createRouter({
       const res = await reserveOrderItems(orderId, { strict: false });
 
       await db.update(quotations).set({ status: "converted", convertedOrderId: orderId }).where(eq(quotations.id, quotationId));
-      await markOpportunityWon(quotationId);
+      await syncDealFromQuoteSafe(quotationId);
       await logAudit({ action: "CONVERT", entityType: "quotation", entityId: quotationId, description: `Конвертирана понуда ${q[0].quoteNumber} во нарачка ${orderNumber}` });
       return { success: true, orderId, orderNumber, warnings: res.warnings };
       } catch (e) {

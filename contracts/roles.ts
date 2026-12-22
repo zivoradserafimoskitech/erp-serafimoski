@@ -88,10 +88,10 @@ export const ACCOUNTANT_ROUTERS = ["accounting", "finance", "settle", "reports",
 /** Мени по улога: патеки што ги гледа секоја улога (администраторот гледа сè). */
 export const MENU_BY_ROLE: Record<Role, string[] | "all"> = {
   admin: "all",
-  manager: ["/", "/prodazba", "/tek", "/crm", "/cenovnici", "/izvestai", "/sklad", "/proizvodstvo", "/kvalitet", "/klienti", "/nabavka", "/smetkovodstvo", "/vlezni-fakturi", "/finansii", "/ponudi", "/priemnici", "/katalog", "/sredstva", "/ispratnici"],
+  manager: ["/", "/prodazba", "/tek", "/crm", "/zadaci", "/cenovnici", "/izvestai", "/sklad", "/proizvodstvo", "/kvalitet", "/klienti", "/nabavka", "/smetkovodstvo", "/vlezni-fakturi", "/finansii", "/ponudi", "/priemnici", "/katalog", "/sredstva", "/ispratnici"],
   accountant: ["/", "/tek", "/izvestai", "/smetkovodstvo", "/vlezni-fakturi", "/finansii", "/klienti", "/sredstva", "/ispratnici"],
   operator: ["/", "/proizvodstvo", "/sklad", "/kvalitet", "/priemnici", "/ispratnici"],
-  viewer: ["/", "/prodazba", "/tek", "/crm", "/cenovnici", "/izvestai", "/sklad", "/proizvodstvo", "/kvalitet", "/klienti", "/nabavka", "/smetkovodstvo", "/vlezni-fakturi", "/finansii", "/ponudi", "/priemnici", "/katalog", "/sredstva", "/ispratnici"],
+  viewer: ["/", "/prodazba", "/tek", "/crm", "/zadaci", "/cenovnici", "/izvestai", "/sklad", "/proizvodstvo", "/kvalitet", "/klienti", "/nabavka", "/smetkovodstvo", "/vlezni-fakturi", "/finansii", "/ponudi", "/priemnici", "/katalog", "/sredstva", "/ispratnici"],
 };
 
 export function canSeeMenu(role: string | undefined | null, path: string): boolean {
@@ -140,6 +140,9 @@ export function canRun(role: string | undefined | null, path: string, type?: "qu
   // Читањето е отворено за сите: секое tRPC query е читање (ниту едно не запишува),
   // а за повици без тип се препознава по името
   if (type === "query" || isReadOnlyProcedure(procedure)) return true;
+
+  // своите известувања секој ги означува како прочитани
+  if (path === "crm.notificationRead" || path === "crm.notificationReadAll") return true;
 
   // Бришењето бара администратор
   if (isDestructive(procedure)) return atLeast(role, "admin");

@@ -1,3 +1,4 @@
+import type { inferRouterOutputs } from "@trpc/server";
 import { createTRPCReact } from "@trpc/react-query";
 import { httpBatchLink } from "@trpc/client";
 import { QueryClient, QueryClientProvider, MutationCache } from "@tanstack/react-query";
@@ -7,6 +8,8 @@ import type { AppRouter } from "../../api/router";
 import type { ReactNode } from "react";
 
 export const trpc = createTRPCReact<AppRouter>();
+/** Облик на одговорите од серверот, пр. RouterOutputs["crm"]["oppList"]. */
+export type RouterOutputs = inferRouterOutputs<AppRouter>;
 
 // Backend URL
 // Автоматски детектирај го URL-от од тековниот домен

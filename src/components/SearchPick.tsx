@@ -22,7 +22,7 @@ export default function SearchPick<T extends string | number = number>({ items, 
   return (
     <div ref={box} className="relative">
       <button type="button" onClick={() => { setOpen(o => !o); setQ(""); }}
-        className="w-full h-9 flex items-center gap-2 rounded-md border bg-background px-3 text-sm text-left hover:border-primary/40">
+        className="flex h-9 w-full items-center gap-2 rounded-md border border-input bg-card px-3 text-left text-sm shadow-xs outline-none hover:border-primary/40 focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50">
         {sel ? <span className="flex-1 truncate"><span className="font-medium">{sel.label}</span>{sel.sub && <span className="text-muted-foreground"> · {sel.sub}</span>}</span>
           : <span className="flex-1 text-muted-foreground truncate">{placeholder}</span>}
         {sel && clearable ? <X className="h-4 w-4 text-muted-foreground hover:text-red-500" onClick={(e) => { e.stopPropagation(); onChange(null); }} /> : <ChevronDown className="h-4 w-4 text-muted-foreground" />}
@@ -30,7 +30,8 @@ export default function SearchPick<T extends string | number = number>({ items, 
       {open && (
         <div className="absolute z-50 mt-1 w-full rounded-md border bg-popover text-popover-foreground shadow-lg">
           <div className="flex items-center gap-2 border-b px-2.5"><Search className="h-3.5 w-3.5 text-muted-foreground" />
-            <input autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder="Пиши за пребарување..." className="h-9 flex-1 text-sm outline-none bg-transparent" /></div>
+            <input autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder="Пиши за пребарување..." className="h-9 flex-1 text-sm outline-none bg-transparent"
+              onKeyDown={(e) => { if (e.key !== "Enter") return; e.preventDefault(); if (q.trim() && list[0]) { onChange(list[0].id); setOpen(false); } }} /></div>
           <div className="max-h-60 overflow-y-auto py-1">
             {!list.length ? <p className="px-3 py-3 text-xs text-muted-foreground">{emptyText}</p> : list.map(i => (
               <button key={String(i.id)} type="button" onClick={() => { onChange(i.id); setOpen(false); }}

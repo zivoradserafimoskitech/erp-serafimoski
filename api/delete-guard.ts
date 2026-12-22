@@ -26,13 +26,17 @@ export async function assertNoLinks(what: string, id: number, links: Link[], ins
     throw new TRPCError({ code: "BAD_REQUEST", message: `${what} не може да се избрише — има поврзани документи (${found.join(", ")}). ${instead}` });
 }
 
-/** Шифрарник (клиент, добавувач, производ, услуга, машина): со историја се деактивира наместо да се брише. */
-export async function deleteOrDeactivate(table: string, id: number, links: Link[], what: string) {
+/**
+ * Шифрарник (клиент, добавувач, производ, услуга, машина): со историја се деактивира наместо да се брише.
+ * `own` се табелите што му припаѓаат само на клиентот (контакти, белешки, цени) и се бришат заедно со него.
+ */
+export async function deleteOrDeactivate(table: string, id: number, links: Link[], what: string, own: string[] = []) {
   const found = await countLinks(id, links);
   if (found.length) {
     await getPool().query(`UPDATE ${table} SET is_active = 'inactive' WHERE id = $1`, [id]);
     return { success: true, deactivated: true, message: `${what} има поврзани документи (${found.join(", ")}), па наместо бришење се деактивира — историјата останува.` };
   }
+  for (const t of own) await getPool().query(`DELETE FROM ${t} WHERE customer_id = $1`, [id]);
   await getPool().query(`DELETE FROM ${table} WHERE id = $1`, [id]);
   return { success: true, deactivated: false, message: "" };
 }
