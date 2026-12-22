@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { fmtAmount, fmtMm, fmtMoney, fmtPrice, fmtQty, inputNum, installMkNumbers, unitMk } from "./format";
+import { fmtAmount, fmtMm, fmtMoney, fmtPrice, fmtQty, inputNum, installMkNumbers, parseNum, unitMk } from "./format";
 
 describe("броеви", () => {
   it("количина и износ од базата", () => {
@@ -13,6 +13,10 @@ describe("броеви", () => {
 
   it("поле за внес: без нули што се читаат како илјади, празното останува празно", () => {
     expect(["6.000", "0.0000", "12.50", "", null, undefined, "abc"].map(inputNum)).toEqual(["6", "0", "12.5", "", "", "", ""]);
+  });
+
+  it("внесено во поле → број", () => {
+    expect(["12,5", "12.5", " 1 240,50 ", "0", "", "abc"].map(parseNum)).toEqual([12.5, 12.5, 1240.5, 0, null, null]);
   });
 
   it("единица мерка", () => {

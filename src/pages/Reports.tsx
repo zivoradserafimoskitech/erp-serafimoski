@@ -4,7 +4,7 @@ import { trpc } from "@/providers/trpc";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Card, CardContent } from "@/components/ui/card";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { DateInput } from "@/components/ui/date-input";
 import { PlainTable } from "@/components/ui/plain-table";
 import { toast } from "sonner";
@@ -12,10 +12,12 @@ import { downloadTableXlsx } from "@/lib/xlsx";
 import { fmtQty } from "@/lib/format";
 import PageHeader from "@/components/layout/PageHeader";
 import LinkGrid from "@/components/LinkGrid";
+import StatStrip from "@/components/StatStrip";
+import LoadingBlock from "@/components/layout/LoadingBlock";
 import EmptyState from "@/components/layout/EmptyState";
 import {
   BarChart3, Users, Package, Cog, CalendarRange, Target, Download, Search, Landmark, Receipt, TrendingUp,
-  Scale, BookOpen, Warehouse, Factory, ShoppingBag, Tags, ArrowLeft,
+  Scale, BookOpen, Warehouse, Factory, ShoppingBag, Tags, ArrowLeft, Handshake,
 } from "lucide-react";
 
 const fmt = (n: number | null | undefined) => (n === null || n === undefined ? "—" : Math.round(n).toLocaleString("mk-MK"));
@@ -40,7 +42,7 @@ const CATALOG: ReportDef[] = [
   { id: "profit-order", category: "sales", title: "Добивка по нарачка", description: "План и остварено по нарачка", href: "/finansii?tab=profit", icon: TrendingUp },
   { id: "sales-yoy", category: "sales", title: "Година спрема година", description: "Промет и тренд по месеци", view: "yoy", icon: CalendarRange },
   { id: "sales-budget", category: "sales", title: "Буџет и остварување", description: "План и отстапувања", view: "budget", icon: Target },
-  { id: "crm-pipeline", category: "sales", title: "Потенцијални продажби", description: "Зделки по фаза, процент добиени, причини за изгубени", href: "/crm", icon: Target },
+  { id: "crm-report", category: "sales", title: "Добиени и изгубени продажби", description: "Отворени по фаза, успешност по продавач, зошто губиме", view: "crm", icon: Handshake },
   { id: "deal-flow", category: "sales", title: "Тек на нарачки", description: "Од понуда до наплата", href: "/tek", icon: TrendingUp },
   { id: "sales-summary", category: "sales", title: "Продажба по купувач / продавач", description: "Фактуриран промет и нарачки по продавач", view: "salesSummary", icon: ShoppingBag },
   { id: "price-lists", category: "sales", title: "Ценовници", description: "Попусти и цени по клиент", href: "/cenovnici", icon: Tags },
@@ -63,7 +65,7 @@ const CAT_LABEL: Record<string, string> = {
 
 /** Извештаите што живеат во друг дел од апликацијата: каде води врската. */
 const MODULE: Record<string, string> = {
-  "/finansii": "во Финансии", "/crm": "во Продажба", "/tek": "во Продажба", "/cenovnici": "во Продажба",
+  "/finansii": "во Финансии", "/tek": "во Продажба", "/cenovnici": "во Продажба",
   "/smetkovodstvo": "во Фактури", "/sklad": "во Склад", "/proizvodstvo": "во Производство",
 };
 
@@ -72,7 +74,7 @@ export default function Reports() {
   const [params, setParams] = useSearchParams();
   const [q, setQ] = useState("");
   const [cat, setCat] = useState<string>("all");
-  const view = (params.get("view") || "") as "customer" | "product" | "machine" | "yoy" | "budget" | "salesSummary" | "";
+  const view = (params.get("view") || "") as "customer" | "product" | "machine" | "yoy" | "budget" | "salesSummary" | "crm" | "";
   const [from, setFrom] = useState(`${new Date().getFullYear()}-01-01`);
   const [to, setTo] = useState(ymd(new Date()));
 
@@ -146,7 +148,7 @@ export default function Reports() {
 
       {!!view && (
         <div className="space-y-4">
-          {["customer", "product", "machine", "salesSummary"].includes(view) && (
+          {["customer", "product", "machine", "salesSummary", "crm"].includes(view) && (
             <div className="flex flex-wrap gap-3">
               <div className="space-y-1"><Label className="text-xs">Од</Label><DateInput className="h-9 w-40" value={from} onChange={(e) => setFrom(e.target.value)} /></div>
               <div className="space-y-1"><Label className="text-xs">До</Label><DateInput className="h-9 w-40" value={to} onChange={(e) => setTo(e.target.value)} /></div>
@@ -157,6 +159,7 @@ export default function Reports() {
           {view === "yoy" && <Yoy />}
           {view === "budget" && <Budget />}
           {view === "salesSummary" && <SalesSummary from={from} to={to} />}
+          {view === "crm" && <SalesResult from={from} to={to} />}
         </div>
       )}
     </div>
@@ -331,6 +334,97 @@ function SalesSummary({ from, to }: { from: string; to: string }) {
           </PlainTable>
         </CardContent></Card>
       </div>
+    </div>
+  );
+}
+
+const ACT_LABEL: Record<string, string> = { call: "Повици", meeting: "Средби", visit: "Посети", email: "Пораки", note: "Белешки", task: "Задачи" };
+const seller = (who: string) => (who === "—" ? "Без продавач" : who);
+
+/** Потенцијални продажби: што е отворено сега, а што е добиено и изгубено во периодот. */
+function SalesResult({ from, to }: { from: string; to: string }) {
+  const { data } = trpc.crm.crmReport.useQuery({ from, to });
+  const { data: stats } = trpc.crm.crmStats.useQuery({ from, to });
+  if (!data) return <LoadingBlock />;
+  const reasons = stats?.lostReasons ?? [];
+  const maxValue = Math.max(1, ...data.pipeline.map((p) => p.value));
+  const maxReason = Math.max(1, ...reasons.map((r) => r.count));
+  const closed = data.deals.won + data.deals.lost;
+  const head = "border-b text-xs text-gray-500 [&_th]:py-2 [&_th]:font-medium";
+  const xlsx = () => downloadTableXlsx(`potencijalni-prodazbi-${from}-${to}.xlsx`, "Продажба", [
+    ["Отворени сега", "Број", "Износ (ден)", "Очекувано (ден)"], ...data.pipeline.map((p) => [p.label, p.count, p.value, p.weighted]), [],
+    ["Продавач", "Добиени", "Изгубени", "Успешност", "Вредност на добиените (ден)"], ...data.winBySalesperson.map((r) => [seller(r.who), r.won, r.lost, pct(r.winRate), Math.round(r.wonValue)]), [],
+    ["Зошто губиме", "Број"], ...reasons.map((r) => [r.label, r.count]), [],
+    ["Продавач", ...Object.values(ACT_LABEL), "Завршени задачи"], ...data.activitiesBySalesperson.map((r) => [seller(r.who), ...Object.keys(ACT_LABEL).map((k) => r.byKind[k] ?? 0), r.tasksDone]),
+  ]);
+  return (
+    <div className="space-y-5">
+      <StatStrip items={[
+        { label: "Добиени продажби", value: data.deals.won, unit: `од ${closed} затворени`, hint: data.deals.winRate === null ? "нема затворени во периодот" : `успешност ${pct(data.deals.winRate)}` },
+        { label: "Вредност на добиените", value: fmt(data.deals.wonValue), unit: "ден" },
+        { label: "Понуди што станале нарачка", value: pct(data.quoteToOrder.rate), hint: `${data.quoteToOrder.converted} од ${data.quoteToOrder.quotes} понуди направени во периодот` },
+        { label: "Од барање до добиена", value: data.deals.avgDaysToClose === null ? "—" : fmtQty(data.deals.avgDaysToClose, 1), unit: data.deals.avgDaysToClose === null ? undefined : "дена", hint: "просечно, само за добиените" },
+      ]} />
+      <Card>
+        <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2">
+          <CardTitle>Отворени сега, по фаза</CardTitle>
+          <Button size="sm" variant="outline" onClick={xlsx}><Download className="h-3.5 w-3.5 mr-1.5" />Excel</Button>
+        </CardHeader>
+        <CardContent>
+          <PlainTable className="min-w-[34rem]">
+            <thead><tr className={head}><th className="text-left">Фаза</th><th className="w-[34%]" /><th className="text-right">Број</th><th className="text-right">Износ (ден)</th><th className="text-right">Очекувано (ден)</th></tr></thead>
+            <tbody>{data.pipeline.map((p) => (
+              <tr key={p.stage} className="border-b border-gray-100 last:border-0">
+                <td className="whitespace-nowrap py-2">{p.label}</td>
+                <td><div className="h-2 rounded bg-gray-100"><div className="h-2 rounded bg-primary" style={{ width: `${(p.value / maxValue) * 100}%` }} /></div></td>
+                <td className="text-right tabular-nums">{p.count}</td><td className="text-right tabular-nums">{fmt(p.value)}</td><td className="text-right tabular-nums text-gray-500">{fmt(p.weighted)}</td>
+              </tr>
+            ))}</tbody>
+          </PlainTable>
+          <p className="mt-3 text-xs text-gray-500">Очекувано = износ × веројатност на секоја картичка. Странските валути се по последниот внесен курс{!data.noRate ? "" : data.noRate === 1 ? "; 1 износ без внесен курс не се брои" : `; ${data.noRate} износи без внесен курс не се бројат`}.</p>
+        </CardContent>
+      </Card>
+      <div className="grid items-start gap-5 lg:grid-cols-2">
+        <Card>
+          <CardHeader><CardTitle>Зошто губиме</CardTitle></CardHeader>
+          <CardContent>
+            {!reasons.length ? <p className="text-sm text-gray-500">Во периодот нема изгубена продажба со внесена причина.</p> : (
+              <ul className="space-y-2.5 text-sm">{reasons.map((r) => (
+                <li key={r.reason}>
+                  <div className="flex justify-between gap-3"><span>{r.label}</span><span className="tabular-nums">{r.count}</span></div>
+                  <div className="mt-1 h-2 rounded bg-gray-100"><div className="h-2 rounded bg-red-400" style={{ width: `${(r.count / maxReason) * 100}%` }} /></div>
+                </li>
+              ))}</ul>
+            )}
+          </CardContent>
+        </Card>
+        <Card>
+          <CardHeader><CardTitle>Успешност по продавач</CardTitle></CardHeader>
+          <CardContent>
+            {!data.winBySalesperson.length ? <p className="text-sm text-gray-500">Во периодот нема добиена ни изгубена продажба.</p> : (
+              <PlainTable>
+                <thead><tr className={head}><th className="text-left">Продавач</th><th className="text-right">Добиени</th><th className="text-right">Изгубени</th><th className="text-right">Успешност</th><th className="text-right">Вредност (ден)</th></tr></thead>
+                <tbody>{data.winBySalesperson.map((r) => (
+                  <tr key={r.who} className="border-b border-gray-100 last:border-0"><td className="py-2">{seller(r.who)}</td><td className="text-right tabular-nums">{r.won}</td><td className="text-right tabular-nums">{r.lost}</td><td className="text-right tabular-nums">{pct(r.winRate)}</td><td className="text-right tabular-nums">{fmt(r.wonValue)}</td></tr>
+                ))}</tbody>
+              </PlainTable>
+            )}
+          </CardContent>
+        </Card>
+      </div>
+      <Card>
+        <CardHeader><CardTitle>Разговори и задачи по продавач</CardTitle></CardHeader>
+        <CardContent>
+          {!data.activitiesBySalesperson.length ? <p className="text-sm text-gray-500">Во периодот нема запишани разговори ни задачи.</p> : (
+            <PlainTable className="min-w-[40rem]">
+              <thead><tr className={head}><th className="text-left">Продавач</th>{Object.values(ACT_LABEL).map((l) => <th key={l} className="text-right">{l}</th>)}<th className="text-right">Завршени задачи</th></tr></thead>
+              <tbody>{data.activitiesBySalesperson.map((r) => (
+                <tr key={r.who} className="border-b border-gray-100 last:border-0"><td className="py-2">{seller(r.who)}</td>{Object.keys(ACT_LABEL).map((k) => <td key={k} className="text-right tabular-nums">{r.byKind[k] ?? 0}</td>)}<td className="text-right tabular-nums">{r.tasksDone}</td></tr>
+              ))}</tbody>
+            </PlainTable>
+          )}
+        </CardContent>
+      </Card>
     </div>
   );
 }

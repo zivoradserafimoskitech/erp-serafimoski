@@ -27,6 +27,9 @@ export const fmtAmount = (v: unknown, currency?: string | null) => `${fmtMoney(v
 /** Број од базата во поле за внес: „6.000“ → 6 (инаку се чита како шест илјади). Празно останува празно. */
 export const inputNum = (v: unknown) => (v == null || v === "" || !Number.isFinite(Number(v)) ? "" : String(Number(v)));
 
+/** Внесено во поле → број: „12,5“, „12.5“ и „1 240“. Празно или текст → null. */
+export const parseNum = (s: string) => { const n = parseFloat(s.replace(/\s/g, "").replace(",", ".")); return Number.isFinite(n) ? n : null; };
+
 const UNIT_MK: Record<string, string> = { kg: "кг", m: "м", m2: "м²", pcs: "ком", l: "л", sheet: "табла", hour: "ч", m_cut: "м", bend: "свив." };
 
 /** Единица мерка на македонски; непозната останува како што е внесена. */

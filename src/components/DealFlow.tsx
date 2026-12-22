@@ -1,11 +1,20 @@
 import { useNavigate } from "react-router";
 import { trpc } from "@/providers/trpc";
+import { useRole } from "@/lib/use-role";
 import { Button } from "@/components/ui/button";
 import { toast } from "sonner";
 import { Check, ChevronRight, Loader2, ExternalLink, Minus } from "lucide-react";
 
 export type DealStage = { key: string; label: string; status: "done" | "current" | "todo" | "skipped"; detail: string; href?: string; action?: string; actionLabel?: string; refId?: number };
 export type Deal = { dealKey: string; quotationId: number | null; quoteNumber: string; customer: string | null; total: number; currency: string; orderId: number | null; closed: boolean; cancelled?: boolean; currentStage: string | null; stages: DealStage[] };
+
+/** Која постапка ја извршува чекорот: копчето го гледа само улога што ја смее. */
+const STEP_PROCEDURE: Record<string, string> = {
+  accept: "quotation.quotationUpdate", proforma: "quotation.quotationToProforma", convert: "quotation.quotationConvert",
+  workorder: "production.orderFromChain", delivery: "production.workOrderToDeliveryNote", invoice: "production.workOrderToInvoice",
+};
+/** Чекорите што само отвораат друга страница. */
+const STEP_PAGE: Record<string, string> = { invoice_pf: "/smetkovodstvo", payment: "/finansii" };
 
 /** Мала лента (за листа): точки со боја по статус. */
 export function DealFlowMini({ stages }: { stages: DealStage[] }) {
@@ -27,6 +36,8 @@ export function DealFlowMini({ stages }: { stages: DealStage[] }) {
  */
 export default function DealFlow({ quotationId, orderId, onProforma, compact = false }: { quotationId?: number; orderId?: number; onProforma?: () => void; compact?: boolean }) {
   const navigate = useNavigate();
+  const { can, sees } = useRole();
+  const allowed = (action: string) => STEP_PROCEDURE[action] ? can(STEP_PROCEDURE[action]) : STEP_PAGE[action] ? sees(STEP_PAGE[action]) : true;
   const utils = trpc.useUtils();
   // зделка по понуда, или нарачка внесена без понуда
   const { data: deal, isLoading } = trpc.ops.dealFlow.useQuery({ quotationId, orderId });
@@ -96,7 +107,7 @@ export default function DealFlow({ quotationId, orderId, onProforma, compact = f
             <p className="text-sm text-gray-600">Следен чекор: <b className="text-gray-900">{current.label}</b> <span className="text-gray-400">— {current.detail}</span></p>
           ) : <span />}
           <div className="flex flex-wrap gap-2">
-            {current?.action && (
+            {current?.action && allowed(current.action) && (
               <Button size="sm" disabled={busy} onClick={() => run(current)}>
                 {busy ? <Loader2 className="h-4 w-4 mr-1.5 animate-spin" /> : <ChevronRight className="h-4 w-4 mr-1" />}{current.actionLabel}
               </Button>
@@ -105,7 +116,7 @@ export default function DealFlow({ quotationId, orderId, onProforma, compact = f
               <Button size="sm" variant="outline" onClick={() => navigate(current.href!)}><ExternalLink className="h-3.5 w-3.5 mr-1.5" />Отвори</Button>
             )}
             {/* Незадолжителни чекори што може да се прескокнат/направат однапред */}
-            {deal.stages.filter(s => s !== current && s.action && s.status === "todo" && ["proforma", "convert"].includes(s.action)).slice(0, 1).map(s => (
+            {deal.stages.filter(s => s !== current && s.action && s.status === "todo" && ["proforma", "convert"].includes(s.action) && allowed(s.action)).slice(0, 1).map(s => (
               <Button key={s.key} size="sm" variant="outline" disabled={busy} onClick={() => run(s)}>{s.actionLabel}</Button>
             ))}
           </div>

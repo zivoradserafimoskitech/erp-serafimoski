@@ -9,6 +9,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import PageHeader from "@/components/layout/PageHeader";
 import StatStrip from "@/components/StatStrip";
+import MyTasksWidget from "@/components/crm/MyTasksWidget";
 
 const money = (v: unknown) => Number(v ?? 0).toLocaleString("mk-MK", { maximumFractionDigits: 0 });
 const den = (v: unknown) => `${money(v)} ден`;
@@ -71,6 +72,8 @@ export default function Dashboard() {
           ]}
         />
       </div>
+
+      <MyTasksWidget limit={5} />
 
       <Card>
         <CardHeader><CardTitle>Пари</CardTitle></CardHeader>

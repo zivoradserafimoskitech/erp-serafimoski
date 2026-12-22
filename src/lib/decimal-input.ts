@@ -34,6 +34,7 @@ export function maybeThousands(value: string): string | null {
  * а во обичните полиња parseFloat ја сече децималата („12,5“ станува 12). Еден слушател за целата апликација:
  * важи за type="number" и за inputMode="decimal", за внес и за лепење. Се повикува еднаш (main.tsx).
  * onMaybe: јави кога е внесено „1.240“ со точка, што може да се прочита на два начина (со запирка е јасно, без порака).
+ * Поле со data-thousands (проценет износ, кредитен лимит) нема двоумење: „250.000“ станува 250000.
  */
 export function installDecimalComma(onMaybe?: (value: string, thousands: string) => void) {
   // Firefox сам ја разбира запирката (по јазикот на страницата), па таму бројните полиња не се чепкаат
@@ -82,8 +83,11 @@ export function installDecimalComma(onMaybe?: (value: string, thousands: string)
 
   document.addEventListener("change", (e) => {
     const el = e.target;
-    if (!onMaybe || !isNumeric(el) || clear.has(el)) return;
+    if (!isNumeric(el) || clear.has(el)) return;
     const thousands = maybeThousands(el.value);
-    if (thousands) onMaybe(el.value, thousands);
+    if (!thousands) return;
+    if (el.dataset.thousands === undefined) { onMaybe?.(el.value, thousands); return; }
+    setValue.call(el, thousands);
+    el.dispatchEvent(new Event("input", { bubbles: true }));
   }, true);
 }

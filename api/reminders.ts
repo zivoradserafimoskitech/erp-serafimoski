@@ -1,6 +1,6 @@
 // Автоматски потсетници по е-пошта:
 //  1) доцнење на плаќање -> љубезен потсетник до клиентот (најмногу еднаш на N дена по фактура)
-//  2) понуди без одговор по N дена -> листа до шефот (секоја понуда само еднаш)
+//  2) понуди без одговор N дена по праќањето (и нацрти што не се пратени) -> листа до шефот (секоја понуда само еднаш)
 //  3) неделен извештај -> до шефот, еднаш неделно
 // Серверот ги проверува на секои 30 минути; секоја задача оди најмногу еднаш дневно / неделно.
 import { z } from "zod";
@@ -67,13 +67,13 @@ export async function overdueInvoices(everyDays: number) {
 }
 
 export async function staleQuotes(days: number) {
-  const rows = await q(`SELECT qt.id, qt.quote_number, qt.created_at, qt.total_amount, qt.currency, qt.status, c.name, c.company, c.email, c.phone
+  const rows = await q(`SELECT qt.id, qt.quote_number, COALESCE(qt.sent_at, qt.created_at) AS since, qt.total_amount, qt.currency, qt.status, c.name, c.company, c.email, c.phone
     FROM quotations qt LEFT JOIN customers c ON c.id = qt.customer_id
-    WHERE qt.status IN ('draft', 'sent') AND qt.created_at < now() - ($1 || ' days')::interval
-      AND NOT EXISTS (SELECT 1 FROM reminder_log r WHERE r.kind = 'quote_followup' AND r.doc_type = 'quotation' AND r.doc_id = qt.id)
-    ORDER BY qt.created_at`, [String(days)]);
+    WHERE qt.status IN ('draft', 'sent') AND COALESCE(qt.sent_at, qt.created_at) < now() - ($1 || ' days')::interval
+      AND NOT EXISTS (SELECT 1 FROM reminder_log r WHERE r.kind = 'quote_followup' AND r.doc_type = 'quotation' AND r.doc_id = qt.id AND r.sent_at >= COALESCE(qt.sent_at, qt.created_at))
+    ORDER BY COALESCE(qt.sent_at, qt.created_at)`, [String(days)]);
   return rows.map(r => ({ id: Number(r.id), number: r.quote_number, customer: r.company || r.name, email: r.email, phone: r.phone,
-    date: iso(r.created_at), total: Number(r.total_amount), currency: r.currency || "MKD", status: r.status }));
+    date: iso(r.since), total: Number(r.total_amount), currency: r.currency || "MKD", status: r.status as "draft" | "sent" }));
 }
 
 export async function weeklyReport() {
@@ -139,9 +139,14 @@ export async function sendQuoteFollowup(s: ReminderSettings) {
   const list = await staleQuotes(s.quoteFollowupDays);
   if (!list.length) return { sent: 0 };
   const { t, from } = await mailTransport();
-  const lines = list.map(x => `• ${x.number} — ${x.customer ?? ""} — ${money(x.total, x.currency)} (од ${dmy(x.date)})${x.phone ? " — тел. " + x.phone : ""}${x.email ? " — " + x.email : ""}`).join("\n");
-  await t.sendMail({ from, to: s.bossEmail, subject: `${list.length} понуди без одговор повеќе од ${s.quoteFollowupDays} дена`,
-    text: `Овие понуди сè уште немаат одговор од клиентот. Добро е да им се јавите:\n\n${lines}\n\nКога клиентот ќе одговори, сменете го статусот на понудата (прифатена / одбиена).` });
+  const line = (x: (typeof list)[number]) => `• ${x.number} — ${x.customer ?? ""} — ${money(x.total, x.currency)} (${x.status === "sent" ? "испратена" : "направена"} ${dmy(x.date)})${x.phone ? " — тел. " + x.phone : ""}${x.email ? " — " + x.email : ""}`;
+  const waiting = list.filter(x => x.status === "sent"), drafts = list.filter(x => x.status !== "sent");
+  await t.sendMail({ from, to: s.bossEmail, subject: `Понуди што чекаат повеќе од ${s.quoteFollowupDays} дена: ${list.length}`,
+    text: [
+      ...(waiting.length ? [`Испратени, а клиентот уште не одговорил. Добро е да им се јавите:\n\n${waiting.map(line).join("\n")}`] : []),
+      ...(drafts.length ? [`Направени, а уште не се испратени (нацрт):\n\n${drafts.map(line).join("\n")}`] : []),
+      "Кога клиентот ќе одговори, сменете го статусот на понудата (прифатена или одбиена).",
+    ].join("\n\n") });
   for (const x of list) await q(`INSERT INTO reminder_log (kind, doc_type, doc_id, sent_to) VALUES ('quote_followup', 'quotation', $1, $2)`, [x.id, s.bossEmail]);
   return { sent: 1, quotes: list.length };
 }

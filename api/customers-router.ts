@@ -4,6 +4,41 @@ import { createRouter, publicQuery } from "./middleware";
 import { listLimit } from "./list-limit";
 import { getDb } from "./queries/connection";
 import { customers, orders, orderItems } from "@db/schema";
+import { parseTags } from "@contracts/crm";
+
+// празно поле = избриши ја вредноста; непратено поле не се менува
+const text = (max: number) => z.string().trim().max(max).nullable().optional();
+const customerFields = {
+  company: text(255),
+  email: z.union([z.literal(""), z.string().trim().email("Е-поштата не е исправна")]).nullable().optional(),
+  phone: text(50),
+  address: text(500),
+  city: text(100),
+  country: text(100),
+  /** ЕДБ (домашен) или VAT број (странски) — едно поле, исто на документите и во е-Фактура */
+  taxNumber: text(50),
+  website: text(255),
+  notes: z.string().max(5000).nullable().optional(),
+  tags: z.array(z.string().max(60)).max(20).optional(),
+  owner: text(160),
+  paymentDays: z.number().int().min(0).max(365).nullable().optional(),
+  creditLimit: z.number().min(0).nullable().optional(),
+};
+type CustomerInput = { [K in keyof typeof customerFields]?: z.infer<(typeof customerFields)[K]> };
+
+/** Полиња од формуларот → колони (само пратените). */
+function customerColumns(i: CustomerInput & Record<string, unknown>) {
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(i)) if (v !== undefined) out[k] = v === "" ? null : v;
+  if (i.taxNumber !== undefined) {
+    const no = i.taxNumber || null;
+    out.taxNumber = no;
+    out.edb = no && no.length <= 20 ? no : null; // документите прво го печатат „edb“, па бројот мора да е ист во двете колони
+  }
+  if (i.tags) out.tags = parseTags(i.tags.join(",")).join(", ") || null;
+  if (i.creditLimit !== undefined) out.creditLimit = i.creditLimit === null ? null : String(i.creditLimit);
+  return out;
+}
 
 export const customersRouter = createRouter({
   // === CUSTOMERS ===
@@ -37,51 +72,23 @@ export const customersRouter = createRouter({
     }),
 
   customerCreate: publicQuery
-    .input(
-      z.object({
-        name: z.string().min(1),
-        company: z.string().optional(),
-        contactPerson: z.string().optional(),
-        email: z.preprocess((v) => (v === "" ? undefined : v), z.preprocess((v) => (v === "" ? undefined : v), z.string().email().optional())),
-        phone: z.string().optional(),
-        address: z.string().optional(),
-        city: z.string().optional(),
-        country: z.string().optional(),
-        taxNumber: z.string().optional(),
-        notes: z.string().optional(),
-      })
-    )
+    .input(z.object({ ...customerFields, name: z.string().trim().min(1).max(255), contactPerson: z.string().max(255).nullable().optional() }))
     .mutation(async ({ input }) => {
-      const db = getDb();
-      const result = await db.insert(customers).values(input);
-      return result;
+      const { contactPerson, ...rest } = input;
+      const r = await getDb().insert(customers).values({ ...customerColumns(rest), name: input.name, contactPerson: contactPerson?.trim() || null } as any);
+      const id = Number((r as any)[0].insertId);
+      const { addFirstContact } = await import("./customer-contacts");
+      await addFirstContact(id, { name: contactPerson, email: input.email, phone: input.phone });
+      return { success: true, id };
     }),
 
+  /** Само пратените полиња се менуваат. Контакт лицата се уредуваат во „Контакт лица“ на клиентот. */
   customerUpdate: publicQuery
-    .input(
-      z.object({
-        id: z.number(),
-        name: z.string().min(1).optional(),
-        company: z.string().optional(),
-        contactPerson: z.string().optional(),
-        // празно = избриши го е-маилот
-        email: z.union([z.literal(""), z.string().email()]).optional(),
-        phone: z.string().optional(),
-        address: z.string().optional(),
-        city: z.string().optional(),
-        country: z.string().optional(),
-        taxNumber: z.string().optional(),
-        notes: z.string().optional(),
-        isActive: z.enum(["active", "inactive"]).optional(),
-      })
-    )
+    .input(z.object({ id: z.number(), ...customerFields, name: z.string().trim().min(1).max(255).optional(), isActive: z.enum(["active", "inactive"]).optional() }))
     .mutation(async ({ input }) => {
-      const db = getDb();
       const { id, ...rest } = input;
-      const data: any = { ...rest, updatedAt: new Date() };
-      if (rest.email === "") data.email = null;
-      await db.update(customers).set(data).where(eq(customers.id, id));
-      return { success: true };
+      await getDb().update(customers).set({ ...customerColumns(rest), updatedAt: new Date() } as any).where(eq(customers.id, id));
+      return { success: true, id };
     }),
 
   customerDelete: publicQuery
@@ -89,7 +96,7 @@ export const customersRouter = createRouter({
     .mutation(async ({ input }) => {
       // клиент со документи се деактивира (фактурите, нарачките и уплатите остануваат со клиентот)
       const { deleteOrDeactivate, LINKS } = await import("./delete-guard");
-      return deleteOrDeactivate("customers", input.id, LINKS.customer, "Клиентот");
+      return deleteOrDeactivate("customers", input.id, LINKS.customer, "Клиентот", ["crm_contacts", "crm_activities", "crm_email_log", "customer_prices", "customer_portal_tokens"]);
     }),
 
   // === ORDERS ===
@@ -139,7 +146,8 @@ export const customersRouter = createRouter({
         filtered = filtered.filter(
           (r: any) =>
             r.orderNumber.toLowerCase().includes(s) ||
-            r.customerName?.toLowerCase().includes(s)
+            r.customerName?.toLowerCase().includes(s) ||
+            r.customerCompany?.toLowerCase().includes(s)
         );
       }
       return filtered;

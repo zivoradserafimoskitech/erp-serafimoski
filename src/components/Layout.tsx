@@ -7,11 +7,12 @@ import GlobalSearch from "@/components/GlobalSearch";
 import { Link, useLocation, useNavigate } from "react-router";
 import { useAuth } from "@/hooks/useAuth";
 import ThemeToggle from "@/components/ThemeToggle";
+import NotificationBell from "@/components/crm/NotificationBell";
 import {
   LayoutDashboard, Warehouse, Factory, Users, ShoppingCart, LogOut, Menu, X,
   ShieldCheck, Calculator, FileText, ClipboardCheck, Settings, BookOpen,
   Building2, Landmark, Search, Workflow, Contact, Target, BarChart3, Truck,
-  ShoppingBag, Tags, FileInput,
+  ShoppingBag, Tags, FileInput, ListTodo,
 } from "lucide-react";
 
 type NavItem = { path: string; label: string; icon: typeof LayoutDashboard };
@@ -32,6 +33,7 @@ const navGroups: NavGroup[] = [
     label: "Продажба",
     items: [
       { path: "/prodazba", label: "Преглед на продажба", icon: ShoppingBag },
+      { path: "/zadaci", label: "Мои задачи", icon: ListTodo },
       { path: "/crm", label: "Потенцијални продажби", icon: Target },
       { path: "/ponudi", label: "Понуди", icon: FileText },
       { path: "/klienti", label: "Клиенти и нарачки", icon: Users },
@@ -78,6 +80,10 @@ const navGroups: NavGroup[] = [
 ];
 
 const flatNav = navGroups.flatMap((g) => g.items);
+/** Делот од менито на кој му припаѓа страницата: /klienti/12 е во „Клиенти и нарачки“. */
+const navFor = (pathname: string) => flatNav.find((n) => n.path === pathname || (n.path !== "/" && pathname.startsWith(`${n.path}/`)));
+
+const HEADER_ICON = "size-11 shrink-0 text-inherit hover:bg-sidebar-accent hover:text-sidebar-accent-foreground lg:size-9 lg:text-muted-foreground lg:hover:bg-accent lg:hover:text-foreground";
 
 const WEEKDAYS = ["недела", "понеделник", "вторник", "среда", "четврток", "петок", "сабота"];
 const longToday = () => {
@@ -102,7 +108,8 @@ export default function Layout({ children }: { children: React.ReactNode }) {
     return () => window.removeEventListener("keydown", onKey);
   }, []);
   // Јазичето на прелистувачот го кажува делот, за да се распознаваат повеќе отворени прозорци
-  const pageName = flatNav.find((n) => n.path === location.pathname)?.label;
+  const here = navFor(location.pathname);
+  const pageName = here?.label;
   useEffect(() => {
     document.title = pageName ? `${pageName} · Serafimoski Tech` : "Serafimoski Tech ERP";
   }, [pageName]);
@@ -150,7 +157,7 @@ export default function Layout({ children }: { children: React.ReactNode }) {
                 ) : null}
                 {items.map((item) => {
                   const Icon = item.icon;
-                  const isActive = location.pathname === item.path;
+                  const isActive = here?.path === item.path;
                   return (
                     <Link
                       key={item.path}
@@ -210,7 +217,10 @@ export default function Layout({ children }: { children: React.ReactNode }) {
               <kbd className="hidden rounded border bg-muted px-1.5 py-0.5 font-sans text-xs text-muted-foreground lg:block">Ctrl K</kbd>
             </button>
             <span className="ml-auto hidden whitespace-nowrap text-[13px] text-muted-foreground lg:block">{longToday()}</span>
-            <ThemeToggle className="size-11 shrink-0 text-inherit hover:bg-sidebar-accent hover:text-sidebar-accent-foreground lg:size-9 lg:text-muted-foreground lg:hover:bg-accent lg:hover:text-foreground" />
+            <div className="flex shrink-0 items-center lg:gap-1">
+              {canSeeMenu(role, "/zadaci") && <NotificationBell className={HEADER_ICON} />}
+              <ThemeToggle className={HEADER_ICON} />
+            </div>
           </div>
           <div className="temper h-[3px] lg:hidden" />
         </header>

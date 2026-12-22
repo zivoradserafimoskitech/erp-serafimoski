@@ -7,7 +7,8 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { toast } from "sonner";
-import { Mail, Paperclip, Loader2 } from "lucide-react";
+import { Check, Mail, Paperclip, Loader2, UserRound } from "lucide-react";
+import { cn } from "@/lib/utils";
 import { htmlToPdfBase64, type DocLang } from "@/lib/print-documents";
 
 export interface SendEmailProps {
@@ -27,6 +28,8 @@ export interface SendEmailProps {
   warning?: string | null;
   /** Фактура што не е обична фактура: про-фактура или книжно одобрување (наслов, текст и име на датотеката) */
   variant?: "proforma" | "credit_note";
+  /** Клиент чии контакт лица со е-пошта се нудат како примачи */
+  customerId?: number | null;
 }
 const VARIANT = {
   proforma: {
@@ -69,18 +72,36 @@ export default function SendEmailDialog(p: SendEmailProps) {
   const [subject, setSubject] = useState("");
   const [body, setBody] = useState("");
   const [busy, setBusy] = useState(false);
+  const [picked, setPicked] = useState(false);
   const send = trpc.mail.sendDocument.useMutation();
+  const utils = trpc.useUtils();
+  const { data: contacts } = trpc.crm.contactList.useQuery({ customerId: p.customerId ?? 0 }, { enabled: p.open && !!p.customerId });
+  const withEmail = (contacts ?? []).filter((c): c is typeof c & { email: string } => !!c.email);
 
   useEffect(() => {
     if (!p.open) return;
     const l = p.defaultLang ?? "mk";
     setLang(l);
     setTo(p.defaultTo ?? "");
+    setPicked(false);
     setCc("");
     const num = l === "en" ? latin(p.docNumber) : p.docNumber;
     const t = (p.variant && p.docType === "invoice" ? VARIANT[p.variant][l] : TEXT[l][p.docType])(num, p.companyName ?? "");
     setSubject(t.subject); setBody(t.body);
   }, [p.open]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // кога ќе стигнат контактите: ако нема адреса, предложи го главниот контакт
+  useEffect(() => {
+    if (!p.open || picked || to.trim() || !withEmail.length) return;
+    setTo((withEmail.find((c) => c.isPrimary) ?? withEmail[0]).email); setPicked(true);
+  }, [p.open, withEmail.length]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const toggleContact = (email: string) => {
+    setPicked(true);
+    const list = emails(to);
+    const has = list.some((e) => e.toLowerCase() === email.toLowerCase());
+    setTo((has ? list.filter((e) => e.toLowerCase() !== email.toLowerCase()) : [...list, email]).join(", "));
+  };
 
   const switchLang = (l: DocLang) => {
     setLang(l);
@@ -97,8 +118,9 @@ export default function SendEmailDialog(p: SendEmailProps) {
     setBusy(true);
     try {
       const pdfBase64 = await htmlToPdfBase64(p.buildHtml(lang));
-      await send.mutateAsync({ to: emails(to), cc: cc ? emails(cc) : undefined, subject, body, filename, pdfBase64, docType: p.docType, docId: p.docId });
-      toast.success(`Пратено на ${emails(to).join(", ")}`);
+      const r = await send.mutateAsync({ to: emails(to), cc: cc ? emails(cc) : undefined, subject, body, filename, pdfBase64, docType: p.docType, docId: p.docId });
+      toast.success(`Пратено на ${emails(to).join(", ")}`, { description: p.docType !== "quotation" ? undefined : r.logged ? `Запишано кај клиентот${r.status === "sent" ? ", понудата е „Испратена“" : ""}.` : "Пораката е пратена, но не се запиша кај клиентот. Означи ја понудата како „Испратена“ рачно." });
+      if (p.docType === "quotation") { utils.crm.invalidate(); utils.quotation.invalidate(); }
       p.onSent?.();
       p.onOpenChange(false);
     } catch (e: any) {
@@ -114,21 +136,38 @@ export default function SendEmailDialog(p: SendEmailProps) {
       <DialogContent className="sm:max-w-lg">
         <DialogHeader><DialogTitle className="flex items-center gap-2"><Mail className="h-5 w-5 text-primary" />Прати по е-пошта</DialogTitle></DialogHeader>
         {status && !status.configured ? (
-          <p className="text-sm text-amber-900 bg-amber-50 border border-amber-200 rounded-lg p-3">
-            Е-поштата за праќање не е поставена. Внеси ги SMTP податоците во <b>Подесувања → Фирма → Праќање е-пошта</b>.
+          <p className="rounded-md border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
+            Е-поштата за праќање не е поставена. Внеси ги податоците од твојот давател на е-пошта во <b>Подесувања → Фирма → Праќање е-пошта</b>.
           </p>
         ) : (
           <div className="space-y-3">
             <div className="flex gap-1">
               <Button size="sm" variant={lang === "mk" ? "default" : "outline"} onClick={() => switchLang("mk")}>Македонски</Button>
-              <Button size="sm" variant={lang === "en" ? "default" : "outline"} onClick={() => switchLang("en")}>English</Button>
+              <Button size="sm" variant={lang === "en" ? "default" : "outline"} onClick={() => switchLang("en")}>Англиски</Button>
             </div>
+            {withEmail.length > 0 && (
+              <div className="space-y-1">
+                <Label className="text-xs">Контакт лица</Label>
+                <div className="flex flex-wrap gap-1.5">
+                  {withEmail.map((c) => {
+                    const on = emails(to).some((e) => e.toLowerCase() === c.email.toLowerCase());
+                    return (
+                      <button key={c.id} type="button" aria-pressed={on} onClick={() => toggleContact(c.email)} title={c.email}
+                        className={cn("inline-flex items-center gap-1 rounded-md border px-2.5 py-1 text-xs transition-colors", on ? "border-primary bg-primary text-primary-foreground" : "bg-card text-foreground hover:bg-gray-50")}>
+                        {on ? <Check className="size-3" /> : <UserRound className="size-3" />}{c.name}{c.position ? ` · ${c.position}` : ""}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
             <div className="space-y-1"><Label className="text-xs">До</Label><Input value={to} onChange={(e) => setTo(e.target.value)} placeholder={p.docType === "purchase_order" ? "dobavuvac@firma.com" : "klient@firma.com"} /></div>
-            <div className="space-y-1"><Label className="text-xs">Копија (CC)</Label><Input value={cc} onChange={(e) => setCc(e.target.value)} /></div>
+            <div className="space-y-1"><Label className="text-xs">Копија до</Label><Input value={cc} onChange={(e) => setCc(e.target.value)} /></div>
             <div className="space-y-1"><Label className="text-xs">Наслов</Label><Input value={subject} onChange={(e) => setSubject(e.target.value)} /></div>
             <div className="space-y-1"><Label className="text-xs">Порака</Label><Textarea rows={6} value={body} onChange={(e) => setBody(e.target.value)} /></div>
             <p className="text-xs text-gray-500 flex items-center gap-1.5"><Paperclip className="h-3.5 w-3.5" />{filename}{status?.from ? ` · од ${status.from}` : ""}</p>
-            {p.warning && <p className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-900">{p.warning}</p>}
+            {p.warning && <p className="rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-900">{p.warning}</p>}
+            {p.docType === "quotation" && <p className="text-xs text-muted-foreground">Понудата станува „Испратена“, а пораката се запишува кај клиентот.</p>}
             <Button className="w-full" disabled={busy || !to || !valid(to) || (!!cc && !valid(cc)) || !subject} onClick={onSend}>
               {busy ? <><Loader2 className="h-4 w-4 mr-2 animate-spin" />Се праќа...</> : "Прати"}
             </Button>

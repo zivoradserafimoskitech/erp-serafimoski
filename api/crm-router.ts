@@ -1,5 +1,5 @@
-// CRM и продажба:
-//  • можности (пред понуда): барање → контакт → понуда → добиена/изгубена (со причина), веројатност, вредност
+// Продажба:
+//  • потенцијални продажби (crm_opportunities, „картички“ на таблата): барање → контакт → понуда → добиена/изгубена (со причина), веројатност, вредност
 //  • активности по клиент: повик, средба, е-пошта, посета, белешка, задача со рок
 //  • причина за изгубена понуда
 //  • портал за клиенти: таен линк (токен) — нарачки, фактури, сертификати, барање за понуда со цртеж
@@ -9,10 +9,15 @@ import { TRPCError } from "@trpc/server";
 import { createHash, randomBytes } from "crypto";
 import { createRouter, publicQuery } from "./middleware";
 import { getPool } from "./queries/connection";
-import { iso } from "./rates-helper";
-import { openDocs, manualPartnerBalances } from "./payment-status";
+import { iso, loadRates } from "./rates-helper";
+import { openDocs } from "./payment-status";
 import { nextStepFromTimeline } from "./crm-next-step";
 import { mkToday } from "./today";
+import { crmProProcedures, customerOpenBalance } from "./crm-pro";
+import { crmReminderProcedures } from "./crm-reminders";
+import { closeSettledTasks, moveDeal, syncDealFromQuote } from "./deal-sync";
+import { toMkd } from "@contracts/finance";
+import { DEAL_STAGES, LOST_REASONS, STAGE_PROBABILITY } from "@contracts/crm";
 
 const q = async (text: string, params: any[] = []) => (await getPool().query(text, params)).rows as any[];
 const bad = (message: string) => new TRPCError({ code: "BAD_REQUEST", message });
@@ -20,35 +25,35 @@ const actor = (ctx: any) => ctx?.actor?.name ?? null;
 const dateStr = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 const sha = (s: string) => createHash("sha256").update(s).digest("hex");
 
-export const STAGES = ["new", "contacted", "quoting", "quoted", "won", "lost"] as const;
-export const LOST_REASONS: Record<string, string> = {
-  price: "Цена", delivery: "Рок на испорака", competitor: "Отиде кај конкурент", spec: "Не можеме технички",
-  no_response: "Нема одговор", cancelled: "Клиентот се откажа", other: "Друго",
-};
-const ACTIVITY = ["call", "meeting", "email", "visit", "note", "task"] as const;
-
 const mapOpp = (r: any) => ({
   id: r.id, customerId: r.customer_id, customer: r.customer ?? r.company ?? null, company: r.company, contactName: r.contact_name, email: r.email, phone: r.phone,
   title: r.title, value: Number(r.value), currency: r.currency, probability: r.probability, stage: r.stage, expectedClose: r.expected_close ? iso(r.expected_close) : null,
   source: r.source, lostReason: r.lost_reason, quotationId: r.quotation_id, quoteNumber: r.quote_number ?? null, owner: r.owner, notes: r.notes, products: r.products ?? null,
   files: Number(r.files ?? 0), createdAt: r.created_at, updatedAt: r.updated_at,
+  contactId: r.contact_id ? Number(r.contact_id) : null, contact: r.contact ?? r.contact_name ?? null, contactEmail: r.contact_email ?? null,
+  lostNote: r.lost_note ?? null, closedAt: r.closed_at ?? null, quoteStatus: r.quote_status ?? null, quoteSentAt: r.quote_sent_at ?? null,
+  /** рокот на првата отворена задача; null = нема договорен следен чекор */
+  nextTask: r.next_task_id ? { subject: r.next_task as string, dueDate: r.next_task_due ? iso(r.next_task_due) : null } : null,
 });
 
-/** Отворено салдо на купувачот во денари (фактури + рачни налози). */
-export async function customerOpenBalance(customerId: number): Promise<number> {
-  const docs = (await openDocs()).filter((d) => d.docType === "invoice" && d.partnerId === customerId);
-  const man = (await manualPartnerBalances()).customers.get(customerId) ?? 0;
-  return Math.round((docs.reduce((s, d) => s + d.openMkd, 0) + man) * 100) / 100;
-}
-
 export const crmRouter = createRouter({
+  ...crmProProcedures,
+  ...crmReminderProcedures,
   // ===== Потенцијални продажби (crm_opportunities) =====
-  oppList: publicQuery.input(z.object({ includeClosed: z.boolean().default(false), customerId: z.number().optional() }).optional()).query(async ({ input }) => {
-    const rows = await q(`SELECT o.*, COALESCE(c.company, c.name) AS customer, qt.quote_number, (SELECT COUNT(*) FROM crm_files f WHERE f.opportunity_id = o.id) AS files
-      FROM crm_opportunities o LEFT JOIN customers c ON c.id = o.customer_id LEFT JOIN quotations qt ON qt.id = o.quotation_id
-      WHERE ${input?.includeClosed ? "true" : "o.stage NOT IN ('won','lost')"} ${input?.customerId ? `AND o.customer_id = ${Number(input.customerId)}` : ""}
-      ORDER BY o.updated_at DESC LIMIT 500`);
-    return rows.map(mapOpp);
+  oppList: publicQuery.input(z.object({ includeClosed: z.boolean().default(false), customerId: z.number().optional(), contactId: z.number().optional(), id: z.number().optional() }).optional()).query(async ({ input }) => {
+    const w: string[] = [input?.includeClosed || input?.id ? "true" : "o.stage NOT IN ('won','lost')"]; const p: any[] = [];
+    if (input?.customerId) { p.push(input.customerId); w.push(`o.customer_id = $${p.length}`); }
+    if (input?.contactId) { p.push(input.contactId); w.push(`o.contact_id = $${p.length}`); }
+    if (input?.id) { p.push(input.id); w.push(`o.id = $${p.length}`); }
+    const rows = await q(`SELECT o.*, COALESCE(NULLIF(c.company, ''), c.name) AS customer, qt.quote_number, qt.status AS quote_status, qt.sent_at AS quote_sent_at, ct.name AS contact, ct.email AS contact_email,
+        (SELECT COUNT(*) FROM crm_files f WHERE f.opportunity_id = o.id) AS files, nt.id AS next_task_id, nt.subject AS next_task, nt.due_date AS next_task_due
+      FROM crm_opportunities o LEFT JOIN customers c ON c.id = o.customer_id LEFT JOIN quotations qt ON qt.id = o.quotation_id LEFT JOIN crm_contacts ct ON ct.id = o.contact_id
+      LEFT JOIN LATERAL (SELECT a.id, a.subject, a.due_date FROM crm_activities a WHERE a.opportunity_id = o.id AND a.kind = 'task' AND a.done_at IS NULL ORDER BY a.due_date NULLS LAST, a.id LIMIT 1) nt ON true
+      WHERE ${w.join(" AND ")} ORDER BY o.updated_at DESC LIMIT 1000`, p);
+    // збировите по колона се во денари: евра/долари по последниот курс (null = нема внесен курс)
+    const rate = await loadRates();
+    const today = mkToday();
+    return rows.map((r) => { const o = mapOpp(r); return { ...o, valueMkd: toMkd(o.value || 0, o.currency, today, rate) }; });
   }),
   oppSave: publicQuery
     .input(z.object({
@@ -60,9 +65,10 @@ export const crmRouter = createRouter({
       phone: z.string().max(60).optional(),
       title: z.string().min(2).max(300),
       value: z.number().min(0).default(0),
-      currency: z.string().max(10).default("MKD"),
-      probability: z.number().int().min(0).max(100).default(30),
-      stage: z.enum(STAGES).default("new"),
+      currency: z.string().max(10).optional(),
+      /** непратена → според фазата */
+      probability: z.number().int().min(0).max(100).optional(),
+      stage: z.enum(DEAL_STAGES).default("new"),
       expectedClose: dateStr.nullable().optional(),
       source: z.string().max(30).optional(),
       lostReason: z.string().max(40).nullable().optional(),
@@ -70,36 +76,58 @@ export const crmRouter = createRouter({
       owner: z.string().max(160).optional(),
       notes: z.string().optional(),
       products: z.string().max(2000).optional(),
+      contactId: z.number().nullable().optional(),
+      lostNote: z.string().max(1000).nullable().optional(),
     }))
     .mutation(async ({ input, ctx }) => {
-      if (!input.customerId) throw bad("Избери клиент (или креирај нов од формуларот)");
+      if (!input.customerId) throw bad("Избери клиент (или додај нов од формуларот)");
+      if (input.contactId) {
+        const ct = (await q(`SELECT customer_id FROM crm_contacts WHERE id = $1`, [input.contactId]))[0];
+        if (!ct || Number(ct.customer_id) !== input.customerId) throw bad("Контактот не е од избраниот клиент");
+      }
+      const closed = input.stage === "won" || input.stage === "lost";
       if (input.stage === "lost" && !input.lostReason) throw bad("Избери зошто е изгубена");
       const cust = (await q(`SELECT id, name, company FROM customers WHERE id = $1`, [input.customerId]))[0];
       if (!cust) throw bad("Клиентот не постои");
       const company = input.company || cust.company || cust.name;
       if (input.id) {
-        await q(`UPDATE crm_opportunities SET customer_id=$1, company=$2, contact_name=$3, email=$4, phone=$5, title=$6, value=$7, currency=$8, probability=$9, stage=$10,
-          expected_close=$11, source=$12, lost_reason=$13, quotation_id=$14, owner=$15, notes=$16, products=$17, updated_at=now() WHERE id=$18`,
-          [input.customerId, company, input.contactName ?? null, input.email ?? null, input.phone ?? null, input.title, input.value, input.currency, input.probability, input.stage,
-           input.expectedClose ?? null, input.source ?? null, input.lostReason ?? null, input.quotationId ?? null, input.owner ?? null, input.notes ?? null, input.products ?? null, input.id]);
-        return { id: input.id };
+        const before = (await q(`SELECT stage FROM crm_opportunities WHERE id = $1`, [input.id]))[0];
+        if (!before) throw bad("Картичката веќе не постои — освежи ја страницата");
+        // прво колоната (со проверка и со понудата), па другите полиња — одбиено поместување не запишува ништо
+        const moved = before.stage !== input.stage ? await moveDeal({ id: input.id, stage: input.stage, lostReason: input.lostReason, lostNote: input.lostNote, by: actor(ctx) }) : null;
+        await q(`UPDATE crm_opportunities SET customer_id=$1, company=$2, contact_name=COALESCE($3, contact_name), email=COALESCE($4, email), phone=COALESCE($5, phone), title=$6, value=$7, currency=COALESCE($8, currency), probability=COALESCE($9, probability),
+          expected_close=$10, source=$11, lost_reason=$12, quotation_id=COALESCE($13, quotation_id), owner=$14, notes=$15, products=$16, contact_id=$17, lost_note=$18, updated_at=now() WHERE id=$19`,
+          [input.customerId, company, input.contactName ?? null, input.email ?? null, input.phone ?? null, input.title, input.value, input.currency ?? null, closed ? STAGE_PROBABILITY[input.stage] : input.probability ?? null,
+           input.expectedClose ?? null, input.source ?? null, input.stage === "lost" ? input.lostReason ?? null : null, input.quotationId ?? null, input.owner ?? null, input.notes ?? null, input.products ?? null,
+           input.contactId ?? null, input.stage === "lost" ? input.lostNote ?? null : null, input.id]);
+        await closeSettledTasks(); // нов рок → старата задача „поминат рок“ веќе не важи
+        return { id: input.id, quote: moved?.quote ?? null };
       }
-      const r = await q(`INSERT INTO crm_opportunities (customer_id, company, contact_name, email, phone, title, value, currency, probability, stage, expected_close, source, lost_reason, quotation_id, owner, notes, products)
-        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17) RETURNING id`,
-        [input.customerId, company, input.contactName ?? null, input.email ?? null, input.phone ?? null, input.title, input.value, input.currency, input.probability, input.stage,
-         input.expectedClose ?? null, input.source ?? null, input.lostReason ?? null, input.quotationId ?? null, input.owner ?? actor(ctx), input.notes ?? null, input.products ?? null]);
-      return { id: Number(r[0].id) };
+      const r = await q(`INSERT INTO crm_opportunities (customer_id, company, contact_name, email, phone, title, value, currency, probability, stage, expected_close, source, lost_reason, quotation_id, owner, notes, products, contact_id, lost_note, closed_at)
+        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19, CASE WHEN $20 THEN now() ELSE NULL END) RETURNING id`,
+        [input.customerId, company, input.contactName ?? null, input.email ?? null, input.phone ?? null, input.title, input.value, input.currency ?? "MKD", closed ? STAGE_PROBABILITY[input.stage] : input.probability ?? STAGE_PROBABILITY[input.stage], input.stage,
+         input.expectedClose ?? null, input.source ?? null, input.lostReason ?? null, input.quotationId ?? null, input.owner ?? actor(ctx), input.notes ?? null, input.products ?? null,
+         input.contactId ?? null, input.stage === "lost" ? input.lostNote ?? null : null, closed]);
+      return { id: Number(r[0].id), quote: null as { number: string; status: string } | null };
     }),
+  /** Картичката се брише; понудата и белешките остануваат кај клиентот. */
   oppDelete: publicQuery.input(z.object({ id: z.number() })).mutation(async ({ input }) => {
+    await q(`UPDATE quotations SET opportunity_id = NULL WHERE opportunity_id = $1`, [input.id]);
+    await q(`UPDATE crm_email_log SET opportunity_id = NULL WHERE opportunity_id = $1`, [input.id]);
+    await q(`DELETE FROM crm_activities WHERE opportunity_id = $1 AND (customer_id IS NULL OR auto_key IS NOT NULL)`, [input.id]);
+    await q(`UPDATE crm_activities SET opportunity_id = NULL WHERE opportunity_id = $1`, [input.id]);
     await q(`DELETE FROM crm_opportunities WHERE id = $1`, [input.id]);
+    await closeSettledTasks();
     return { success: true };
   }),
   oppFiles: publicQuery.input(z.object({ id: z.number() })).query(async ({ input }) =>
     (await q(`SELECT id, file_name, mime, data, created_at FROM crm_files WHERE opportunity_id = $1 ORDER BY id`, [input.id]))
       .map((f) => ({ id: f.id, fileName: f.file_name, mime: f.mime, data: f.data, createdAt: f.created_at }))),
-  /** Од можност → понуда: само врска (понудата се прави во Понуди со предполнет клиент). */
+  /** Веќе направена понуда се врзува со картичката; колоната се одредува од статусот на понудата. */
   oppLinkQuotation: publicQuery.input(z.object({ id: z.number(), quotationId: z.number() })).mutation(async ({ input }) => {
-    await q(`UPDATE crm_opportunities SET quotation_id = $2, stage = CASE WHEN stage IN ('new','contacted','quoting') THEN 'quoted' ELSE stage END, updated_at = now() WHERE id = $1`, [input.id, input.quotationId]);
+    await q(`UPDATE crm_opportunities SET quotation_id = $2, updated_at = now() WHERE id = $1`, [input.id, input.quotationId]);
+    await q(`UPDATE quotations SET opportunity_id = COALESCE(opportunity_id, $1) WHERE id = $2`, [input.id, input.quotationId]);
+    await syncDealFromQuote(input.quotationId);
     return { success: true };
   }),
 
@@ -111,15 +139,13 @@ export const crmRouter = createRouter({
       if (!cur) throw bad("Понудата не постои");
       if (cur.status === "converted") throw bad(`Понудата ${cur.quote_number} е претворена во нарачка — ако клиентот се откажал, откажете ја нарачката`);
       await q(`UPDATE quotations SET status = 'rejected', lost_reason = $2, lost_note = $3, updated_at = now() WHERE id = $1`, [input.quotationId, input.reason, input.note ?? null]);
-      await q(`UPDATE crm_opportunities SET stage = 'lost', lost_reason = $2, probability = 0, updated_at = now() WHERE quotation_id = $1`, [input.quotationId, input.reason]);
+      await syncDealFromQuote(input.quotationId);
       return { success: true };
     }),
 
   /** Статистика: вредност во тек (пондерирана), добиени/изгубени, причини за губење (понуди + можности). */
   crmStats: publicQuery.input(z.object({ from: dateStr, to: dateStr })).query(async ({ input }) => {
     // вредноста во тек е во денари: можностите во евра/долари се претвораат по последниот курс
-    const { loadRates } = await import("./rates-helper");
-    const { toMkd } = await import("@contracts/finance");
     const rate = await loadRates();
     const today = mkToday();
     const byStage = new Map<string, { stage: string; n: number; v: number; w: number }>();
@@ -150,35 +176,10 @@ export const crmRouter = createRouter({
     };
   }),
 
-  // ===== Активности =====
-  activityList: publicQuery.input(z.object({ customerId: z.number().optional(), opportunityId: z.number().optional(), openTasks: z.boolean().optional() }).optional()).query(async ({ input }) => {
-    const w: string[] = []; const p: any[] = [];
-    if (input?.customerId) { p.push(input.customerId); w.push(`a.customer_id = $${p.length}`); }
-    if (input?.opportunityId) { p.push(input.opportunityId); w.push(`a.opportunity_id = $${p.length}`); }
-    if (input?.openTasks) w.push(`a.kind = 'task' AND a.done_at IS NULL`);
-    const rows = await q(`SELECT a.*, COALESCE(c.company, c.name) AS customer, o.title AS opportunity FROM crm_activities a
-      LEFT JOIN customers c ON c.id = a.customer_id LEFT JOIN crm_opportunities o ON o.id = a.opportunity_id
-      ${w.length ? "WHERE " + w.join(" AND ") : ""} ORDER BY COALESCE(a.due_date, a.created_at::date) ${input?.openTasks ? "ASC" : "DESC"}, a.id DESC LIMIT 300`, p);
-    return rows.map((a) => ({ id: a.id, customerId: a.customer_id, customer: a.customer, opportunityId: a.opportunity_id, opportunity: a.opportunity, quotationId: a.quotation_id,
-      kind: a.kind, subject: a.subject, notes: a.notes, dueDate: a.due_date ? iso(a.due_date) : null, doneAt: a.done_at, createdBy: a.created_by, createdAt: a.created_at }));
-  }),
-  activitySave: publicQuery
-    .input(z.object({ id: z.number().optional(), customerId: z.number().nullable().optional(), opportunityId: z.number().nullable().optional(), quotationId: z.number().nullable().optional(),
-      kind: z.enum(ACTIVITY), subject: z.string().min(2).max(300), notes: z.string().optional(), dueDate: dateStr.nullable().optional(), done: z.boolean().optional() }))
-    .mutation(async ({ input, ctx }) => {
-      if (!input.customerId && !input.opportunityId) throw bad("Активноста мора да е за клиент или потенцијална продажба");
-      const done = input.kind === "task" ? (input.done ? new Date() : null) : new Date();
-      if (input.id) {
-        await q(`UPDATE crm_activities SET kind=$1, subject=$2, notes=$3, due_date=$4, done_at=$5 WHERE id=$6`, [input.kind, input.subject, input.notes ?? null, input.dueDate ?? null, done, input.id]);
-        return { id: input.id };
-      }
-      const r = await q(`INSERT INTO crm_activities (customer_id, opportunity_id, quotation_id, kind, subject, notes, due_date, done_at, created_by) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id`,
-        [input.customerId ?? null, input.opportunityId ?? null, input.quotationId ?? null, input.kind, input.subject, input.notes ?? null, input.dueDate ?? null, done, actor(ctx)]);
-      if (input.opportunityId) await q(`UPDATE crm_opportunities SET updated_at = now(), stage = CASE WHEN stage = 'new' THEN 'contacted' ELSE stage END WHERE id = $1`, [input.opportunityId]);
-      return { id: r[0].id };
-    }),
+  // ===== Задачи (внес, листа и „Мои задачи“ се во crm-pro) =====
   activityDone: publicQuery.input(z.object({ id: z.number(), done: z.boolean() })).mutation(async ({ input }) => {
     await q(`UPDATE crm_activities SET done_at = CASE WHEN $2 THEN now() ELSE NULL END WHERE id = $1`, [input.id, input.done]);
+    await closeSettledTasks(); // и известувањето за таа задача е прочитано
     return { success: true };
   }),
   activityDelete: publicQuery.input(z.object({ id: z.number() })).mutation(async ({ input }) => {
@@ -207,7 +208,7 @@ export const crmRouter = createRouter({
     .input(z.object({ opportunityId: z.number() }))
     .mutation(async ({ input, ctx }) => {
       const opp = (await q(`SELECT * FROM crm_opportunities WHERE id = $1`, [input.opportunityId]))[0];
-      if (!opp) throw bad("Потенцијалната продажба не постои");
+      if (!opp) throw bad("Картичката веќе не постои — освежи ја страницата");
       if (opp.quotation_id) {
         await q(`UPDATE quotations SET opportunity_id = COALESCE(opportunity_id, $2) WHERE id = $1`, [opp.quotation_id, input.opportunityId]).catch(() => {});
         const qn = (await q(`SELECT quote_number FROM quotations WHERE id = $1`, [opp.quotation_id]))[0];
@@ -222,6 +223,8 @@ export const crmRouter = createRouter({
           [name, opp.company ?? name, opp.contact_name ?? null, opp.email ?? null, opp.phone ?? null],
         );
         customerId = Number(ins[0].id);
+        const { addFirstContact } = await import("./customer-contacts");
+        await addFirstContact(customerId, { name: opp.contact_name, email: opp.email, phone: opp.phone });
         await q(`UPDATE crm_opportunities SET customer_id = $2 WHERE id = $1`, [input.opportunityId, customerId]);
       }
       const { getNextDocNumber } = await import("./counters-helper");
@@ -229,7 +232,8 @@ export const crmRouter = createRouter({
       const vatRate = 18;
       const sub = Number(opp.value) || 0;
       const vat = Math.round(sub * vatRate) / 100;
-      const notes = [opp.notes, opp.title ? `Од потенцијална продажба: ${opp.title}` : null].filter(Boolean).join("\n") || null;
+      // забелешката на понудата се печати за купувачот → само описот на производите; интерната белешка останува на картичката
+      const notes = opp.products?.trim() || null;
       // рок на плаќање од условите на клиентот (Ценовници → услови), инаку 14 дена
       const days = (await q(`SELECT payment_days FROM customers WHERE id = $1`, [customerId]))[0]?.payment_days;
       const paymentTerms = days !== null && days !== undefined ? (Number(days) === 0 ? "авансно" : `${Number(days)} дена`) : "14 дена";
@@ -246,9 +250,11 @@ export const crmRouter = createRouter({
           [id, (opp.title || "Услуга").slice(0, 500), sub.toFixed(2), vatRate],
         );
       }
-      await q(`UPDATE crm_opportunities SET quotation_id = $2, stage = 'quoted', updated_at = now() WHERE id = $1`, [input.opportunityId, id]);
-      await q(`INSERT INTO crm_activities (customer_id, opportunity_id, quotation_id, kind, subject, created_by)
-        VALUES ($1,$2,$3,'note',$4,$5)`, [customerId, input.opportunityId, id, `Креирана понуда ${quoteNumber}`, actor(ctx)]);
+      // нацртот уште не е пратен → „Се прави понуда“; „Понуда пратена“ доаѓа со праќањето
+      await q(`UPDATE crm_opportunities SET quotation_id = $2, updated_at = now() WHERE id = $1`, [input.opportunityId, id]);
+      await syncDealFromQuote(id);
+      await q(`INSERT INTO crm_activities (customer_id, opportunity_id, quotation_id, kind, subject, done_at, created_by, auto_key)
+        VALUES ($1,$2,$3,'note',$4, now(), $5, $6)`, [customerId, input.opportunityId, id, `Направена понуда ${quoteNumber}`, actor(ctx), `quote_created:${id}`]);
       return { id, quoteNumber, existing: false };
     }),
 
@@ -256,14 +262,14 @@ export const crmRouter = createRouter({
   /** Поврзани документи: понуда → нарачка → испратници → фактури. */
   oppTimeline: publicQuery.input(z.object({ id: z.number() })).query(async ({ input }) => {
     const opp = (await q(`SELECT * FROM crm_opportunities WHERE id = $1`, [input.id]))[0];
-    if (!opp) throw bad("Потенцијалната продажба не постои");
+    if (!opp) throw bad("Картичката веќе не постои — освежи ја страницата");
     let quoteId = opp.quotation_id ? Number(opp.quotation_id) : null;
     if (!quoteId) {
       const via = (await q(`SELECT id FROM quotations WHERE opportunity_id = $1 ORDER BY id DESC LIMIT 1`, [input.id]).catch(() => []))[0];
       if (via) quoteId = Number(via.id);
     }
     const quote = quoteId
-      ? (await q(`SELECT id, quote_number, status, total_amount, currency, converted_order_id FROM quotations WHERE id = $1`, [quoteId]))[0]
+      ? (await q(`SELECT id, quote_number, status, sent_at, converted_order_id FROM quotations WHERE id = $1`, [quoteId]))[0]
       : null;
     let orderId = quote?.converted_order_id ? Number(quote.converted_order_id) : null;
     if (!orderId && quoteId) {
@@ -293,13 +299,13 @@ export const crmRouter = createRouter({
       quotationId: quoteId,
       orderId,
       steps,
-      next: nextStepFromTimeline({ stage: opp.stage, quote: quote ? { id: Number(quote.id), status: quote.status } : null, order: order ? { id: Number(order.id), status: order.status } : null, hasDn: dns.length > 0, hasInvoice: invoices.length > 0 }),
+      next: nextStepFromTimeline({ stage: opp.stage, quote: quote ? { id: Number(quote.id), number: quote.quote_number, status: quote.status, sentAt: quote.sent_at ? iso(quote.sent_at) : null } : null, order: order ? { id: Number(order.id), number: order.order_number, status: order.status } : null, hasDn: dns.length > 0, hasInvoice: invoices.length > 0 }),
     };
   }),
 
   // ===== Продажни услови =====
   customerTerms: publicQuery.input(z.object({ customerId: z.number() })).query(async ({ input }) => {
-    const c = (await q(`SELECT id, COALESCE(company, name) AS name, discount_pct, credit_limit, payment_days FROM customers WHERE id = $1`, [input.customerId]))[0];
+    const c = (await q(`SELECT id, COALESCE(NULLIF(company, ''), name) AS name, discount_pct, credit_limit, payment_days FROM customers WHERE id = $1`, [input.customerId]))[0];
     if (!c) throw bad("Клиентот не постои");
     const prices = await q(`SELECT cp.*, CASE cp.item_type WHEN 'material' THEN m.name WHEN 'service' THEN s.name ELSE p.name END AS item
       FROM customer_prices cp LEFT JOIN materials m ON cp.item_type = 'material' AND m.id = cp.ref_id LEFT JOIN services s ON cp.item_type = 'service' AND s.id = cp.ref_id
@@ -367,7 +373,7 @@ export async function portalCustomer(token: string): Promise<number | null> {
 }
 
 export async function portalData(customerId: number) {
-  const c = (await q(`SELECT id, COALESCE(company, name) AS name, email FROM customers WHERE id = $1`, [customerId]))[0];
+  const c = (await q(`SELECT id, COALESCE(NULLIF(company, ''), name) AS name, email FROM customers WHERE id = $1`, [customerId]))[0];
   const company = (await q(`SELECT name, address, phone, email, bank_account, bank_name, iban, swift, edb, logo_url IS NOT NULL AS has_logo FROM company_settings LIMIT 1`))[0] ?? {};
   const orders = await q(`SELECT o.id, o.order_number, o.status, o.delivery_date, o.total_amount, o.created_at, qt.currency,
       (SELECT string_agg(DISTINCT w.status, ',') FROM work_orders w WHERE w.order_id = o.id AND w.status <> 'cancelled') AS wo_status,
@@ -390,14 +396,17 @@ export async function portalData(customerId: number) {
   };
 }
 
-/** Барање за понуда од порталот: нова можност со прикачени цртежи. */
+/** Барање за понуда од порталот: нова картичка со прикачени цртежи, задача „Одговори“ и известување до продавачот на клиентот. */
 export async function portalRfq(customerId: number, input: { title: string; message: string; contact?: string; files: { name: string; mime: string; data: string }[] }) {
-  const c = (await q(`SELECT COALESCE(company, name) AS name, email, phone FROM customers WHERE id = $1`, [customerId]))[0];
-  const r = await q(`INSERT INTO crm_opportunities (customer_id, company, contact_name, email, phone, title, stage, source, notes, probability) VALUES ($1,$2,$3,$4,$5,$6,'new','portal',$7,40) RETURNING id`,
-    [customerId, c?.name ?? null, input.contact ?? null, c?.email ?? null, c?.phone ?? null, input.title.slice(0, 300), input.message.slice(0, 5000)]);
+  const c = (await q(`SELECT COALESCE(NULLIF(company, ''), name) AS name, email, phone, NULLIF(TRIM(owner), '') AS owner FROM customers WHERE id = $1`, [customerId]))[0];
+  const r = await q(`INSERT INTO crm_opportunities (customer_id, company, contact_name, email, phone, title, stage, source, notes, probability, owner) VALUES ($1,$2,$3,$4,$5,$6,'new','portal',$7,$8,$9) RETURNING id`,
+    [customerId, c?.name ?? null, input.contact?.slice(0, 255) || null, c?.email ?? null, c?.phone ?? null, input.title.slice(0, 300), input.message.slice(0, 5000), STAGE_PROBABILITY.new, c?.owner ?? null]);
   const id = Number(r[0].id);
   for (const f of input.files.slice(0, 10)) await q(`INSERT INTO crm_files (opportunity_id, file_name, mime, data) VALUES ($1,$2,$3,$4)`, [id, f.name.slice(0, 255), f.mime.slice(0, 120), f.data]);
-  await q(`INSERT INTO crm_activities (customer_id, opportunity_id, kind, subject, notes, due_date, created_by) VALUES ($1,$2,'task',$3,$4, CURRENT_DATE + 1, 'портал')`,
-    [customerId, id, `Одговори на барање за понуда: ${input.title}`.slice(0, 300), input.message.slice(0, 2000)]);
+  const key = `portal_request:${id}`; // се затвора сама штом картичката ќе излезе од „Ново барање“
+  await q(`INSERT INTO crm_activities (customer_id, opportunity_id, kind, subject, notes, due_date, assignee, auto_key, created_by) VALUES ($1,$2,'task',$3,$4,$5::date + 1,$6,$7,'портал')`,
+    [customerId, id, `Одговори на барање за понуда: ${input.title}`.slice(0, 300), input.message.slice(0, 2000), mkToday(), c?.owner ?? null, key]);
+  await q(`INSERT INTO crm_notifications (recipient, kind, title, link, dedupe_key) VALUES ($1,'portal_request',$2,$3,$4) ON CONFLICT (dedupe_key) DO NOTHING`,
+    [c?.owner ?? null, `Ново барање за понуда од ${c?.name ?? "клиент"}: ${input.title}`.slice(0, 300), `/crm?deal=${id}`, key]);
   return { id };
 }

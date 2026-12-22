@@ -891,10 +891,10 @@ describe.skipIf(!url)("целосен тек (интеграциски)", () => 
 
     const opp = await caller.crm.oppSave({ customerId: ids.cust, title: "Ограда 40 m", value: 300000, stage: "new" });
     await expect(caller.crm.oppSave({ id: opp.id, customerId: ids.cust, title: "Ограда 40 m", value: 300000, stage: "lost" })).rejects.toThrow(/зошто/);
-    await caller.crm.activitySave({ customerId: ids.cust, opportunityId: opp.id, kind: "call", subject: "Повик за мерки" });
+    await caller.crm.activityUpsert({ customerId: ids.cust, opportunityId: opp.id, kind: "call", subject: "Повик за мерки" });
     expect((await caller.crm.oppList({})).find((o: any) => o.id === opp.id).stage).toBe("contacted");
-    await caller.crm.activitySave({ customerId: ids.cust, kind: "task", subject: "Прати понуда", dueDate: "2026-10-20" });
-    expect((await caller.crm.activityList({ openTasks: true })).some((a: any) => a.subject === "Прати понуда")).toBe(true);
+    await caller.crm.activityUpsert({ customerId: ids.cust, kind: "task", subject: "Прати понуда", dueDate: "2026-10-20" });
+    expect((await caller.crm.activityFeedList({ openOnly: true })).some((a: any) => a.subject === "Прати понуда")).toBe(true);
     // претворена понуда не може да се означи како изгубена (се откажува нарачката)
     const convQt = (await pool.query(`SELECT id FROM quotations WHERE status = 'converted' ORDER BY id LIMIT 1`)).rows[0].id;
     await expect(caller.crm.quotationLost({ quotationId: convQt, reason: "price" })).rejects.toThrow(/откажете ја нарачката/);
@@ -902,7 +902,8 @@ describe.skipIf(!url)("целосен тек (интеграциски)", () => 
     await caller.crm.oppLinkQuotation({ id: opp.id, quotationId: qt });
     await caller.crm.quotationLost({ quotationId: qt, reason: "price", note: "конкурентот 10% поевтино" });
     expect((await caller.crm.oppList({ includeClosed: true })).find((o: any) => o.id === opp.id).stage).toBe("lost");
-    const st: any = await caller.crm.crmStats({ from: "2026-01-01", to: "2026-12-31" });
+    const yr = new Date().getFullYear();
+    const st: any = await caller.crm.crmStats({ from: `${yr}-01-01`, to: `${yr}-12-31` });
     expect(st.lostReasons.find((r: any) => r.reason === "price").count).toBeGreaterThan(0);
 
     // продажни услови: попуст, посебна цена, кредитен лимит
@@ -1603,6 +1604,290 @@ describe.skipIf(!url)("целосен тек (интеграциски)", () => 
         expect((await as("operator").warehouse.transferCreate(input)).transferNumber).toMatch(/^ТР-/);
         expect(Array.isArray(await as("viewer").warehouse.transferList())).toBe(true);
       } finally { process.env.DISABLE_USER_GATE = gate; }
+    });
+  });
+
+  describe("потенцијални продажби, контакт лица и задачи", () => {
+    let pool: any;
+    const one = async (sql: string, p: any[] = []) => (await pool.query(sql, p)).rows[0];
+    const card = async (id: number): Promise<any> => (await caller.crm.oppList({ id }))[0];
+    const quoteStatus = async (id: number) => (await one(`SELECT status FROM quotations WHERE id = $1`, [id])).status;
+    // датум во Скопје (како серверот), не UTC — инаку тестот паѓа меѓу полноќ локално и полноќ UTC
+    const skDay = (n: number) => new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Skopje" }).format(new Date(Date.now() + n * 86400000));
+    const S = { firm: 0, ana: 0 };
+    beforeAll(async () => { pool = (await import("./queries/connection")).getPool(); });
+
+    it("клиент: ознаки, продавач и еден ЕДБ за документите; контакт лицето е исто во листата и кај контактите", async () => {
+      const firm = await caller.customers.customerCreate({ name: "Метал Про ДООЕЛ", company: "Метал Про", taxNumber: "4080012345678", city: "Битола", email: "info@metalpro.mk", phone: "047 111 222",
+        contactPerson: "Ана Петрова", tags: ["VIP", "ограда", "VIP"], owner: "Марко", paymentDays: 30, creditLimit: 50000 });
+      S.firm = firm.id;
+      expect(await one(`SELECT edb, tax_number, contact_person, credit_limit::int AS cl FROM customers WHERE id = $1`, [firm.id])).toEqual({ edb: "4080012345678", tax_number: "4080012345678", contact_person: "Ана Петрова", cl: 50000 });
+      const f: any = await caller.crm.firmById({ id: firm.id });
+      expect(f).toMatchObject({ tags: ["VIP", "ограда"], owner: "Марко", taxNumber: "4080012345678", paymentDays: 30 });
+      expect(f.overview.openDeals).toBe(0);
+      // само пратените полиња се менуваат; празно ја брише вредноста
+      await caller.customers.customerUpdate({ id: firm.id, taxNumber: "4080099999999", phone: "" });
+      expect(await one(`SELECT edb, tax_number, phone, city FROM customers WHERE id = $1`, [firm.id])).toEqual({ edb: "4080099999999", tax_number: "4080099999999", phone: null, city: "Битола" });
+      const ids_ = async (i: any) => (await caller.crm.firmList(i)).map((x: any) => x.id);
+      expect(await ids_({ tag: "vip" })).toContain(firm.id);
+      expect(await ids_({ tag: "VI" })).not.toContain(firm.id); // цела ознака, не дел од збор
+      expect(await ids_({ search: "метал про" })).toContain(firm.id);
+      expect(await ids_({ search: "петрова" })).toContain(firm.id); // и по контакт лице
+      expect(await ids_({ inactive: true })).not.toContain(firm.id);
+      expect((await caller.crm.firmTagsList()).find((x: any) => x.tag === "VIP")).toBeTruthy();
+    });
+
+    it("контакти: еден главен; новиот главен е и „контакт лице“ на клиентот; избришан не се враќа", async () => {
+      const contacts = async (): Promise<any[]> => caller.crm.contactList({ customerId: S.firm });
+      expect((await contacts()).map((c) => [c.name, c.isPrimary, c.email])).toEqual([["Ана Петрова", true, "info@metalpro.mk"]]);
+      S.ana = (await contacts())[0].id;
+      const c2 = await caller.crm.contactSave({ customerId: S.firm, name: "Иван Иванов", position: "Директор", email: "ivan@metalpro.mk", isPrimary: true });
+      expect((await contacts()).map((c) => [c.name, c.isPrimary])).toEqual([["Иван Иванов", true], ["Ана Петрова", false]]);
+      const person = async () => (await one(`SELECT contact_person AS p FROM customers WHERE id = $1`, [S.firm])).p;
+      expect(await person()).toBe("Иван Иванов");
+      await caller.crm.contactDelete({ id: c2.id });
+      expect((await contacts()).map((c) => [c.name, c.isPrimary])).toEqual([["Ана Петрова", true]]);
+      expect(await person()).toBe("Ана Петрова");
+      // клиент без ниеден контакт: повторен старт (надградба на базата) не го враќа избришаниот
+      const x = await caller.customers.customerCreate({ name: "Еден контакт", contactPerson: "Сам Самоски" });
+      await caller.crm.contactDelete({ id: (await caller.crm.contactList({ customerId: x.id }))[0].id });
+      const { getExtraSql } = await import("./init-db-v2");
+      for (const s of getExtraSql().filter((s: string) => /INSERT INTO "?crm_contacts"?/.test(s))) await pool.query(s);
+      expect(await caller.crm.contactList({ customerId: x.id })).toEqual([]);
+      // клиент без документи се брише заедно со своите контакти
+      await caller.crm.contactSave({ customerId: x.id, name: "Нов Контакт" });
+      expect((await caller.customers.customerDelete({ id: x.id })).deactivated).toBe(false);
+      expect((await one(`SELECT COUNT(*)::int AS n FROM crm_contacts WHERE customer_id = $1`, [x.id])).n).toBe(0);
+    });
+
+    it("картичка и понуда кажуваат исто: нацрт, испратена, одбиена, прифатена, нарачка", async () => {
+      await expect(caller.crm.oppSave({ customerId: ids.cust, contactId: S.ana, title: "Погрешен контакт", value: 1, stage: "new" })).rejects.toThrow(/контакт/i);
+      const deal = await caller.crm.oppSave({ customerId: S.firm, contactId: S.ana, title: "Ограда 120 m", value: 480000, stage: "new", probability: 10, owner: "Марко" });
+      // задача не е контакт; повик е
+      await caller.crm.activityUpsert({ opportunityId: deal.id, kind: "task", subject: "Побарај цртеж", dueDate: skDay(5) });
+      expect(await card(deal.id)).toMatchObject({ stage: "new", nextTask: { subject: "Побарај цртеж", dueDate: skDay(5) } });
+      await caller.crm.activityUpsert({ opportunityId: deal.id, kind: "call", subject: "Повик за мерки" });
+      expect(await card(deal.id)).toMatchObject({ stage: "contacted", probability: 25, contact: "Ана Петрова", closedAt: null });
+      // нацрт-понуда уште не е „Понуда пратена“
+      const qt: any = await caller.crm.oppToQuotation({ opportunityId: deal.id });
+      expect(Number((await one(`SELECT opportunity_id FROM quotations WHERE id = $1`, [qt.id])).opportunity_id)).toBe(deal.id);
+      expect(await card(deal.id)).toMatchObject({ stage: "quoting", probability: 40, quoteStatus: "draft", quoteSentAt: null });
+      // рачно означена „Испратена“ → датум на праќање и колона
+      await caller.quotation.quotationUpdate({ id: qt.id, status: "sent" });
+      expect(await card(deal.id)).toMatchObject({ stage: "quoted", probability: 60 });
+      expect((await card(deal.id)).quoteSentAt).toBeInstanceOf(Date);
+      // изгубена бара причина; понудата станува одбиена со истата причина
+      await expect(caller.crm.dealMove({ id: deal.id, stage: "lost" })).rejects.toThrow(/зошто/);
+      expect((await card(deal.id)).stage).toBe("quoted");
+      expect(await caller.crm.dealMove({ id: deal.id, stage: "lost", lostReason: "price", lostNote: "10% поскапо" })).toMatchObject({ probability: 0, quote: { status: "rejected" } });
+      expect(await one(`SELECT status, lost_reason, lost_note FROM quotations WHERE id = $1`, [qt.id])).toEqual({ status: "rejected", lost_reason: "price", lost_note: "10% поскапо" });
+      expect((await card(deal.id)).closedAt).not.toBeNull();
+      // вратена во „Понуда пратена“ → понудата пак чека одговор
+      await caller.crm.dealMove({ id: deal.id, stage: "quoted" });
+      expect(await quoteStatus(qt.id)).toBe("sent");
+      expect(await card(deal.id)).toMatchObject({ stage: "quoted", closedAt: null, lostReason: null });
+      // одбиена во Понуди → изгубена на таблата, па прифатена → добиена
+      await caller.crm.quotationLost({ quotationId: qt.id, reason: "delivery" });
+      expect(await card(deal.id)).toMatchObject({ stage: "lost", lostReason: "delivery" });
+      await caller.quotation.quotationUpdate({ id: qt.id, status: "accepted" });
+      expect(await card(deal.id)).toMatchObject({ stage: "won", probability: 100, lostReason: null });
+      // нарачка → останува добиена додека нарачката не се откаже
+      const conv: any = await caller.quotation.quotationConvert({ quotationId: qt.id });
+      await expect(caller.crm.dealMove({ id: deal.id, stage: "lost", lostReason: "cancelled" })).rejects.toThrow(new RegExp(`нарачка ${conv.orderNumber}`));
+      const tl: any = await caller.crm.oppTimeline({ id: deal.id });
+      expect(tl.steps.map((s: any) => s.kind)).toEqual(["quote", "order"]);
+      await caller.customers.orderUpdate({ id: conv.orderId, status: "cancelled" });
+      await caller.crm.dealMove({ id: deal.id, stage: "lost", lostReason: "cancelled" });
+      expect([await quoteStatus(qt.id), (await card(deal.id)).stage]).toEqual(["rejected", "lost"]);
+      expect((await caller.crm.firmById({ id: S.firm })).overview.openDeals).toBe(0);
+    });
+
+    it("формуларот на картичката ги почитува истите правила; бришењето ги чува понудата и белешките", async () => {
+      const deal = await caller.crm.oppSave({ customerId: S.firm, title: "Порта", value: 1000, currency: "EUR", stage: "new", probability: 10 });
+      const qt: any = await caller.crm.oppToQuotation({ opportunityId: deal.id });
+      const form = { id: deal.id, customerId: S.firm, title: "Порта 4 m", value: 1200, probability: 60 };
+      await expect(caller.crm.oppSave({ ...form, stage: "lost" })).rejects.toThrow(/зошто/);
+      expect((await card(deal.id)).title).toBe("Порта"); // одбиено → ништо не е запишано
+      expect((await caller.crm.oppSave({ ...form, stage: "quoted" })).quote).toMatchObject({ status: "sent" });
+      expect(await card(deal.id)).toMatchObject({ title: "Порта 4 m", stage: "quoted", quotationId: qt.id, currency: "EUR", nextTask: null });
+      await caller.crm.activityUpsert({ opportunityId: deal.id, kind: "call", subject: "Разговор за порта" });
+      await caller.crm.oppDelete({ id: deal.id });
+      expect(await card(deal.id)).toBeUndefined();
+      expect(await one(`SELECT opportunity_id FROM quotations WHERE id = $1`, [qt.id])).toEqual({ opportunity_id: null });
+      expect(await one(`SELECT opportunity_id, customer_id FROM crm_activities WHERE subject = 'Разговор за порта'`)).toEqual({ opportunity_id: null, customer_id: S.firm });
+    });
+
+    it("износите во странска валута се собираат во денари", async () => {
+      const c = await caller.customers.customerCreate({ name: "Девизен ДОО" });
+      const day = skDay(0);
+      await pool.query(`DELETE FROM exchange_rates WHERE currency = 'EUR' AND rate_date = $1`, [day]);
+      await pool.query(`INSERT INTO exchange_rates (rate_date, currency, rate) VALUES ($1, 'EUR', 61.5)`, [day]);
+      await caller.crm.oppSave({ customerId: c.id, title: "Во евра", value: 1000, currency: "EUR", stage: "contacted" });
+      await caller.crm.oppSave({ customerId: c.id, title: "Во денари", value: 500, stage: "contacted" });
+      expect((await caller.crm.firmList({ search: "Девизен" }))[0]).toMatchObject({ openDeals: 2, openValue: 62000 });
+      expect((await caller.crm.firmById({ id: c.id })).overview.openDealsValue).toBe(62000);
+      expect((await caller.crm.oppList({ customerId: c.id })).map((o: any) => o.valueMkd).sort((a: number, b: number) => a - b)).toEqual([500, 61500]);
+      const year = { from: `${day.slice(0, 4)}-01-01`, to: `${day.slice(0, 4)}-12-31` };
+      const rep: any = await caller.crm.crmReport(year);
+      expect(rep.pipeline.map((r: any) => r.stage)).toEqual(["new", "contacted", "quoting", "quoted"]);
+      expect(rep.pipeline.find((r: any) => r.stage === "contacted").value).toBe((await caller.crm.crmStats(year)).pipeline.find((r: any) => r.stage === "contacted").value);
+      expect(rep.quoteToOrder.quotes).toBeGreaterThan(0);
+      expect(rep.activitiesBySalesperson.length).toBeGreaterThan(0);
+    });
+
+    it("„Мои задачи“: доцнат, денес, наскоро; ничија задача ја гледа секој, туѓа — не", async () => {
+      const { appRouter } = await import("./router");
+      const as = (name: string, id: number | null = 7): any => appRouter.createCaller({ req: new Request("http://test"), resHeaders: new Headers(), actor: { id, name, role: "manager" } } as any);
+      const add = (subject: string, due: number, assignee: string | null) => caller.crm.activityUpsert({ contactId: S.ana, kind: "task", subject, dueDate: skDay(due), assignee });
+      await add("Доцни задача", -2, "Марко"); await add("Денешна задача", 0, "Марко"); await add("Наскоро", 3, "Марко"); await add("Туѓа задача", 0, "Елена"); await add("Ничија задача", 0, null);
+      const names = (b: any[]) => b.map((t) => t.subject);
+      const mine: any = await as("Марко").crm.myTasksList();
+      expect(mine.who).toBe("Марко");
+      expect(names(mine.overdue)).toContain("Доцни задача");
+      expect(names(mine.today)).toEqual(expect.arrayContaining(["Денешна задача", "Ничија задача"]));
+      expect(names(mine.today)).not.toContain("Туѓа задача");
+      expect(names(mine.upcoming)).toContain("Наскоро");
+      expect(names((await as("Марко").crm.myTasksList({ all: true })).today)).toContain("Туѓа задача");
+      // нова задача без избран извршител е моја; клиентот се зема од контактот
+      const t = await as("Марко").crm.activityUpsert({ contactId: S.ana, kind: "task", subject: "Моја нова", dueDate: skDay(1) });
+      expect(await one(`SELECT assignee, customer_id FROM crm_activities WHERE id = $1`, [t.id])).toEqual({ assignee: "Марко", customer_id: S.firm });
+      expect((await caller.crm.contactById({ id: S.ana })).activities.length).toBeGreaterThanOrEqual(6);
+      expect((await caller.crm.activityFeedList({ customerId: S.firm })).length).toBeGreaterThanOrEqual(6);
+    });
+
+    it("задача: измена, завршување, враќање и бришење; погрешно внесен вид се поправа", async () => {
+      const row = async (id: number) => one(`SELECT kind, subject, due_date::text AS due, assignee, done_at IS NOT NULL AS done FROM crm_activities WHERE id = $1`, [id]);
+      const who = { customerId: S.firm, contactId: S.ana };
+      const { id } = await caller.crm.activityUpsert({ ...who, kind: "task", subject: "Прати мостра", dueDate: skDay(1), assignee: "Елена" });
+      await caller.crm.activityUpsert({ id, ...who, kind: "task", subject: "Прати мостра и цена", dueDate: skDay(4), assignee: "Марко" });
+      expect(await row(id)).toEqual({ kind: "task", subject: "Прати мостра и цена", due: skDay(4), assignee: "Марко", done: false });
+      await caller.crm.activityDone({ id, done: true });
+      await caller.crm.activityUpsert({ id, ...who, kind: "task", subject: "Пратена мостра", dueDate: skDay(4), assignee: "Марко", done: true });
+      expect(await row(id)).toMatchObject({ subject: "Пратена мостра", done: true });
+      await caller.crm.activityDone({ id, done: false });
+      expect((await row(id)).done).toBe(false);
+      await caller.crm.activityUpsert({ id, ...who, kind: "call", subject: "Разговор за мостра" });
+      expect(await row(id)).toMatchObject({ kind: "call", due: null, done: true });
+      await caller.crm.activityDelete({ id });
+      expect(await row(id)).toBeUndefined();
+    });
+
+    it("страница на клиентот: документи, услови и посебни цени, луѓе за избор", async () => {
+      const docs: any = await caller.crm.firmDocsList({ id: S.firm });
+      expect(docs.quotes.length).toBeGreaterThan(0);
+      expect(docs.quotes[0]).toHaveProperty("sentAt");
+      expect(await caller.crm.customerTerms({ customerId: S.firm })).toMatchObject({ paymentDays: 30 });
+      expect(await caller.crm.crmPeopleList()).toEqual(expect.arrayContaining(["Марко", "Елена"]));
+      expect(await caller.mail.mailStatus()).toHaveProperty("configured");
+    });
+
+    it("понуда по е-пошта: датум, статус и запис кај клиентот; потсетник по 3 дена што сам се затвора", async () => {
+      const nodemailer = (await import("nodemailer")).default;
+      const mail = await import("./mail-router");
+      const { runCrmReminders, sendDailyTasks } = await import("./crm-reminders");
+      const firm = await caller.customers.customerCreate({ name: "Градба Плус ДОО", company: "Градба Плус", owner: "Елена" });
+      const sara = await caller.crm.contactSave({ customerId: firm.id, name: "Сара Николова", email: "sara@gradba.mk" });
+      const deal = await caller.crm.oppSave({ customerId: firm.id, contactId: sara.id, title: "Скали", value: 210000, stage: "new", owner: "Елена" });
+      const qt: any = await caller.crm.oppToQuotation({ opportunityId: deal.id });
+      const msg = { to: ["Sara@Gradba.mk"], cc: ["sef@gradba.mk"], subject: "Понуда П-1", body: "Почитувани,", filename: "Ponuda-P-1.pdf", pdfBase64: Buffer.from("%PDF-1.4 test".repeat(20)).toString("base64"), docType: "quotation", docId: qt.id };
+
+      // без поставена е-пошта → јасна порака, а понудата останува нацрт
+      const prevHost = process.env.SMTP_HOST; delete process.env.SMTP_HOST;
+      await expect(caller.mail.sendDocument(msg)).rejects.toThrow(/Не е поставена е-пошта за праќање/);
+      expect(await quoteStatus(qt.id)).toBe("draft");
+
+      // лажен транспорт (ништо не излегува од тестот)
+      const out: any[] = [];
+      mail.__setTestMailTransport({ t: { sendMail: async (m: any) => { out.push(m); return nodemailer.createTransport({ jsonTransport: true }).sendMail(m); } }, from: "erp@test.mk" });
+      try {
+        expect(await caller.mail.sendDocument(msg)).toMatchObject({ success: true, status: "sent", logged: true });
+        expect(await card(deal.id)).toMatchObject({ stage: "quoted", quoteStatus: "sent" });
+        expect((await one(`SELECT sent_at FROM quotations WHERE id = $1`, [qt.id])).sent_at).not.toBeNull();
+        expect((await caller.crm.firmEmailsList({ id: firm.id }))[0]).toMatchObject({ direction: "out", subject: "Понуда П-1", to: "Sara@Gradba.mk", cc: "sef@gradba.mk", contact: "Сара Николова" });
+        const acts = (await pool.query(`SELECT * FROM crm_activities WHERE quotation_id = $1 AND kind = 'email'`, [qt.id])).rows;
+        expect(acts.map((a: any) => [Number(a.contact_id), Number(a.opportunity_id)])).toEqual([[sara.id, deal.id]]);
+
+        // испратена пред 4 дена → една задача за продавачот; повторување не создава друга
+        const sentAgo = async (n: number) => pool.query(`UPDATE quotations SET sent_at = now() - $2::int * interval '1 day' WHERE id = $1`, [qt.id, n]);
+        const task = async () => (await pool.query(`SELECT subject, assignee, done_at FROM crm_activities WHERE quotation_id = $1 AND auto_key LIKE 'quote_followup:%' ORDER BY id DESC LIMIT 1`, [qt.id])).rows[0];
+        const note = async () => (await caller.crm.notificationList({ limit: 200 })).items.find((x: any) => x.kind === "quote_followup" && x.link === `/ponudi?open=${qt.id}` && !x.read);
+        await sentAgo(1); await runCrmReminders();
+        expect(await task()).toBeUndefined();
+        await sentAgo(4);
+        expect((await runCrmReminders()).tasksCreated).toBeGreaterThanOrEqual(1);
+        expect(await task()).toMatchObject({ assignee: "Елена", done_at: null });
+        expect((await task()).subject).toMatch(/^Јави се за понудата .* — Градба Плус \(испратена \d\d\.\d\d\.\d{4}, нема одговор\)$/);
+        expect(await note()).toBeTruthy();
+        expect(await runCrmReminders()).toMatchObject({ tasksCreated: 0, notificationsCreated: 0 });
+
+        // утринска порака: само со вклучена поставка и внесена адреса
+        expect(await sendDailyTasks()).toBe(0);
+        await caller.crm.crmRemindersSet({ enabled: true, quoteFollowupDays: 5, digest: true, emails: { "Елена": "elena@firma.mk" } });
+        expect(await caller.crm.crmRemindersGet()).toMatchObject({ effectiveDays: 5, digest: true, mailReady: true });
+        expect(await sendDailyTasks()).toBe(1);
+        expect(out.at(-1)).toMatchObject({ to: "elena@firma.mk" });
+        expect(out.at(-1).text).toMatch(/Здраво Елена,[\s\S]*Јави се за понудата/);
+        await caller.crm.crmRemindersSet({ enabled: true, quoteFollowupDays: 3, digest: false, emails: {} });
+
+        // истата понуда пратена повторно → старата задача се затвора, броењето почнува одново
+        await caller.mail.sendDocument(msg);
+        expect((await task()).done_at).not.toBeNull();
+        expect(await note()).toBeUndefined();
+        await sentAgo(3);
+        await runCrmReminders();
+        expect((await task()).done_at).toBeNull();
+        // клиентот прифати → задачата и известувањето исчезнуваат сами
+        await caller.quotation.quotationUpdate({ id: qt.id, status: "accepted" });
+        expect((await task()).done_at).not.toBeNull();
+        expect(await note()).toBeUndefined();
+        expect((await card(deal.id)).stage).toBe("won");
+      } finally {
+        mail.__setTestMailTransport(null);
+        if (prevHost !== undefined) process.env.SMTP_HOST = prevHost;
+      }
+    });
+
+    it("поминат рок за одлука: задача што се затвора со нов рок; секој ги чита само своите известувања", async () => {
+      const { runCrmReminders } = await import("./crm-reminders");
+      const { appRouter } = await import("./router");
+      const as = (name: string, role: string): any => appRouter.createCaller({ req: new Request("http://test"), resHeaders: new Headers(), actor: { id: 9, name, role } } as any);
+      const deal = { customerId: S.firm, title: "Настрешница", value: 90000, stage: "contacted", owner: "Марко" };
+      const { id } = await caller.crm.oppSave({ ...deal, expectedClose: skDay(-3) });
+      await runCrmReminders();
+      const open = async () => (await pool.query(`SELECT subject FROM crm_activities WHERE opportunity_id = $1 AND kind = 'task' AND done_at IS NULL`, [id])).rows;
+      expect((await open()).map((r: any) => r.subject)).toEqual([expect.stringMatching(/^Провери „Настрешница“ — рокот за одлука беше \d\d\.\d\d\.\d{4}/)]);
+      const mine = async (name: string, role = "manager") => (await as(name, role).crm.notificationList({ limit: 200 })).items.filter((n: any) => !n.read);
+      expect((await mine("Марко")).some((n: any) => n.link === `/crm?deal=${id}`)).toBe(true);
+      expect((await mine("Марко")).filter((n: any) => n.kind === "tasks_overdue" && n.recipient === "Марко").length).toBe(1); // едно дневно, не по задача
+      expect((await mine("Елена")).some((n: any) => n.link === `/crm?deal=${id}`)).toBe(false);
+      expect(await mine("Оператор", "operator")).toEqual([]);
+      await as("Елена", "manager").crm.notificationReadAll();
+      expect((await mine("Марко")).some((n: any) => n.link === `/crm?deal=${id}`)).toBe(true);
+      expect(await caller.crm.crmRemindersRunNow()).toMatchObject({ tasksCreated: 0, notificationsCreated: 0 });
+      await caller.crm.oppSave({ ...deal, id, expectedClose: skDay(14) });
+      expect(await open()).toEqual([]);
+      expect((await mine("Марко")).some((n: any) => n.link === `/crm?deal=${id}`)).toBe(false);
+    });
+
+    it("барање од порталот: задача и известување за продавачот на клиентот, што се затвораат штом ќе му се одговори", async () => {
+      const crm = await import("./crm-router");
+      const { id } = await crm.portalRfq(S.firm, { title: "Капаци", message: "50 парчиња", contact: "Сања, 070 555 010", files: [] });
+      const state = async () => one(`SELECT (SELECT COUNT(*)::int FROM crm_activities WHERE opportunity_id = $1 AND kind = 'task' AND done_at IS NULL) AS tasks,
+        (SELECT COUNT(*)::int FROM crm_notifications WHERE dedupe_key = 'portal_request:' || $1 AND recipient = 'Марко' AND read_at IS NULL) AS unread`, [String(id)]);
+      expect(await card(id)).toMatchObject({ stage: "new", source: "portal", owner: "Марко", probability: 10, contact: "Сања, 070 555 010", nextTask: { subject: "Одговори на барање за понуда: Капаци", dueDate: skDay(1) } });
+      expect(await state()).toEqual({ tasks: 1, unread: 1 });
+      // формуларот го нема стариот запис за контакт, па не го праќа → мора да остане
+      await caller.crm.oppSave({ id, customerId: S.firm, title: "Капаци 2 mm", value: 0, stage: "new", owner: "Марко", source: "portal", products: "капак 2 mm, поцинкувано", notes: "купувачот бара попуст" });
+      expect(await one(`SELECT contact_name FROM crm_opportunities WHERE id = $1`, [id])).toEqual({ contact_name: "Сања, 070 555 010" });
+      expect(await state()).toEqual({ tasks: 1, unread: 1 });
+      await caller.crm.activityUpsert({ opportunityId: id, kind: "note", subject: "Само белешка" });
+      expect((await card(id)).stage).toBe("new"); // белешка не е разговор
+      await caller.crm.activityUpsert({ opportunityId: id, kind: "call", subject: "Договорено: прати понуда" });
+      expect((await card(id)).stage).toBe("contacted");
+      expect(await state()).toEqual({ tasks: 0, unread: 0 });
+      // интерната белешка не смее на понудата што ја гледа купувачот
+      const qt: any = await caller.crm.oppToQuotation({ opportunityId: id });
+      expect((await one(`SELECT notes FROM quotations WHERE id = $1`, [qt.id])).notes).toBe("капак 2 mm, поцинкувано");
     });
   });
 });
