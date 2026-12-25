@@ -1,7 +1,7 @@
 // Интеграциски тест на целиот тек, на вистинска Postgres база.
 // Се извршува САМО со TEST_DATABASE_URL (посебна празна база) — никогаш врз продукција:
 //   TEST_DATABASE_URL=postgres://user:pass@localhost:5432/erp_test npm test
-import { describe, it, expect, beforeAll } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 const url = process.env.TEST_DATABASE_URL;
 
@@ -1888,6 +1888,199 @@ describe.skipIf(!url)("целосен тек (интеграциски)", () => 
       // интерната белешка не смее на понудата што ја гледа купувачот
       const qt: any = await caller.crm.oppToQuotation({ opportunityId: id });
       expect((await one(`SELECT notes FROM quotations WHERE id = $1`, [qt.id])).notes).toBe("капак 2 mm, поцинкувано");
+    });
+  });
+
+  describe("најди клиенти", () => {
+    let pool: any, router: any, http: typeof import("./prospect-http"), daily: typeof import("./prospect-daily");
+    const all = async (sql: string, p: any[] = []): Promise<any[]> => (await pool.query(sql, p)).rows;
+    const skDay = (n: number) => new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Skopje" }).format(new Date(Date.now() + n * 86400000));
+    const dot = (iso: string) => iso.split("-").reverse().join(".");
+    const as = (role: string, name = "Ана", id: number | null = 7): any => router.createCaller({ req: new Request("http://test"), resHeaders: new Headers(), actor: { id, name, role } } as any);
+    const by = async (name: string) => (await all(`SELECT * FROM prospects WHERE name = $1`, [name]))[0];
+    const P = { glass: 0 };
+
+    // Снимени одговори во истиот облик како вистинските извори. `down` = извор што не одговара.
+    const src = { notices: [] as any[], plans: [] as any[], contracts: [] as any[], open: [] as any[], won: [] as any[], down: "" };
+    const sent: { url: string; body: string; agent: string }[] = [];
+    const answer = async (url: string, init?: RequestInit) => {
+      sent.push({ url, body: String(init?.body ?? ""), agent: new Headers(init?.headers).get("user-agent") ?? "" });
+      if (src.down && url.includes(src.down)) return new Response("", { status: 403 });
+      const json = (x: unknown) => new Response(JSON.stringify(x), { status: 200 });
+      if (url.includes("api.ted.europa.eu")) {
+        const q: string = JSON.parse(String(init!.body)).query, c = /country IN \((\w+)\)/.exec(q)![1];
+        return json({ notices: q.includes("form-type=competition") ? src.open.filter((r) => r["buyer-country"][0] === c) : src.won.filter((r) => r["winner-country"].includes(c)) });
+      }
+      if (url.includes("Dossie/")) return json({ ContactDetails: { ContractingInstitutionCity: "Пробиштип", ContractingInstitutionAddress: "Јаким Стојковски 1", ContactPerson: "Марија Маркова", ContactPhone: "032 480 000", ContactEmail: "Nabavki@probistip.test" }, ContractSubject: { EstimatedValue: 900000 } });
+      if (url.includes("GetPublicPlans")) return json({ data: src.plans });
+      if (url.includes("GetContractsGridData")) return json({ data: src.contracts });
+      if (url.includes("GetGridData")) return json({ data: src.notices });
+      return new Response("", { status: 404 });
+    };
+    const notice = (id: string, buyer: string, subject: string, o: any = {}) => ({ Id: id, ProcessNumber: "01234/2026", ContractingInstitutionName: buyer, Subject: subject, EntityProcedureType: "Open", AnnouncementDate: dot(skDay(-3)), FinalDay: dot(skDay(12)), ...o });
+    const contract = (id: string, buyer: string, winner: string, subject: string, o: any = {}) => ({ Id: `x${id}`, EntityId: id, ContractingInstitutionName: buyer, Subject: subject, ContractDate: dot(skDay(-20)), VendorName: winner, VendorMB: "7654321", ContractPrice: 1250000, DatePublished: dot(skDay(-15)), IsTerminated: false, ...o });
+    const place = (id: string, name: string, kind: string, town: string, at: [number, number], o: any = {}) => ({ id, confidence: 0.9, names: { primary: name }, addresses: [{ locality: town, country: "MK", freeform: "ул. Проба 1" }], taxonomy: { primary: kind, hierarchy: [] }, bbox: { xmin: at[0], ymin: at[1] }, ...o });
+
+    beforeAll(async () => {
+      pool = (await import("./queries/connection")).getPool(); router = (await import("./router")).appRouter;
+      http = await import("./prospect-http"); daily = await import("./prospect-daily");
+      http.setProspectFetch(answer);
+      P.glass = (await caller.customers.customerCreate({ name: "Друштво за производство и трговија СТАКЛЕНА КУЌА ДООЕЛ Скопје", company: "Стаклена Куќа", taxNumber: "4080055566677", phone: "02 3111 222", city: "Скопје" })).id;
+      const { mergeFirms, toFirm } = await import("@contracts/prospects"), { saveDirectory } = await import("./prospect-directory"), { kvPut } = await import("./prospect-db");
+      const bitola: [number, number] = [21.336, 41.03], skopje: [number, number] = [21.432, 41.997], rows = [
+        place("d1", "Proba Gradba", "contractor", "Bitola", bitola, { phones: ["+38947555666"], emails: ["info@probagradba.test"] }), place("d2", "Прозор Центар", "window_supplier", "Скопје", skopje, { phones: ["+38923222333"] }),
+        place("d3", "Стаклена Куќа", "window_supplier", "Скопје", skopje, { phones: ["+38923111222"] }), place("d4", "Еко Ѕидање", "contractor", "Битола", bitola, { phones: ["+38947777888"] }), place("d5", "Без Телефон Градба", "contractor", "Битола", bitola)];
+      await saveDirectory("MK", "2026-12-16.0", mergeFirms(rows.map((r) => toFirm(r as any, "MK")!).filter(Boolean)));
+      await kvPut("prospects:directory", { countries: { MK: { rows: rows.length, release: "2026-12-16.0", loadedAt: new Date().toISOString() } } });
+      await caller.prospects.searchSettingsSave({ enabled: true, words: ["ограда"], activities: ["gradezni", "prozorci"], towns: [], perDay: 2, countries: ["MK"], products: ["ogradi"], tedCountries: ["BGR", "DEU"], owner: "" });
+      src.notices = [notice("n-1", "Општина Пробиштип", "Набавка и монтажа на ограда"), notice("n-2", "Општина Берово", "Ограда за парк", { FinalDay: dot(skDay(-1)) }), notice("n-3", "Општина Ресен", "Ограда", { EntityProcedureType: "QualificationSystem" })];
+      src.plans = [{ AnnualPlanId: "pl-1", CiId: "ci-1", ContractingInstitutionName: "ООУ Проба - Битола", Subject: "Поправка на дворна ограда", Opjn: null, ExpectedStart: dot(skDay(40)), AnnouncementDate: dot(skDay(-10)), AnnualPlanCurrentVersion: 1 }];
+      src.contracts = [contract("c-1", "Општина Конче", "Друштво за градежништво, трговија и услуги ПРОБА ГРАДБА ДОО Битола", "Изработка на метална ограда"), contract("c-2", "Општина Новаци", "Друштво за градежништво, трговија и услуги ПРОБА ГРАДБА ДОО Битола", "Ограда на гробишта", { ContractDate: dot(skDay(-30)) }),
+        contract("c-3", "Општина Илинден", "Друштво за производство и трговија СТАКЛЕНА КУЌА ДООЕЛ Скопје", "Стаклена ограда", { VendorMB: "1112223" }), contract("c-4", "Општина Илинден", "РАСКИНАТ ДООЕЛ Велес", "Ограда", { IsTerminated: true, VendorMB: "9998887" })];
+      src.open = [{ "publication-number": "123456-2026", "notice-title": { eng: ["Bulgaria – Fences – Ограда за парк"] }, "main-classification-proc": ["34928200"], "buyer-name": { bul: ["Община Проба"] }, "buyer-country": ["BGR"], "buyer-city": { bul: ["София"] }, "buyer-email": ["op@proba.test"], "organisation-tel-buyer": ["+359 2 123 4567"], "deadline-receipt-tender-date-lot": [`${skDay(20)}+02:00`], "publication-date": `${skDay(-2)}+01:00` }];
+      src.won = [{ "publication-number": "223456-2026", "notice-title": { eng: ["Germany – Fences – Zaunbau"] }, "main-classification-proc": ["34928200"], "buyer-name": { deu: ["Stadt Probe"] }, "buyer-country": ["DEU"], "winner-name": { deu: ["Stahlbau Probe GmbH"] }, "winner-country": ["DEU"], "winner-city": { deu: ["Köln"] }, "winner-email": ["info@stahlbau-probe.test"], "tender-value": ["45000"], "tender-value-cur": ["EUR"], "publication-date": `${skDay(-5)}+01:00` }];
+    });
+    afterAll(() => http.setProspectFetch(null));
+
+    it("именик: по дејност, место и име на двете писма; постојниот клиент е означен", async () => {
+      const names = async (i: any) => (await caller.prospects.directoryFind(i)).rows.map((r: any) => r.name).sort();
+      expect(await names({ activities: ["gradezni"], town: "Битола", contact: true })).toEqual(["Proba Gradba", "Еко Ѕидање"]);
+      expect(await names({ activities: ["gradezni"], town: "Битола" })).toContain("Без Телефон Градба");
+      expect(await names({ text: "проба" })).toEqual(["Proba Gradba"]);
+      expect((await caller.prospects.directoryFind({ text: "staklena" })).rows[0].customer).toMatchObject({ id: P.glass });
+    });
+
+    it("„Барај сега“: сите извори, со контакт и причина; клиент што добил договор и истечен оглас не се предлагаат", async () => {
+      const r = await daily.runSearch("Ана");
+      expect(r).toMatchObject({ added: 7, updated: 0, problems: [] });
+      expect((await all(`SELECT name, kind, status FROM prospects`)).map((x) => `${x.kind}: ${x.name} (${x.status})`).sort()).toEqual([
+        "directory: Еко Ѕидање (new)", "directory: Прозор Центар (new)", "notice: Општина Пробиштип (new)", "notice: Община Проба (new)", "plan: ООУ Проба - Битола (new)", "won: Stahlbau Probe GmbH (new)", "won: ПРОБА ГРАДБА (new)"].sort());
+      expect(await by("Општина Пробиштип")).toMatchObject({ reason: "„Набавка и монтажа на ограда“", contact_person: "Марија Маркова", phone: "032 480 000", email: "nabavki@probistip.test", contact_from_directory: false, city: "Пробиштип" });
+      expect(Number((await by("Општина Пробиштип")).amount)).toBe(900000);
+      // за добитникот изворот нема телефон: се зема од именикот и така е и означен
+      expect(await by("ПРОБА ГРАДБА")).toMatchObject({ phone: "+389 47 555 666", contact_from_directory: true, reg_no: "7654321", reason: "„Изработка на метална ограда“ за Општина Конче и уште 1 договор" });
+      // причината да се јавиш е прва во редот: оглас со најблизок рок
+      expect((await caller.prospects.prospectList({ view: "suggest" })).rows[0].name).toBe("Општина Пробиштип");
+      // во барањата оди само бараниот збор: ниту клиентите, ниту кој бара
+      const out = sent.map((x) => decodeURIComponent(`${x.url} ${x.body}`)).join("\n");
+      expect(out).not.toMatch(/Стаклена|4080055566677|Ана|serafimoski/i);
+      expect(new Set(sent.map((x) => x.agent))).toEqual(new Set(["erp-leads/1.0"]));
+    });
+
+    it("повторно барање: ништо не се внесува двапати; извор што не одговорил не ги запира другите", async () => {
+      expect(await daily.runSearch("Ана")).toMatchObject({ added: 0, updated: 0, problems: [] });
+      src.down = "api.ted.europa.eu"; http.setProspectFetch(answer); // чисти одговори
+      src.notices.push(notice("n-5", "Општина Пробиштип", "Ограда за градинка"), notice("n-6", "Општина Делчево", "Метална ограда"));
+      const r = await daily.runSearch("Ана");
+      expect(r.problems).toEqual(["TED (европски огласи) не одговори (403). Пробај пак за некоја минута."]);
+      expect([r.added, r.updated]).toEqual([1, 1]); // нова установа + втор оглас од истата, во истиот ред
+      expect((await all(`SELECT COUNT(*)::int AS n FROM prospects WHERE name = 'Општина Пробиштип'`))[0].n).toBe(1);
+      expect((await caller.prospects.prospectById({ id: (await by("Општина Пробиштип")).id })).events).toHaveLength(2);
+      expect((await caller.prospects.searchState()).run.problems).toHaveLength(1);
+      src.down = "";
+    });
+
+    it("„Не е за нас“: фирмата не се нуди пак, а установа се нуди дури со нов оглас", async () => {
+      const firm = (await by("ПРОБА ГРАДБА")).id, town = (await by("Општина Делчево")).id;
+      await as("manager").prospects.prospectMove({ ids: [firm, town], status: "no" });
+      http.setProspectFetch(answer); src.contracts.push(contract("c-9", "Општина Ресен", "Друштво за градежништво, трговија и услуги ПРОБА ГРАДБА ДОО Битола", "Нова ограда", { ContractDate: dot(skDay(-1)) }));
+      await daily.runSearch("Ана");
+      expect([(await by("ПРОБА ГРАДБА")).status, (await by("Општина Делчево")).status]).toEqual(["no", "no"]);
+      http.setProspectFetch(answer); src.notices.push(notice("n-7", "Општина Делчево", "Ограда околу стадион"));
+      await daily.runSearch("Ана");
+      expect(await by("Општина Делчево")).toMatchObject({ status: "new", reason: "„Ограда околу стадион“" });
+      // истечен предлог сам се тргнува
+      await pool.query(`UPDATE prospects SET deadline = $2 WHERE id = $1`, [town, skDay(-1)]);
+      await daily.runSearch("Ана");
+      expect((await by("Општина Делчево")).status).toBe("expired");
+    });
+
+    it("предлог → список → јавување → клиент со картичка и задача; причината и разговорите одат со него, до фактура", async () => {
+      const ana = as("manager"), id = (await by("Прозор Центар")).id;
+      await ana.prospects.prospectMove({ ids: [id], status: "todo" });
+      expect(await by("Прозор Центар")).toMatchObject({ status: "todo", owner: "Ана" });
+      expect(await ana.prospects.dueStats()).toEqual({ all: 1, mine: 1 });
+      expect(await as("manager", "Марко", 8).prospects.dueStats()).toEqual({ all: 1, mine: 0 });
+      // известување само за тој чија е фирмата, и само еднаш дневно
+      await daily.notifyDue(skDay(0)); await daily.notifyDue(skDay(0));
+      expect((await all(`SELECT recipient, title FROM crm_notifications WHERE kind = 'prospects_due'`)).map((x) => [x.recipient, x.title])).toEqual([["Ана", "Можни клиенти за јавување денес: 1"]]);
+      await ana.prospects.prospectCall({ id, outcome: "interested", note: "Сакаат цена за профили", nextDate: skDay(3) });
+      await ana.prospects.prospectCall({ id, outcome: "no_answer", nextDate: skDay(5) });
+      const p = await ana.prospects.prospectById({ id });
+      expect(p).toMatchObject({ status: "contacted", nextDate: skDay(5), calls: 2 }); // кој веќе разговарал не се враќа на „За јавување“
+      expect(p.events.filter((e: any) => e.kind === "call").map((e: any) => e.text)).toEqual(["Не одговара", "Заинтересирани се. Сакаат цена за профили"]);
+      await ana.prospects.prospectNote({ id, text: "Праша за RAL 7016" });
+      expect((await ana.prospects.sourceReport()).find((x: any) => x.kind === "directory")).toMatchObject({ found: 2, worked: 1, clients: 0, invoiced: 0 });
+
+      const c = await ana.prospects.prospectConvert({ id, customer: { name: "Прозор Центар ДООЕЛ Скопје", company: "Прозор Центар", phone: p.phone, city: "Скопје", contactPerson: "Петар Петров" },
+        deal: { title: "Профили", value: 120000, currency: "MKD" }, nextStep: { subject: "Прати понуда", dueDate: skDay(2) } });
+      expect(c.created).toBe(true);
+      expect((await all(`SELECT stage, source, owner, value::int AS v, contact_name FROM crm_opportunities WHERE id = $1`, [c.opportunityId]))[0]).toEqual({ stage: "contacted", source: "search", owner: "Ана", v: 120000, contact_name: null });
+      expect((await all(`SELECT kind, subject, notes FROM crm_activities WHERE customer_id = $1 ORDER BY kind, id`, [c.customerId])).map((x) => [x.kind, x.subject, x.notes])).toEqual([
+        ["call", "Јавување", "Заинтересирани се. Сакаат цена за профили"], ["call", "Јавување", "Не одговара"], ["note", "Белешка", "Праша за RAL 7016"], ["task", "Прати понуда", null]]);
+      expect((await all(`SELECT notes, owner FROM customers WHERE id = $1`, [c.customerId]))[0]).toMatchObject({ owner: "Ана", notes: expect.stringContaining("Најден преку „Најди клиенти“. Фирма по дејност:") });
+      expect(await by("Прозор Центар")).toMatchObject({ status: "client", customer_id: c.customerId, next_date: null });
+      // истата фирма од именикот сега е „Ваш клиент“ и не се внесува пак
+      expect(await ana.prospects.prospectKeep({ directoryIds: ["d2"] })).toMatchObject({ added: 0, updated: 0, customers: [{ id: c.customerId }] });
+      const number = await caller.accounting.nextInvoiceNumber();
+      await caller.accounting.invoiceCreate({ invoiceNumber: number, customerId: c.customerId, issueDate: skDay(0), status: "issued", subtotal: "50000", vatRate: "18", vatAmount: "9000", totalAmount: "59000" });
+      expect((await ana.prospects.sourceReport()).find((x: any) => x.kind === "directory")).toMatchObject({ clients: 1, invoiced: 50000 });
+    });
+
+    it("иста фирма не се внесува двапати: рачно, од именикот, со поврзување и кај „Нов клиент“", async () => {
+      const ana = as("manager");
+      const dup = await ana.prospects.prospectSave({ name: "Staklena Kuka", city: "Скопје" });
+      expect(dup).toMatchObject({ id: null, duplicate: { customer: { id: P.glass } } });
+      expect((await ana.prospects.prospectSave({ name: "Eko Zidanje", city: "Bitola" })).duplicate.listed.status).toBe("new");
+      const forced = await ana.prospects.prospectSave({ name: "Стаклена Куќа", city: "Охрид", force: true });
+      expect(forced.id).toBeGreaterThan(0);
+      await expect(ana.prospects.prospectConvert({ id: forced.id, customer: { name: "Стаклена Куќа ДООЕЛ", taxNumber: "4080055566677" } })).rejects.toThrow(/Веќе го имате клиентот „Стаклена Куќа“/);
+      const link = await ana.prospects.prospectConvert({ id: forced.id, customerId: P.glass });
+      expect(link).toEqual({ customerId: P.glass, opportunityId: null, created: false });
+      // формуларот за клиент: по даночен број, по телефон и по име; самиот клиент не се смета за дупликат
+      const check = async (i: any) => (await caller.prospects.firmCheck(i)).customer?.id ?? null;
+      expect(await check({ name: "Сосема друго име", taxNo: "MK4080055566677" })).toBe(P.glass);
+      expect(await check({ name: "Сосема друго име", phone: "+389 2 311 1222" })).toBe(P.glass);
+      expect(await check({ name: "СТАКЛЕНА КУКА дооел", city: "Скопје" })).toBe(P.glass);
+      expect(await check({ name: "Стаклена Куќа", taxNo: "4080055566677", phone: "02 3111 222", city: "Скопје", customerId: P.glass })).toBeNull();
+    });
+
+    it("увоз: прво само проверка; потоа новите се внесуваат по денови, без викенд и празник, а вториот увоз ништо не додава", async () => {
+      const ana = as("manager"), rows = [{ name: "Табела Еден ДООЕЛ", city: "Велес", phone: "043 111 222" }, { name: "Стаклена Куќа", city: "Скопје" }, { name: "Tabela Eden", city: "Veles" }, { name: "Еко Ѕидање", city: "Битола", notes: "Познаник" }, { name: "ВДЛ Проба", city: "Скопје", country: "Белгија" }, { name: "Проба Истанбул", city: "Истанбул", country: "Турција" }];
+      const n = async () => (await all(`SELECT COUNT(*)::int AS n FROM prospects`))[0].n, before = await n(), input = { file: "proba.xlsx", rows, calls: { from: "2030-01-04", perDay: 1 } };
+      const dry = await ana.prospects.prospectImport({ ...input, dryRun: true });
+      expect(dry.counts).toEqual({ new: 3, customer: 1, listed: 1, repeat: 1, moved: 1 });
+      expect(await n()).toBe(before);
+      expect((await ana.prospects.prospectImport({ ...input, dryRun: false })).counts).toEqual(dry.counts);
+      expect(await n()).toBe(before + 3);
+      const got = await all(`SELECT name, country, status, to_char(next_date, 'YYYY-MM-DD') AS d FROM prospects WHERE name IN ('Табела Еден', 'Еко Ѕидање', 'ВДЛ Проба', 'Проба Истанбул') ORDER BY next_date`);
+      // 04.01.2030 е петок, 07.01.2030 е понеделник и Божиќ
+      expect(got.map((x) => [x.name, x.country, x.status, x.d])).toEqual([["Табела Еден", "MK", "todo", "2030-01-04"], ["Еко Ѕидање", "MK", "todo", "2030-01-08"], ["ВДЛ Проба", "MK", "todo", "2030-01-09"], ["Проба Истанбул", "TR", "todo", "2030-01-10"]]);
+      expect((await ana.prospects.prospectImport({ ...input, dryRun: false })).counts).toEqual({ new: 0, customer: 1, listed: 5, repeat: 0, moved: 0 });
+      expect((await ana.prospects.prospectList({ view: "list", text: "tabela" })).rows.map((r: any) => r.name)).toEqual(["Табела Еден"]);
+    });
+
+    it("улоги: „само за читање“ гледа и пребарува, но не менува; брише само администратор", async () => {
+      const gate = process.env.DISABLE_USER_GATE; delete process.env.DISABLE_USER_GATE;
+      try {
+        const v = as("viewer"), id = (await by("Табела Еден")).id;
+        expect((await v.prospects.prospectList({ view: "list" })).total).toBeGreaterThan(0);
+        expect((await v.prospects.noticeFind({ word: "ограда" })).length).toBeGreaterThan(0);
+        for (const call of [() => v.prospects.prospectMove({ ids: [id], status: "no" }), () => v.prospects.prospectKeep({ directoryIds: ["d4"] }), () => v.prospects.searchRun(), () => v.prospects.prospectImport({ file: "x", dryRun: true, rows: [{ name: "Х" }] }), () => as("manager").prospects.prospectDelete({ id })])
+          await expect(call()).rejects.toThrow(/Немаш дозвола|администратор/);
+        await as("admin").prospects.prospectDelete({ id });
+        expect(await by("Табела Еден")).toBeUndefined();
+      } finally { process.env.DISABLE_USER_GATE = gate; }
+    });
+
+    it("именикот не се вчитал: старите фирми остануваат, а пораката е јасна", async () => {
+      src.down = "amazonaws.com";
+      await caller.prospects.directoryLoad({ country: "MK" });
+      let d: any; for (let i = 0; i < 40; i++) { d = (await caller.prospects.searchState()).directory; if (!d.running && d.error) break; await new Promise((r) => setTimeout(r, 25)); }
+      expect(d.error).toMatchObject({ country: "MK", message: "Именикот на фирми не одговори (403). Пробај пак за некоја минута." });
+      expect(d.countries.MK.rows).toBe(5);
+      expect((await caller.prospects.directoryFind({ text: "проба" })).total).toBe(1);
+      src.down = "";
     });
   });
 });

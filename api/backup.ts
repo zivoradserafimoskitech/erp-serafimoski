@@ -12,8 +12,8 @@ import { getPool } from "./queries/connection";
 
 const q = async (text: string, params: any[] = []) => (await getPool().query(text, params)).rows as any[];
 export const BACKUP_FORMAT = "serafimoski-erp-backup";
-/** Не се чуваат: сесиите (по враќање сите се најавуваат повторно). */
-const SKIP_TABLES = new Set(["app_sessions"]);
+/** Не се чуваат: сесиите (по враќање сите се најавуваат повторно) и именикот на фирми (се презема пак од изворот). */
+const SKIP_TABLES = new Set(["app_sessions", "firm_directory"]);
 const qi = (name: string) => `"${name.replace(/"/g, '""')}"`;
 
 type Header = { format: string; version: number; createdAt: string; tables: { name: string; rows: number }[] };

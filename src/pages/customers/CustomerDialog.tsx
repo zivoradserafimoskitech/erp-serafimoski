@@ -10,6 +10,7 @@ import { toast } from "sonner";
 import { parseNum } from "@/lib/format";
 import { useRole } from "@/lib/use-role";
 import { PeopleDatalist } from "@/components/crm/shared";
+import { countryCodeOf } from "@contracts/prospects";
 
 const EMPTY = {
   name: "", company: "", taxNumber: "", contactPerson: "", email: "", phone: "", address: "", city: "", country: "Македонија", website: "",
@@ -18,6 +19,22 @@ const EMPTY = {
 type Form = typeof EMPTY;
 
 export const validEmail = (s: string) => !s.trim() || /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(s.trim());
+
+/** Дали таков клиент веќе го има, по даночен број, телефон, е-пошта или име. Само предупредува: внесувањето не се запира. */
+function AlreadyThere({ id, f }: { id?: number; f: Form }) {
+  const [asked, setAsked] = useState<Form | null>(null);
+  const { name, company, taxNumber, phone, email, website, city, country } = f;
+  useEffect(() => { const t = setTimeout(() => setAsked(f), 400); return () => clearTimeout(t); }, [name, company, taxNumber, phone, email, website, city, country]); // eslint-disable-line react-hooks/exhaustive-deps
+  const { data } = trpc.prospects.firmCheck.useQuery(
+    { customerId: id, name: asked?.name ?? "", legalName: asked?.company, taxNo: asked?.taxNumber, phone: asked?.phone, email: asked?.email, website: asked?.website, city: asked?.city, country: countryCodeOf(asked?.country) ?? "MK" },
+    { enabled: !!asked && asked.name.trim().length >= 3, placeholderData: (prev) => prev, refetchInterval: false });
+  if (name.trim().length < 3 || !data) return null;
+  const link = "font-medium underline", { customer, listed } = data;
+  if (customer) return <p className={NOTE} role="status">Веќе го имате: <a className={link} href={`/klienti/${customer.id}`} target="_blank" rel="noreferrer">{customer.name}</a>. Ако е истата фирма, не внесувај ја пак.</p>;
+  if (id || !listed || !["new", "todo", "contacted"].includes(listed.status)) return null;
+  return <p className={NOTE} role="status">Фирмата е во „Најди клиенти“. <a className={link} href={`/najdi-klienti?tab=spisok&firma=${listed.id}`} target="_blank" rel="noreferrer">Внеси ја оттаму</a>, за да се пренесат контактот и разговорите.</p>;
+}
+const NOTE = "rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800";
 
 /**
  * Нов клиент или измена на податоците — единствен формулар за клиент во целата програма.
@@ -96,6 +113,7 @@ export function CustomerDialog({ id, quick, initial, onClose, onSaved }: { id?: 
                 </>
               )}
             </div>
+            <AlreadyThere id={id} f={f} />
             {!!id && (
               <label className="flex items-center gap-2 text-sm">
                 <input type="checkbox" checked={f.active} onChange={(e) => setF({ ...f, active: e.target.checked })} />Активен клиент

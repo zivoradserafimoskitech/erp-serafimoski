@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { useSearchParams } from "react-router";
+import { Link, useSearchParams } from "react-router";
 import { trpc } from "@/providers/trpc";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -16,7 +16,7 @@ import { ActivityTimeline } from "@/components/crm/ActivityLog";
 import { TaskRow } from "@/components/crm/TaskRow";
 import { TaskDialog } from "@/components/crm/TaskDialog";
 import ReminderSettingsDialog from "@/components/crm/ReminderSettingsDialog";
-import { BellRing, ListTodo, NotebookText, Plus } from "lucide-react";
+import { BellRing, ChevronRight, ListTodo, NotebookText, Phone, Plus } from "lucide-react";
 
 const TABS = [
   { key: "zadaci", label: "Задачи", icon: ListTodo },
@@ -61,6 +61,7 @@ export default function Tasks() {
               {(people ?? []).map((p) => <SelectItem key={p} value={`p:${p}`}>{p}</SelectItem>)}
             </SelectContent>
           </Select>
+          {(who === "me" || who === "all") && <NewFirms all={who === "all" || anonymous} />}
           {mine.error ? <Card><ErrorState message={mine.error.message} onRetry={() => mine.refetch()} /></Card> : !t ? <LoadingBlock /> : none ? (
             <Card><EmptyState title="Нема отворени задачи" description="Задача се додава тука, на клиентот или на картичката во „Потенцијални продажби“." /></Card>
           ) : (
@@ -91,6 +92,19 @@ export default function Tasks() {
       {adding && <TaskDialog onClose={() => setAdding(false)} />}
       {settings && <ReminderSettingsDialog onClose={() => setSettings(false)} />}
     </div>
+  );
+}
+
+/** Фирми од „Најди клиенти“ на кои денес треба да им се јави. Ги нема меѓу задачите, зашто уште не се клиенти. */
+function NewFirms({ all }: { all: boolean }) {
+  const { sees } = useRole();
+  const { data } = trpc.prospects.dueStats.useQuery();
+  const n = (all ? data?.all : data?.mine) ?? 0;
+  if (!n || !sees("/najdi-klienti")) return null;
+  return (
+    <Link to="/najdi-klienti?tab=spisok" className="flex items-center gap-3 rounded-lg border bg-card px-5 py-3.5 text-sm transition-colors hover:bg-muted">
+      <Phone className="size-4 shrink-0 text-primary" /><span className="min-w-0">Нови фирми за јавување денес: <strong className="font-semibold tabular-nums">{n.toLocaleString("mk-MK")}</strong></span><ChevronRight className="ml-auto size-4 shrink-0 text-gray-400" />
+    </Link>
   );
 }
 

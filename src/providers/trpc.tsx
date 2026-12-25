@@ -1,6 +1,6 @@
 import type { inferRouterOutputs } from "@trpc/server";
 import { createTRPCReact } from "@trpc/react-query";
-import { httpBatchLink } from "@trpc/client";
+import { httpBatchLink, httpLink, splitLink } from "@trpc/client";
 import { QueryClient, QueryClientProvider, MutationCache } from "@tanstack/react-query";
 import { toast } from "sonner";
 import superjson from "superjson";
@@ -72,29 +72,30 @@ const queryClient: QueryClient = new QueryClient({
     },
   }),
 });
+const linkOptions = {
+  headers() {
+    const k = window.localStorage.getItem("appKey");
+    return k ? { "x-app-key": k } : {};
+  },
+  url: API_URL,
+  transformer: superjson,
+  async fetch(input: RequestInfo | URL | string, init?: RequestInit) {
+    const res = await globalThis.fetch(input, {
+      ...(init ?? {}),
+      credentials: "include",
+    });
+    // Кодот повеќе не важи (или апликацијата штотуку почна да бара најава) → прозорецот за најава
+    if (res.status === 401 && !(window as any).__authReload) {
+      (window as any).__authReload = true;
+      setTimeout(() => window.location.reload(), 400);
+    }
+    return res;
+  },
+};
+/** За прашања што чекаат надворешен извор (десетина секунди): одат сами, за да не ги задржат другите на екранот. */
+export const alone = { trpc: { context: { skipBatch: true } } } as const;
 const trpcClient = trpc.createClient({
-  links: [
-    httpBatchLink({
-      headers() {
-        const k = window.localStorage.getItem("appKey");
-        return k ? { "x-app-key": k } : {};
-      },
-      url: API_URL,
-      transformer: superjson,
-      async fetch(input, init) {
-        const res = await globalThis.fetch(input, {
-          ...(init ?? {}),
-          credentials: "include",
-        });
-        // Кодот повеќе не важи (или апликацијата штотуку почна да бара најава) → прозорецот за најава
-        if (res.status === 401 && !(window as any).__authReload) {
-          (window as any).__authReload = true;
-          setTimeout(() => window.location.reload(), 400);
-        }
-        return res;
-      },
-    }),
-  ],
+  links: [splitLink({ condition: (op) => op.context.skipBatch === true, true: httpLink(linkOptions), false: httpBatchLink(linkOptions) })],
 });
 
 export function TRPCProvider({ children }: { children: ReactNode }) {

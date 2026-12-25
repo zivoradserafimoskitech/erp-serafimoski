@@ -25,6 +25,7 @@ import Portal from "@/pages/Portal";
 import SalesHub from "@/pages/SalesHub";
 import PriceLists from "@/pages/PriceLists";
 import Tasks from "@/pages/Tasks";
+import FindClients from "@/pages/FindClients";
 import CustomerDetail from "@/pages/customers/CustomerDetail";
 import ContactDetail from "@/pages/customers/ContactDetail";
 
@@ -40,6 +41,7 @@ export default function App() {
       <Route path="/cenovnici" element={<Layout><PriceLists /></Layout>} />
       <Route path="/crm" element={<Layout><Crm /></Layout>} />
       <Route path="/zadaci" element={<Layout><Tasks /></Layout>} />
+      <Route path="/najdi-klienti" element={<Layout><FindClients /></Layout>} />
       <Route path="/klienti/:id" element={<Layout><CustomerDetail /></Layout>} />
       <Route path="/klienti/kontakt/:id" element={<Layout><ContactDetail /></Layout>} />
       <Route path="/izvestai" element={<Layout><Reports /></Layout>} />

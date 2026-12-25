@@ -6,7 +6,7 @@ import type { RouterOutputs } from "@/providers/trpc";
 export type Deal = RouterOutputs["crm"]["oppList"][number];
 
 export const SOURCES: Record<string, string> = {
-  phone: "Телефон", email: "Е-пошта", web: "Веб-страница", portal: "Портал", fair: "Саем", referral: "Препорака", existing: "Постоечки клиент", other: "Друго",
+  phone: "Телефон", email: "Е-пошта", web: "Веб-страница", portal: "Портал", fair: "Саем", referral: "Препорака", search: "Најди клиенти", existing: "Постоечки клиент", other: "Друго",
 };
 
 /** Преместената картичка го менува и статусот на понудата — тоа мора да се види. */

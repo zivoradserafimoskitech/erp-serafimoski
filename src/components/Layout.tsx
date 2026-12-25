@@ -12,7 +12,7 @@ import {
   LayoutDashboard, Warehouse, Factory, Users, ShoppingCart, LogOut, Menu, X,
   ShieldCheck, Calculator, FileText, ClipboardCheck, Settings, BookOpen,
   Building2, Landmark, Search, Workflow, Contact, Target, BarChart3, Truck,
-  ShoppingBag, Tags, FileInput, ListTodo,
+  ShoppingBag, Tags, FileInput, ListTodo, Radar,
 } from "lucide-react";
 
 type NavItem = { path: string; label: string; icon: typeof LayoutDashboard };
@@ -34,6 +34,7 @@ const navGroups: NavGroup[] = [
     items: [
       { path: "/prodazba", label: "Преглед на продажба", icon: ShoppingBag },
       { path: "/zadaci", label: "Мои задачи", icon: ListTodo },
+      { path: "/najdi-klienti", label: "Најди клиенти", icon: Radar },
       { path: "/crm", label: "Потенцијални продажби", icon: Target },
       { path: "/ponudi", label: "Понуди", icon: FileText },
       { path: "/klienti", label: "Клиенти и нарачки", icon: Users },
