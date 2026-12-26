@@ -337,14 +337,22 @@ export function stem(word: string): string {
   if (/^celi[kc]/.test(s)) return "celi"; // челик, челична, челичен
   return s.length >= 6 ? s.replace(/(ec|sk)$/, "") : s; // прозорец → прозорци, браварски → браварија
 }
-const stems = (phrase: string) => phrase.split(/[\s,;/]+/).map(stem).filter((s) => s.length >= 2);
-/** Дали текстот ги содржи сите бараните зборови, секој од почеток на збор („доградба“ не е „ограда“). */
+const ADJECTIVE = /(n|sk|v)[aoi]$|en$/; // урбана, браварски, кровови, челичен (врз searchKey)
+/** Придавка до именка: меѓу нив смеат други придавки („браварски, столарски и други работи“) и најмногу два други збора; обратно само „опрема урбана“ и „конструкција од челик“. */
+const near = (words: string[], a: number, b: number) =>
+  a < b ? words.slice(a + 1, b).filter((w) => !ADJECTIVE.test(w) && w !== "i" && w !== "ili").length <= 2 : a - b === 1 || (a - b === 2 && words[b + 1] === "od");
+/**
+ * Дали текстот ги содржи сите барани зборови, секој од почеток на збор („доградба“ не е „ограда“).
+ * Придавката мора да е кај својата именка: „опрема за одржување на урбани зелени површини“ не е „урбана опрема“.
+ */
 export function wordHit(text: string, phrase: string): boolean {
-  const words = searchKey(text).split(" "), need = stems(phrase);
-  return !!need.length && need.every((s) => {
+  const words = searchKey(text).split(" "), asked = phrase.split(/[\s,;/]+/).map((w) => ({ key: searchKey(w), stem: stem(w) })).filter((w) => w.stem.length >= 2);
+  const at = asked.map(({ stem: s }) => {
     const alt = /[^aeiou]n$/.test(s) ? `${s.slice(0, -1)}en` : null; // метална → метален
-    return words.some((w) => w.startsWith(s) || (alt && w.startsWith(alt)));
+    return words.flatMap((w, i) => (w.startsWith(s) || (alt && w.startsWith(alt)) ? [i] : []));
   });
+  if (!at.length || at.some((l) => !l.length)) return false;
+  return asked.every((w, i) => i === asked.length - 1 || !ADJECTIVE.test(w.key) || at[i].some((x) => at[i + 1].some((y) => near(words, x, y))));
 }
 
 /** Зборови од нашата работа со точен правопис; латиницата „celicna“ сама не кажува дали е ц или ч. */

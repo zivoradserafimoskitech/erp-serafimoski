@@ -1955,6 +1955,9 @@ describe.skipIf(!url)("целосен тек (интеграциски)", () => 
       expect(r).toMatchObject({ added: 7, updated: 0, problems: [] });
       expect((await all(`SELECT name, kind, status FROM prospects`)).map((x) => `${x.kind}: ${x.name} (${x.status})`).sort()).toEqual([
         "directory: Еко Ѕидање (new)", "directory: Прозор Центар (new)", "notice: Општина Пробиштип (new)", "notice: Община Проба (new)", "plan: ООУ Проба - Битола (new)", "won: Stahlbau Probe GmbH (new)", "won: ПРОБА ГРАДБА (new)"].sort());
+      // прво Македонија (оглас, план, добитник, именик), па странство
+      const order = (await caller.prospects.prospectList({ view: "suggest" })).rows.map((x: any) => `${x.country === "MK" ? "MK" : "странство"} ${x.kind}`);
+      expect(order).toEqual(["MK notice", "MK plan", "MK won", "MK directory", "MK directory", "странство notice", "странство won"]);
       expect(await by("Општина Пробиштип")).toMatchObject({ reason: "„Набавка и монтажа на ограда“", contact_person: "Марија Маркова", phone: "032 480 000", email: "nabavki@probistip.test", contact_from_directory: false, city: "Пробиштип" });
       expect(Number((await by("Општина Пробиштип")).amount)).toBe(900000);
       // за добитникот изворот нема телефон: се зема од именикот и така е и означен

@@ -142,8 +142,8 @@ export async function listProspects(f: ListFilter): Promise<{ total: number; row
     const byKey = k ? ` OR (' ' || p.name_key) LIKE $${p.push(`% ${k}%`)}` : ""; // „celik“ ја наоѓа и „Челик“
     w.push(`(p.name ILIKE $${n} OR p.legal_name ILIKE $${n} OR p.city ILIKE $${n} OR p.contact_person ILIKE $${n} OR p.phone ILIKE $${n} OR p.email ILIKE $${n} OR p.reason ILIKE $${n}${byKey})`);
   }
-  // предлозите: прво тие со најблизок рок, потоа најновите; списокот: прво тие што доцнат, без датум на крај
-  const order = f.view === "suggest" ? `p.deadline ASC NULLS LAST, array_position(ARRAY['plan','won','bought','directory'], p.kind::text) NULLS FIRST, p.found_at DESC, p.id` : f.view === "due" || f.view === "list" ? `p.next_date ASC NULLS LAST, p.id` : `p.updated_at DESC, p.id DESC`;
+  // предлозите: прво Македонија, па огласите по рок, плановите, добитниците и именикот; списокот: прво тие што доцнат, без датум на крај
+  const order = f.view === "suggest" ? `(p.country = 'MK') DESC, array_position(ARRAY['notice','plan','won','bought','directory'], p.kind::text) NULLS LAST, p.deadline ASC NULLS LAST, p.found_at DESC, p.id` : f.view === "due" || f.view === "list" ? `p.next_date ASC NULLS LAST, p.id` : `p.updated_at DESC, p.id DESC`;
   const total = Number((await q(`SELECT COUNT(*)::int AS n FROM prospects p WHERE ${w.join(" AND ")}`, p))[0].n);
   const rows = total ? await q(`${SELECT} WHERE ${w.join(" AND ")} ORDER BY ${order} LIMIT $${p.push(f.limit)} OFFSET $${p.push(f.offset)}`, p) : [];
   return { total, rows: rows.map(mapProspect) };
