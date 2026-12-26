@@ -19,7 +19,7 @@ const dateStr = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 const num = (v: any) => (v === null || v === undefined ? null : Number(v));
 
 /** Збир во денари: износите во евра/долари се претвораат по последниот курс; без курс не влегуваат во збирот. */
-async function mkdConverter() {
+export async function mkdConverter() {
   const rate = await loadRates();
   const today = mkToday();
   return (value: unknown, currency: string | null | undefined) => toMkd(Number(value) || 0, currency, today, rate);

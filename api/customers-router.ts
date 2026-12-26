@@ -40,6 +40,17 @@ function customerColumns(i: CustomerInput & Record<string, unknown>) {
   return out;
 }
 
+export type NewCustomer = CustomerInput & { name: string; contactPerson?: string | null };
+/** Нов клиент со прв контакт (истото од формуларот и од „Најди клиенти“). */
+export async function createCustomer(input: NewCustomer): Promise<number> {
+  const { contactPerson, ...rest } = input;
+  const r = await getDb().insert(customers).values({ ...customerColumns(rest), name: input.name, contactPerson: contactPerson?.trim() || null } as any);
+  const id = Number((r as any)[0].insertId);
+  const { addFirstContact } = await import("./customer-contacts");
+  await addFirstContact(id, { name: contactPerson, email: input.email, phone: input.phone });
+  return id;
+}
+
 export const customersRouter = createRouter({
   // === CUSTOMERS ===
   customerList: publicQuery
@@ -73,14 +84,7 @@ export const customersRouter = createRouter({
 
   customerCreate: publicQuery
     .input(z.object({ ...customerFields, name: z.string().trim().min(1).max(255), contactPerson: z.string().max(255).nullable().optional() }))
-    .mutation(async ({ input }) => {
-      const { contactPerson, ...rest } = input;
-      const r = await getDb().insert(customers).values({ ...customerColumns(rest), name: input.name, contactPerson: contactPerson?.trim() || null } as any);
-      const id = Number((r as any)[0].insertId);
-      const { addFirstContact } = await import("./customer-contacts");
-      await addFirstContact(id, { name: contactPerson, email: input.email, phone: input.phone });
-      return { success: true, id };
-    }),
+    .mutation(async ({ input }) => ({ success: true, id: await createCustomer(input) })),
 
   /** Само пратените полиња се менуваат. Контакт лицата се уредуваат во „Контакт лица“ на клиентот. */
   customerUpdate: publicQuery

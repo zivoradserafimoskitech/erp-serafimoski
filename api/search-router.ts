@@ -3,6 +3,7 @@ import { z } from "zod";
 import { createRouter, publicQuery } from "./middleware";
 import { getPool } from "./queries/connection";
 import { DEAL_STAGE_LABEL, type DealStage } from "@contracts/crm";
+import { PROSPECT_LABEL, type ProspectStatus } from "@contracts/prospects";
 
 const q = async (text: string, params: any[]) => (await getPool().query(text, params)).rows as any[];
 
@@ -14,7 +15,7 @@ export const searchRouter = createRouter({
     .query(async ({ input }) => {
       const term = `%${input.q.trim()}%`;
       const n = 6;
-      const [cust, cont, opp, sup, quo, inv, inc, ord, wo, mat, dn, rc, tr] = await Promise.all([
+      const [cust, cont, opp, sup, quo, inv, inc, ord, wo, mat, dn, rc, tr, pros] = await Promise.all([
         q(`SELECT id, name, company, city FROM customers WHERE name ILIKE $1 OR company ILIKE $1 OR edb ILIKE $1 OR tax_number ILIKE $1 OR email ILIKE $1 OR phone ILIKE $1 ORDER BY name LIMIT ${n}`, [term]),
         q(`SELECT x.id, x.name, x.position, COALESCE(NULLIF(c.company, ''), c.name) AS cn FROM crm_contacts x LEFT JOIN customers c ON c.id = x.customer_id
            WHERE x.name ILIKE $1 OR x.email ILIKE $1 OR x.phone ILIKE $1 ORDER BY x.name LIMIT ${n}`, [term]),
@@ -38,6 +39,7 @@ export const searchRouter = createRouter({
         q(`SELECT t.id, t.transfer_number, fw.name AS fn, tw.name AS tn FROM stock_transfers t
            LEFT JOIN warehouses fw ON fw.id = t.from_warehouse_id LEFT JOIN warehouses tw ON tw.id = t.to_warehouse_id
            WHERE t.transfer_number ILIKE $1 ORDER BY t.id DESC LIMIT ${n}`, [term]),
+        q(`SELECT id, name, city, status FROM prospects WHERE status IN ('new','todo','contacted') AND (name ILIKE $1 OR legal_name ILIKE $1 OR contact_person ILIKE $1 OR phone ILIKE $1 OR email ILIKE $1) ORDER BY (status = 'new'), name LIMIT ${n}`, [term]),
       ]);
       const money = (v: any, c: any) => `${Number(v ?? 0).toLocaleString("mk-MK", { maximumFractionDigits: 2 })} ${c && c !== "MKD" ? c : "ден"}`;
       const enc = encodeURIComponent;
@@ -49,6 +51,7 @@ export const searchRouter = createRouter({
         ...cust.map(r => ({ type: "Клиент", id: r.id, title: r.company || r.name, subtitle: [r.company ? r.name : "", r.city].filter(Boolean).join(" · "), href: `/klienti/${r.id}` })),
         ...cont.map(r => ({ type: "Контакт", id: r.id, title: r.name, subtitle: [r.position, r.cn].filter(Boolean).join(" · "), href: `/klienti/kontakt/${r.id}` })),
         ...opp.map(r => ({ type: "Потенцијална продажба", id: r.id, title: r.title, subtitle: [r.cn, DEAL_STAGE_LABEL[r.stage as DealStage]].filter(Boolean).join(" · "), href: `/crm?deal=${r.id}` })),
+        ...pros.map(r => ({ type: "Можен клиент", id: r.id, title: r.name, subtitle: [r.city, PROSPECT_LABEL[r.status as ProspectStatus]].filter(Boolean).join(" · "), href: `/najdi-klienti?tab=${r.status === "new" ? "predlozi" : "spisok"}&firma=${r.id}` })),
         ...sup.map(r => ({ type: "Добавувач", id: r.id, title: r.name, subtitle: r.city ?? "", href: `/nabavka?q=${enc(r.name)}` })),
         ...mat.map(r => ({ type: "Материјал", id: r.id, title: r.name, subtitle: `${r.code} · ${r.unit}`, href: `/sklad?q=${enc(r.code)}` })),
         ...inc.map(r => ({ type: "Влезна фактура", id: r.id, title: r.supplier_invoice_number, subtitle: `${r.sn ?? ""} · ${money(r.total_amount, r.currency)}`, href: `/vlezni-fakturi?openIn=${r.id}` })),

@@ -467,6 +467,7 @@ serve({ fetch: app.fetch, port, hostname: "0.0.0.0" }, () => {
   if (process.env.DATABASE_URL && process.env.DISABLE_REMINDERS !== "true") {
     import("./reminders").then(m => m.startReminderScheduler()).catch(e => console.error("[REMINDERS]", e));
     import("./crm-reminders").then(m => m.startCrmReminderScheduler()).catch(e => console.error("[CRM-REMINDERS]", e));
+    import("./prospect-daily").then(m => m.startProspectScheduler()).catch(e => console.error("[НАЈДИ КЛИЕНТИ]", e));
     import("./backup").then(m => m.startBackupScheduler()).catch(e => console.error("[BACKUP]", e));
     if (process.env.DISABLE_AUTO_LEDGER !== "true") import("./finance-router").then(m => m.startLedgerNightly()).catch(e => console.error("[LEDGER]", e));
   }
